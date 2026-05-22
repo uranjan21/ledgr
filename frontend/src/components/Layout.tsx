@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight,
-  Menu, MessageSquare, Shield, Search, HelpCircle,
+  Menu, MessageSquare, Shield, Search, HelpCircle, BookOpen,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';
@@ -74,6 +74,7 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
         {(role === 'owner') && (
           <NavLink to="/admin" icon={Shield} label="Admin" collapsed={collapsed} />
         )}
+        <NavLink to="/guide" icon={BookOpen} label="Guide" collapsed={collapsed} />
         <NavLink to="/settings" icon={Settings} label="Settings" collapsed={collapsed} />
       </nav>
 

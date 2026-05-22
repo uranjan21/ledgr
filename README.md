@@ -2,9 +2,9 @@
 
 > A production-quality, full-stack SaaS workspace for Indian CAs to manage clients, compliance, documents, tasks, billing, and team — supercharged by AI agents.
 
-**Frontend (Live):** https://ledgr-app-mu.vercel.app  
-**Repo:** https://github.com/uranjan21/ca-desk  
-**Local dev:** `http://localhost:5173` (frontend) · `http://localhost:8000` (backend)  
+**Frontend (Live):** <https://ledgr-app-mu.vercel.app>
+**Repo:** <https://github.com/uranjan21/ca-desk>
+**Local dev:** `http://localhost:5173` (frontend) · `http://localhost:8000` (backend)
 
 ---
 
@@ -26,7 +26,7 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 ## Tech Stack
 
 | Layer | Technology |
-|---|---|
+| --- | --- |
 | **Frontend** | React 18 + TypeScript + Vite |
 | **UI** | Tailwind CSS v4 + shadcn/ui + Fraunces/Archivo fonts |
 | **State** | TanStack Query + Zustand |
@@ -44,8 +44,9 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 ## Features
 
 ### 8 Core Modules
+
 | Module | What it does |
-|---|---|
+| --- | --- |
 | **Dashboard** | Role-specific daily view — Owner sees firm-wide stats + AI brief; Staff sees only their tasks |
 | **Clients** | Permanent client records with PAN/GSTIN/CIN, compliance profile, history timeline |
 | **Compliance** | Auto-generated deadline calendar for GST, TDS, ITR, ROC with list + calendar view |
@@ -56,8 +57,9 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 | **AI Assistant** | Role-aware chat with tool-calling, markdown rendering, Indian CA law knowledge, resizable panel |
 
 ### 5 AI Agents
+
 | Agent | Purpose | Model |
-|---|---|---|
+| --- | --- | --- |
 | **Daily Brief** | Morning summary of deadlines, overdue items, risks | Haiku (cheap) |
 | **Document Extraction** | Classify doc type + extract structured fields + auto-create tasks for notices | Haiku → Sonnet |
 | **DB Copilot** | Read-only tool-calling agent answers questions about real firm data | Sonnet |
@@ -65,13 +67,15 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 | **Message Drafter** | Drafts email/WhatsApp reminders for clients (CA reviews before sending) | Sonnet |
 
 ### 3-Tier Role System
+
 | Role | Access |
-|---|---|
+| --- | --- |
 | **Owner** | Full access — all pages, Admin panel, hard-delete, salary management |
 | **Maintainer** | Senior staff — modify/delete documents, manage clients, see firm backlog |
 | **Staff** | Employee view — their assigned tasks only, view documents, update AI fields |
 
 ### Client Communication System
+
 - Draft email, WhatsApp, or SMS messages for clients
 - Triggers: Work Done · Payment Reminder · Document Request · Custom
 - AI generates a draft; CA reviews, edits, and marks as "Sent"
@@ -79,6 +83,7 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 - Every sent message logged in the client timeline
 
 ### Multi-Document Consolidated Analysis
+
 - Select multiple documents from the database table (checkboxes)
 - Floating "Analyze Together" toolbar appears
 - State-of-purpose input: "What are you working on?"
@@ -95,25 +100,30 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 ## Quick Start (Local)
 
 ### Prerequisites
+
 - Python 3.11+
 - Node.js 20+
 - Anthropic API key (from console.anthropic.com)
 
 ### 1. Backend
+
 ```bash
 cd backend
 pip3 install -r requirements.txt
 cp ../.env.example .env           # fill in ANTHROPIC_API_KEY and JWT_SECRET
 python3 -m uvicorn app.main:app --reload --port 8000
 ```
+
 SQLite database is auto-created at `backend/cadesk.db` on first startup.
 
 **Seed demo data** (8 clients, tasks, compliance events, invoices):
+
 ```bash
 curl -X POST http://localhost:8000/api/seed
 ```
 
 ### 2. Frontend
+
 ```bash
 cd frontend
 npm install
@@ -121,8 +131,9 @@ npm run dev                        # → http://localhost:5173
 ```
 
 ### Demo Credentials
+
 | Role | Email | Password |
-|---|---|---|
+| --- | --- | --- |
 | Owner (CA Rajesh Sharma) | `demo@cadesk.in` | `Demo@1234` |
 | Staff (Priya Mehta) | `priya@cadesk.in` | `Staff@1234` |
 
@@ -130,7 +141,7 @@ npm run dev                        # → http://localhost:5173
 
 ## Project Structure
 
-```
+```text
 ledgr/
 ├── .github/workflows/         # CI/CD pipelines
 │   ├── ci.yml                 # TypeScript check + Python import validation
@@ -191,7 +202,7 @@ ledgr/
 Auto-generates recurring statutory deadlines from each client's compliance profile:
 
 | Return | Cadence | Applicable To |
-|---|---|---|
+| --- | --- | --- |
 | GSTR-1 | 11th of following month | GST regular/QRMP |
 | GSTR-3B | 20th of following month | All GST registrants |
 | GSTR-9 Annual | 31 Dec | GST registrants |
@@ -224,8 +235,8 @@ Auto-generates recurring statutory deadlines from each client's compliance profi
 ## Deployment
 
 | Service | Platform | Status |
-|---|---|---|
-| **Frontend** | Vercel (free) | ✅ Live — https://ledgr-app-mu.vercel.app |
+| --- | --- | --- |
+| **Frontend** | Vercel (free) | ✅ Live — <https://ledgr-app-mu.vercel.app> |
 | **Backend** | Render (free) | 🔄 Configuring — see DEPLOY.md |
 | **Database** | Supabase (free) | SQLite locally, PostgreSQL in production |
 
