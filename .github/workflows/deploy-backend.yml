@@ -1,0 +1,26 @@
+name: Deploy Backend → Render
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - '.github/workflows/deploy-backend.yml'
+
+jobs:
+  deploy:
+    name: Trigger Render Deploy
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Trigger Render Deploy Hook
+        # Render auto-deploys on GitHub push, but this webhook ensures immediate trigger
+        # Set RENDER_DEPLOY_HOOK_URL in GitHub Secrets → Settings → Environments → production
+        run: |
+          if [ -n "${{ secrets.RENDER_DEPLOY_HOOK_URL }}" ]; then
+            curl -X POST "${{ secrets.RENDER_DEPLOY_HOOK_URL }}"
+            echo "✅ Render deploy triggered"
+          else
+            echo "ℹ️  No deploy hook configured — Render will auto-deploy from GitHub push"
+          fi

@@ -1,0 +1,10 @@
+__pycache__
+*.pyc
+*.pyo
+.env
+.env.*
+cadesk.db
+storage/
+*.db
+.pytest_cache
+tests/

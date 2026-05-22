@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  # ── Frontend CI ──────────────────────────────────────────────────────────────
+  frontend:
+    name: Frontend — TypeScript + Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript type check
+        run: npx tsc --noEmit
+
+      - name: Build
+        run: npm run build
+        env:
+          VITE_API_URL: https://placeholder.onrender.com/api
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 1
+
+  # ── Backend CI ───────────────────────────────────────────────────────────────
+  backend:
+    name: Backend — Python + Import check
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: |
+          pip install --upgrade pip
+          # Install without heavy system deps for CI
+          pip install -r requirements.txt --no-deps || pip install \
+            fastapi uvicorn sqlmodel asyncpg aiosqlite sqlalchemy \
+            pydantic pydantic-settings python-jose bcrypt python-multipart \
+            anthropic pdfplumber python-docx openpyxl apscheduler httpx \
+            supabase Pillow jinja2 alembic passlib
+
+      - name: Check imports compile
+        run: |
+          python -c "
+          import sys
+          sys.path.insert(0, '.')
+          # Test core modules load without errors
+          from app.core.config import settings
+          from app.core.security import hash_password, verify_password, create_access_token
+          print('✅ Core modules OK')
+          from app.models.firm import Firm
+          from app.models.user import User
+          from app.models.client import Client
+          from app.models.task import Task
+          from app.models.document import Document
+          print('✅ Models OK')
+          "
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./test.db
+          JWT_SECRET: test-secret-for-ci-only
+          ANTHROPIC_API_KEY: sk-ant-test
+
+      - name: Validate OpenAPI schema
+        run: |
+          python -c "
+          import sys, os
+          sys.path.insert(0, '.')
+          os.environ['DATABASE_URL'] = 'sqlite+aiosqlite:///./test.db'
+          os.environ['JWT_SECRET'] = 'test-secret'
+          os.environ['ANTHROPIC_API_KEY'] = 'sk-ant-test'
+          from app.main import app
+          from fastapi.openapi.utils import get_openapi
+          schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+          print(f'✅ {len(schema[\"paths\"])} API routes validated')
+          "
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./test.db
+          JWT_SECRET: test-secret-for-ci-only
+          ANTHROPIC_API_KEY: sk-ant-test
