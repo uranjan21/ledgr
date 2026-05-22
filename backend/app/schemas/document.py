@@ -16,5 +16,8 @@ class DocumentRead(BaseModel):
     doc_class: str | None
     ai_summary: str | None
     extracted_fields: dict[str, Any] | None
+    ai_analyzed_at: datetime | None
     uploaded_by: UUID | None
+    last_edited_by: UUID | None
+    last_edited_at: datetime | None
     created_at: datetime

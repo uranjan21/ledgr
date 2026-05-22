@@ -3,6 +3,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
+from app.core.deps import get_current_user
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.firm import Firm
 from app.models.user import User
@@ -13,6 +14,7 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 @router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
 async def register_firm(body: FirmRegister, session: AsyncSession = Depends(get_session)):
+    # Check email uniqueness
     existing = await session.execute(select(User).where(User.email == body.email))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
@@ -34,11 +36,8 @@ async def register_firm(body: FirmRegister, session: AsyncSession = Depends(get_
 
     token = create_access_token({"sub": str(user.id), "firm_id": str(firm.id), "role": user.role})
     return TokenResponse(
-        access_token=token,
-        user_id=str(user.id),
-        firm_id=str(firm.id),
-        role=user.role,
-        name=user.name,
+        access_token=token, user_id=str(user.id), firm_id=str(firm.id),
+        role=user.role, name=user.name, email=user.email,
     )
 
 
@@ -51,18 +50,15 @@ async def login(body: LoginRequest, session: AsyncSession = Depends(get_session)
 
     token = create_access_token({"sub": str(user.id), "firm_id": str(user.firm_id), "role": user.role})
     return TokenResponse(
-        access_token=token,
-        user_id=str(user.id),
-        firm_id=str(user.firm_id),
-        role=user.role,
-        name=user.name,
+        access_token=token, user_id=str(user.id), firm_id=str(user.firm_id),
+        role=user.role, name=user.name, email=user.email,
     )
 
 
 @router.get("/me")
 async def get_me(
     session: AsyncSession = Depends(get_session),
-    user: User = Depends(__import__("app.core.deps", fromlist=["get_current_user"]).get_current_user),
+    user: User = Depends(get_current_user),
 ):
     firm = await session.get(Firm, user.firm_id)
     return {
@@ -71,5 +67,6 @@ async def get_me(
         "name": user.name,
         "email": user.email,
         "role": user.role,
+        "avatar_url": user.avatar_url,
         "firm_name": firm.name if firm else None,
     }

@@ -8,12 +8,15 @@ export interface Firm {
   logo_url: string | null;
 }
 
+export type UserRole = 'owner' | 'maintainer' | 'staff';
+
 export interface User {
   user_id: string;
   firm_id: string;
   name: string;
   email: string;
-  role: 'owner' | 'staff';
+  role: UserRole;
+  avatar_url: string | null;
   firm_name: string | null;
 }
 
@@ -69,19 +72,25 @@ export interface Task {
   id: string;
   firm_id: string;
   client_id: string | null;
+  project_id: string | null;
   compliance_event_id: string | null;
   title: string;
   description: string | null;
   status: string;
   priority: string;
+  tags: string[];
   assignee_id: string | null;
+  assignee_ids: string[];
+  start_date: string | null;
   due_date: string | null;
   checklist: Array<{ text: string; done: boolean }>;
   is_billable: boolean;
   billed_invoice_id: string | null;
+  position: number;
   created_at: string;
   updated_at: string;
   client_name: string | null;
+  project_name: string | null;
 }
 
 export interface Document {
@@ -95,7 +104,10 @@ export interface Document {
   doc_class: string | null;
   ai_summary: string | null;
   extracted_fields: Record<string, unknown> | null;
+  ai_analyzed_at: string | null;
   uploaded_by: string | null;
+  last_edited_by: string | null;
+  last_edited_at: string | null;
   created_at: string;
 }
 

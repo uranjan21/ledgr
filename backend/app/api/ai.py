@@ -53,7 +53,7 @@ async def chat(
     user: User = Depends(get_current_user),
 ):
     from app.ai.copilot import firm_copilot
-    response_text, tokens = await firm_copilot(firm_id, body.message, body.history, session)
+    response_text, tokens = await firm_copilot(firm_id, body.message, body.history, session, user_role=user.role)
 
     interaction = AIInteraction(firm_id=firm_id, user_id=user.id, kind="chat", prompt=body.message, response=response_text, tokens=tokens)
     session.add(interaction)

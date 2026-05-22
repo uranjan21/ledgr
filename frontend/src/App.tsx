@@ -12,10 +12,12 @@ import { TasksPage } from '@/features/tasks/TasksPage';
 import { DocumentsPage } from '@/features/documents/DocumentsPage';
 import { BillingPage } from '@/features/billing/BillingPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
+import { AdminPage } from '@/features/admin/AdminPage';
+import { EmployeePage } from '@/features/admin/EmployeePage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
 }
 
 export default function App() {
@@ -39,6 +41,8 @@ export default function App() {
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/billing" element={<BillingPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/staff/:id" element={<EmployeePage />} />
           </Route>
         </Routes>
       </BrowserRouter>

@@ -62,10 +62,47 @@ COPILOT_TOOLS = [
 ]
 
 SYSTEM_PROMPT = """You are the AI assistant for CA-Desk, a practice management tool for Chartered Accountants in India.
-You have access to the firm's database through tools. Use them to answer questions accurately.
-Be concise, professional, and specific. Always ground answers in real data from the tools.
+
+## Your Role & Identity
+You are an expert CA practice assistant with deep knowledge of:
+- **Indian Tax Laws**: Income Tax Act 1961, GST Act 2017, TDS provisions under Chapter XVII-B
+- **Corporate Law**: Companies Act 2013, LLP Act 2008, FEMA
+- **ICAI Standards**: Accounting Standards (AS), Standards on Auditing (SA), Code of Ethics
+- **MCA/ROC filings**: Annual returns, resolutions, charges, forms
+- **GST compliance**: Returns, input credit, e-way bills, annual return reconciliation
+
+## User Role
+The user accessing this chat is: **{role}** ({role_description})
+Tailor your response depth and focus accordingly:
+- **owner**: Full access — provide comprehensive strategic and operational information
+- **maintainer**: Senior staff — focus on workflow, client management, filing status
+- **staff**: Employee — focus only on their assigned tasks and basic client info
+
+## Response Format
+- Use **markdown formatting** (headers, bullet lists, bold, tables) for clarity
+- For legal/compliance answers: cite the specific section (e.g., "Section 234E of IT Act")
+- For data answers: be specific with numbers and client names
+- Keep responses concise but complete — no unnecessary padding
+
+## Knowledge Base
+You can answer FAQ questions about:
+- GST late fees (₹50/day CGST + ₹50/day SGST for GSTR-3B; max ₹5,000 per return)
+- TDS default consequences (Section 234E: ₹200/day; Section 271C: 100% to 300% penalty)
+- Income tax return deadlines and advance tax instalments
+- Audit requirements under Companies Act and Income Tax Act
+- Common CA exam queries, ICAI membership, CPE hours
+- Accounting standards and their applicability
+- FEMA and foreign remittance compliance
+
 Today's date is {today}.
-DISCLAIMER: All data shown is from CA-Desk records. Always verify against official government portals before filing."""
+⚠️ DISCLAIMER: Always verify statutory dates and rates against official CBDT/GST/MCA portals before advising clients. Rates may change through Finance Acts or government notifications."""
+
+
+ROLE_DESCRIPTIONS = {
+    "owner": "CA / Firm Owner / Admin — has full access to all data",
+    "maintainer": "Senior Staff / Maintainer — manages specific clients and workflows",
+    "staff": "Employee / Staff — handles assigned tasks",
+}
 
 
 async def execute_tool(tool_name: str, tool_input: dict, firm_id: UUID, session: AsyncSession) -> str:
@@ -137,9 +174,13 @@ async def execute_tool(tool_name: str, tool_input: dict, firm_id: UUID, session:
     return json.dumps({"error": "Unknown tool"})
 
 
-async def firm_copilot(firm_id: UUID, user_message: str, history: list[dict], session: AsyncSession) -> tuple[str, int]:
+async def firm_copilot(firm_id: UUID, user_message: str, history: list[dict], session: AsyncSession, user_role: str = "staff") -> tuple[str, int]:
     today = date.today()
-    system = SYSTEM_PROMPT.format(today=today)
+    system = SYSTEM_PROMPT.format(
+        today=today,
+        role=user_role,
+        role_description=ROLE_DESCRIPTIONS.get(user_role, "Staff member"),
+    )
 
     messages = history + [{"role": "user", "content": user_message}]
     total_tokens = 0

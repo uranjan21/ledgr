@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { Firm, Client, AuditLogEntry } from '@/types';
@@ -63,19 +64,49 @@ function FirmSettings() {
   );
 }
 
+const ROLE_BADGE: Record<string, string> = {
+  owner: 'bg-[#e0c781] text-[#3a2c08]',
+  maintainer: 'bg-blue-100 text-blue-800',
+  staff: 'bg-gray-100 text-gray-700',
+};
+
 function StaffSettings() {
+  const { role: myRole } = useAuth();
+  const navigate = useNavigate();
   const { data: staff = [] } = useQuery<Array<{ id: string; name: string; email: string; role: string }>>({
     queryKey: ['staff'], queryFn: () => api.get('/settings/staff'),
   });
   return (
     <Card>
-      <CardHeader><CardTitle>Team Members</CardTitle></CardHeader>
+      <CardHeader>
+        <div className="flex items-center justify-between">
+          <CardTitle>Team Members</CardTitle>
+          {myRole === 'owner' && (
+            <button onClick={() => navigate('/admin')} className="text-xs text-primary hover:underline">Manage in Admin →</button>
+          )}
+        </div>
+      </CardHeader>
       <CardContent>
-        <div className="space-y-2">
+        <div className="space-y-1">
           {staff.map((s) => (
-            <div key={s.id} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-              <div><p className="text-sm font-medium">{s.name}</p><p className="text-xs text-muted-foreground">{s.email}</p></div>
-              <span className="text-xs px-2 py-0.5 rounded bg-primary/10 text-primary">{s.role}</span>
+            <div
+              key={s.id}
+              className={`flex items-center justify-between py-2.5 px-2 rounded-lg border-b border-border last:border-0 transition-colors ${myRole === 'owner' ? 'hover:bg-accent cursor-pointer' : ''}`}
+              onClick={() => myRole === 'owner' && navigate(`/admin/staff/${s.id}`)}
+            >
+              <div className="flex items-center gap-3">
+                <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary text-xs font-bold">
+                  {s.name.split(' ').map((n: string) => n[0]).join('').slice(0, 2).toUpperCase()}
+                </div>
+                <div>
+                  <p className="text-sm font-medium">{s.name}</p>
+                  <p className="text-xs text-muted-foreground">{s.email}</p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className={`text-xs px-2 py-0.5 rounded-full font-semibold ${ROLE_BADGE[s.role] || ROLE_BADGE.staff}`}>{s.role}</span>
+                {myRole === 'owner' && <span className="text-muted-foreground text-xs">›</span>}
+              </div>
             </div>
           ))}
         </div>

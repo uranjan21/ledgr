@@ -47,7 +47,7 @@ export function LoginPage() {
           firm_id: string;
           role: string;
           name: string;
-        }>("/api/auth/register", {
+        }>("/auth/register", {
           email,
           password,
           firm_name: firmName,
@@ -62,7 +62,7 @@ export function LoginPage() {
           firm_id: string;
           role: string;
           name: string;
-        }>("/api/auth/login", {
+        }>("/auth/login", {
           email,
           password,
         });

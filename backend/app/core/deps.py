@@ -11,6 +11,9 @@ from app.models.user import User
 
 bearer_scheme = HTTPBearer()
 
+# Role hierarchy: owner > maintainer > staff
+ROLE_WEIGHTS = {"owner": 3, "maintainer": 2, "staff": 1}
+
 
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
@@ -34,6 +37,14 @@ async def get_firm_id(user: User = Depends(get_current_user)) -> UUID:
 
 
 async def require_owner(user: User = Depends(get_current_user)) -> User:
+    """Only firm owner/CA admin can perform this action."""
     if user.role != "owner":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Owner role required")
+    return user
+
+
+async def require_maintainer_plus(user: User = Depends(get_current_user)) -> User:
+    """Owner or Maintainer can perform this action."""
+    if ROLE_WEIGHTS.get(user.role, 0) < ROLE_WEIGHTS["maintainer"]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Maintainer or Owner role required")
     return user

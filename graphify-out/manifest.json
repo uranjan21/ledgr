@@ -1,0 +1,414 @@
+{
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/eslint.config.js": {
+    "mtime": 1779437912.8314757,
+    "hash": "0355276bc79439afe3c53e3a2470ca1e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/vite.config.ts": {
+    "mtime": 1779437971.2245452,
+    "hash": "b47941ab072349ef9e80112d90834b67"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/App.tsx": {
+    "mtime": 1779438391.0005476,
+    "hash": "135a58131b4d2d471c938f657519c3d5"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/main.tsx": {
+    "mtime": 1779438391.8454156,
+    "hash": "72dd17432d8a83f315603220276ccd6d"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/types/index.ts": {
+    "mtime": 1779438099.3230045,
+    "hash": "224d7c79828b2899980eece22b8bdcc7"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/assistant/AssistantPanel.tsx": {
+    "mtime": 1779440165.9050822,
+    "hash": "8ba8de4404a582d53cdf1c4ee0a97f45"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/clients/ClientDetailPage.tsx": {
+    "mtime": 1779440854.7035594,
+    "hash": "4725f24715362f1816b94955ef65646a"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/clients/ClientsPage.tsx": {
+    "mtime": 1779439404.4545789,
+    "hash": "2fc603f1e02b698c8245a7bd94b5d9a9"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/settings/SettingsPage.tsx": {
+    "mtime": 1779438462.243304,
+    "hash": "abf03027cdf06092b98933fe5f9faac9"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/tasks/TasksPage.tsx": {
+    "mtime": 1779438474.7104282,
+    "hash": "c7649d482942d8cb249818966c8f0f68"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/auth/LoginPage.tsx": {
+    "mtime": 1779451050.93055,
+    "hash": "b035d24a409fca364fae7bb4071225b8"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/compliance/CompliancePage.tsx": {
+    "mtime": 1779438450.6813102,
+    "hash": "d49a92713b0f1b465886967ec72f3932"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/dashboard/DashboardPage.tsx": {
+    "mtime": 1779440389.1766431,
+    "hash": "973716e0239a1a605033ab7afbf8778b"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/documents/DocumentsPage.tsx": {
+    "mtime": 1779441194.2254167,
+    "hash": "4bd87c69dd7ee0a3f2a6000c809993f7"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/features/billing/BillingPage.tsx": {
+    "mtime": 1779439629.9428642,
+    "hash": "ffc06150f15ce51231e2ee785922189f"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/Layout.tsx": {
+    "mtime": 1779440105.890307,
+    "hash": "848bf6a87b16f9b651e8cc11ae1ffbc8"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/tabs.tsx": {
+    "mtime": 1779438079.1996696,
+    "hash": "429035bc858475cd3bcedbb08a5ba8da"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/card.tsx": {
+    "mtime": 1779440105.888885,
+    "hash": "f7dd99734d406b0101e4ffc07d45f753"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/sheet.tsx": {
+    "mtime": 1779438080.427077,
+    "hash": "8cb95a830dcb7eb4ffd1aa7643311b25"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/scroll-area.tsx": {
+    "mtime": 1779439417.2707562,
+    "hash": "16cf4c73bcf0ea22e95d267678938ebb"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/label.tsx": {
+    "mtime": 1779438078.4748096,
+    "hash": "92c6cf712c42f55463403a9241294aa0"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/tooltip.tsx": {
+    "mtime": 1779438079.8983212,
+    "hash": "6566a444ce6c0a87d6611903430534fa"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/avatar.tsx": {
+    "mtime": 1779438079.7447557,
+    "hash": "35ac482e9a3297a507c2dc640d1ffbd7"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/dialog.tsx": {
+    "mtime": 1779438080.2812865,
+    "hash": "d9618a63d34473ec512321cc12d43692"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/badge.tsx": {
+    "mtime": 1779438078.58408,
+    "hash": "e4ec840217040d5630ee6ed7213a1d72"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/table.tsx": {
+    "mtime": 1779438079.0905466,
+    "hash": "f51aea8eb022e6017f928b02f2471e79"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/separator.tsx": {
+    "mtime": 1779438079.3058677,
+    "hash": "e29d263d0592b88a0622f56c03124879"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/button.tsx": {
+    "mtime": 1779440105.889718,
+    "hash": "295f1b040f100163a8730e612596ff9c"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/dropdown-menu.tsx": {
+    "mtime": 1779438079.5433044,
+    "hash": "e6107cbb2088437e76a858f75b5a0280"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/select.tsx": {
+    "mtime": 1779438078.8350112,
+    "hash": "ab95f478cb74d1906b07425c15b124cc"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/textarea.tsx": {
+    "mtime": 1779438078.956431,
+    "hash": "d448d2a90e48542e51b93a1189127bf2"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/components/ui/input.tsx": {
+    "mtime": 1779438078.308802,
+    "hash": "0607b02d99a2e92f9509223f36ccc6ec"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/lib/utils.ts": {
+    "mtime": 1779438022.1867294,
+    "hash": "5a6fd53fdcf2be529e9cc0b718fde352"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/lib/query.ts": {
+    "mtime": 1779438110.0838099,
+    "hash": "bcf6a433cfd8f8573fa154c5d3e02db8"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/lib/auth.ts": {
+    "mtime": 1779438109.2009773,
+    "hash": "b2bb6774277cefcd4b8e671b0e9d0cd3"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/api/client.ts": {
+    "mtime": 1779439629.9423063,
+    "hash": "506ccf6ba1d3101ac7648d8fc341c869"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/__init__.py": {
+    "mtime": 1779437440.8539176,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/main.py": {
+    "mtime": 1779438878.3417952,
+    "hash": "1697d31de9689518a1bac430ea3bfb36"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/seed/__init__.py": {
+    "mtime": 1779437447.961711,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/seed/demo_data.py": {
+    "mtime": 1779437847.8189328,
+    "hash": "23ff682501f383c9186c906306527035"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/core/deps.py": {
+    "mtime": 1779437463.2855995,
+    "hash": "44fc7e24d21139343a07578f5f315604"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/core/config.py": {
+    "mtime": 1779441183.7820065,
+    "hash": "f9b62cf717bd952072cc6d35989a2964"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/core/database.py": {
+    "mtime": 1779437456.139642,
+    "hash": "8dfeb84ae34e15cbe5899355674883e1"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/core/security.py": {
+    "mtime": 1779437459.0505557,
+    "hash": "ae99d5464fb4fd7b35dc1073b1964f4a"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/core/__init__.py": {
+    "mtime": 1779437443.7044067,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/user.py": {
+    "mtime": 1779438834.288229,
+    "hash": "966bfbc4760f0da9cae672b3c75d114a"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/task.py": {
+    "mtime": 1779439518.4579616,
+    "hash": "7ce6a9614bea2a129e153bca6cef4437"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/timeline.py": {
+    "mtime": 1779438834.2882116,
+    "hash": "882f5ce718d41521f4fee3fe4d24dbfd"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/compliance.py": {
+    "mtime": 1779438834.3044372,
+    "hash": "65521d7b52010ac8deaf0d31931dbe39"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/ai_interaction.py": {
+    "mtime": 1779438834.2949848,
+    "hash": "90156a1aa0faeba76e419f64bbda0f9b"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/client.py": {
+    "mtime": 1779439522.057281,
+    "hash": "1dbe67313cf88e2da6018ef779415075"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/__init__.py": {
+    "mtime": 1779437444.1865258,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/document.py": {
+    "mtime": 1779439484.1823792,
+    "hash": "76d7dfe33f842180b9ad3db5e22bee3b"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/firm.py": {
+    "mtime": 1779437469.16013,
+    "hash": "140691c694aa8a2c4d773e23901c412a"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/note.py": {
+    "mtime": 1779437499.9979784,
+    "hash": "56190d4b09c50641db3085e28c20e55b"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/audit_log.py": {
+    "mtime": 1779441577.3512292,
+    "hash": "1e91003de7d179e54de77ff93a1f143e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/models/invoice.py": {
+    "mtime": 1779439518.4584816,
+    "hash": "91df6b008495ae728ceb24bbf06f74a8"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/auth.py": {
+    "mtime": 1779437512.1561003,
+    "hash": "dd58772a1f930347ff1803ea4ef5c008"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/task.py": {
+    "mtime": 1779437525.0544705,
+    "hash": "8c7090d473fb84389ce843ac4b9c2b22"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/timeline.py": {
+    "mtime": 1779437533.159517,
+    "hash": "183c57f74e63b247fae78e161c63b423"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/compliance.py": {
+    "mtime": 1779437521.4796221,
+    "hash": "83fbdcbe38f1a8de1d55720f7aec2db0"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/client.py": {
+    "mtime": 1779437518.4119282,
+    "hash": "7ba1c712d3e9afc24b25b6c66121f0bf"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/__init__.py": {
+    "mtime": 1779437445.1870682,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/dashboard.py": {
+    "mtime": 1779437536.2155776,
+    "hash": "35e8a33a043db9828aba6d65b1fd9fc8"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/document.py": {
+    "mtime": 1779437527.0091915,
+    "hash": "f2a873e85fbd0e10b0b4a7ad1cb7b6cc"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/note.py": {
+    "mtime": 1779437532.2887979,
+    "hash": "208c7e02cf35da098377a367686f3768"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/schemas/invoice.py": {
+    "mtime": 1779437530.8080578,
+    "hash": "0c59726d04e428629fcdb9d9fc15baeb"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/daily_brief.py": {
+    "mtime": 1779441183.7849329,
+    "hash": "92b9c52fe6cf641d1ff926b01da1945b"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/reminder_drafter.py": {
+    "mtime": 1779441183.785592,
+    "hash": "0f608f30d9fe20fbf54ec9e1862ddb95"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/document_extraction.py": {
+    "mtime": 1779441421.6386535,
+    "hash": "8cac651845c24596b5505b0fd86606fb"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/copilot.py": {
+    "mtime": 1779439687.3185453,
+    "hash": "c6e9e34582b89c9d2d85d72bc87da028"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/__init__.py": {
+    "mtime": 1779437447.0052783,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/backlog_planner.py": {
+    "mtime": 1779441183.785302,
+    "hash": "a63f40c4c77d00ade0400366806b922f"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/ai/claude_client.py": {
+    "mtime": 1779441183.7834241,
+    "hash": "2daf93742d556fcc6e067095279f083f"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/auth.py": {
+    "mtime": 1779437548.0081933,
+    "hash": "c28919543ca6e7e474b6d8c2fdecd4ed"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/timeline.py": {
+    "mtime": 1779437608.0101726,
+    "hash": "2c51234bcff0302e37509b999b7c5450"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/tasks.py": {
+    "mtime": 1779437583.752912,
+    "hash": "f4bdf92e5c19a24df6aca77323256a40"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/compliance.py": {
+    "mtime": 1779437572.3781798,
+    "hash": "89e5439825d9bc1acfa4d1d0cac3776e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/documents.py": {
+    "mtime": 1779440787.0002575,
+    "hash": "cf507a4afef17f691656be1a06107957"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/ai.py": {
+    "mtime": 1779441265.8747172,
+    "hash": "d439c88f1f8ae626ecafa58e2dce86ac"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/__init__.py": {
+    "mtime": 1779437445.6057007,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/notes.py": {
+    "mtime": 1779437605.0692332,
+    "hash": "7951445dc5b4ae1edd7097f0dc7af6c3"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/dashboard.py": {
+    "mtime": 1779437629.1983685,
+    "hash": "7b4d1349838e21de273dc68d9b95a345"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/clients.py": {
+    "mtime": 1779437562.621095,
+    "hash": "236059de6f6e25e74e87d9e318f046fd"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/settings.py": {
+    "mtime": 1779440911.3546531,
+    "hash": "06d86c8d910a1817db48cf04e08cc27d"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/invoices.py": {
+    "mtime": 1779439745.8043604,
+    "hash": "2797685a4879267562fbd33d7517dbee"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/api/compliance_gen.py": {
+    "mtime": 1779437801.023694,
+    "hash": "fb027b0c1fd722d77f074536e4ce4c8c"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/jobs/__init__.py": {
+    "mtime": 1779437447.4700723,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/jobs/scheduler.py": {
+    "mtime": 1779437804.7951112,
+    "hash": "f7047560bbad7113c8d175f3983b6411"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/services/__init__.py": {
+    "mtime": 1779437446.2215214,
+    "hash": "d41d8cd98f00b204e9800998ecf8427e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/app/services/deadline_engine.py": {
+    "mtime": 1779437796.3652902,
+    "hash": "99cfc3bcab00987cdd10c23924e8fac1"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/README.md": {
+    "mtime": 1779439809.9922862,
+    "hash": "4ea24159187f1b27ac2d790a77beb607"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/index.html": {
+    "mtime": 1779437912.8319974,
+    "hash": "33bd262affcefea92f1509cda449a19c"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/README.md": {
+    "mtime": 1779437912.8307607,
+    "hash": "f6e3faf55d738cf2affe1b44195f27cf"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/requirements.txt": {
+    "mtime": 1779438602.572753,
+    "hash": "bc52d3e30df6a792795547d8cdc3319e"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/storage/bf0a6d5a-0f6c-4109-9b84-a4bdebe29c3e/7bf7c4f7-1463-48d0-b08f-7ba97097fcc2/cadesk-doc-23068.txt": {
+    "mtime": 1779441402.7421234,
+    "hash": "a352013907e3ca9384cc8005a727a4ff"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/backend/storage/bf0a6d5a-0f6c-4109-9b84-a4bdebe29c3e/7bf7c4f7-1463-48d0-b08f-7ba97097fcc2/cadesk-doc-verify-23104.txt": {
+    "mtime": 1779441451.0387874,
+    "hash": "a352013907e3ca9384cc8005a727a4ff"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/graphify-out/converted/Manage Expenses_d92ecc2b.md": {
+    "mtime": 1779453353.353549,
+    "hash": "46acfdfd5a558798711d4805ea4f1662"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/public/icons.svg": {
+    "mtime": 1779437912.8333445,
+    "hash": "3b4fcfcf393eca4d264dca4a4663bc37"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/public/favicon.svg": {
+    "mtime": 1779437912.8327067,
+    "hash": "7e840862161341271697daa99a40d76b"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/assets/hero.png": {
+    "mtime": 1779437912.8354895,
+    "hash": "aead493361b27e7510691c5d7072dfc1"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/assets/vite.svg": {
+    "mtime": 1779437912.8372602,
+    "hash": "9960a24288958394ac50e57ff638b036"
+  },
+  "/Users/utsavranjan/Projects - Agentic AI/Project-CAHH/ca-desk/frontend/src/assets/react.svg": {
+    "mtime": 1779437912.8364558,
+    "hash": "f0402b67b6ce880f65666bb49e841696"
+  }
+}

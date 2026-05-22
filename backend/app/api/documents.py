@@ -1,12 +1,18 @@
-from uuid import UUID
+import mimetypes
+import os
+from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
+from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id
+from app.core.deps import get_current_user, get_firm_id, require_maintainer_plus
 from app.models.client import Client
 from app.models.document import Document
 from app.models.timeline import TimelineEntry
@@ -15,16 +21,34 @@ from app.schemas.document import DocumentRead
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
+LOCAL_STORAGE_DIR = Path("storage")
+LOCAL_STORAGE_DIR.mkdir(exist_ok=True)
+
+ALLOWED_MIME_PREFIXES = [
+    "application/pdf", "application/msword", "application/vnd",
+    "text/", "image/", "application/json",
+]
+
+
+class FieldsUpdate(BaseModel):
+    extracted_fields: dict[str, Any]
+
 
 @router.get("", response_model=list[DocumentRead])
 async def list_documents(
     client_id: UUID | None = None,
+    doc_class: str | None = None,
+    search: str | None = None,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
 ):
     q = select(Document).where(Document.firm_id == firm_id)
     if client_id:
         q = q.where(Document.client_id == client_id)
+    if doc_class:
+        q = q.where(Document.doc_class == doc_class)
+    if search:
+        q = q.where(Document.filename.ilike(f"%{search}%"))
     q = q.order_by(Document.created_at.desc())
     result = await session.execute(q)
     return [DocumentRead(**d.model_dump()) for d in result.scalars().all()]
@@ -43,41 +67,48 @@ async def upload_document(
         raise HTTPException(status_code=404, detail="Client not found")
 
     content = await file.read()
-    storage_path = f"{firm_id}/{client_id}/{file.filename}"
+    filename = file.filename or "unnamed"
 
-    from app.core.config import settings
+    # Detect MIME type
+    mime_type = file.content_type
+    if not mime_type or mime_type == "application/octet-stream":
+        guessed, _ = mimetypes.guess_type(filename)
+        mime_type = guessed or "application/octet-stream"
+
+    # Save locally (Supabase Storage optional)
+    rel_path = f"{firm_id}/{client_id}/{filename}"
+    local_path = LOCAL_STORAGE_DIR / rel_path
+    local_path.parent.mkdir(parents=True, exist_ok=True)
+    local_path.write_bytes(content)
+
+    storage_path = str(rel_path)
+
+    # Try Supabase Storage if configured
     try:
-        from supabase import create_client
-        sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-        sb.storage.from_("documents").upload(storage_path, content, {"content-type": file.content_type or "application/octet-stream"})
+        from app.core.config import settings
+        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
+            from supabase import create_client
+            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+            sb.storage.from_("documents").upload(rel_path, content, {"content-type": mime_type, "upsert": "true"})
     except Exception:
-        storage_path = f"local/{storage_path}"
-        local_path = Path("storage") / storage_path.removeprefix("local/")
-        local_path.parent.mkdir(parents=True, exist_ok=True)
-        local_path.write_bytes(content)
+        pass
 
     doc = Document(
-        firm_id=firm_id,
-        client_id=client_id,
-        filename=file.filename or "unnamed",
-        storage_path=storage_path,
-        mime_type=file.content_type,
-        size=len(content),
+        firm_id=firm_id, client_id=client_id, filename=filename,
+        storage_path=storage_path, mime_type=mime_type, size=len(content),
         uploaded_by=user.id,
     )
     session.add(doc)
+    await session.flush()
 
     timeline = TimelineEntry(
-        firm_id=firm_id,
-        client_id=client_id,
-        entry_type="document",
-        ref_id=doc.id,
-        summary=f"Document uploaded: {doc.filename}",
+        firm_id=firm_id, client_id=client_id,
+        entry_type="document", ref_id=doc.id,
+        summary=f"Document uploaded: {filename}",
     )
     session.add(timeline)
     await session.commit()
     await session.refresh(doc)
-
     return DocumentRead(**doc.model_dump())
 
 
@@ -91,3 +122,95 @@ async def get_document(
     if not doc or doc.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Document not found")
     return DocumentRead(**doc.model_dump())
+
+
+@router.get("/{document_id}/file")
+async def serve_document(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Stream the raw file bytes back — used for document preview."""
+    doc = await session.get(Document, document_id)
+    if not doc or doc.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Try local storage first
+    local_path = LOCAL_STORAGE_DIR / doc.storage_path
+    if local_path.exists():
+        content = local_path.read_bytes()
+        return Response(
+            content=content,
+            media_type=doc.mime_type or "application/octet-stream",
+            headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
+        )
+
+    # Try Supabase
+    try:
+        from app.core.config import settings
+        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
+            from supabase import create_client
+            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+            content = sb.storage.from_("documents").download(doc.storage_path)
+            return Response(
+                content=content,
+                media_type=doc.mime_type or "application/octet-stream",
+                headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
+            )
+    except Exception:
+        pass
+
+    raise HTTPException(status_code=404, detail="File not found on disk")
+
+
+@router.patch("/{document_id}/fields", response_model=DocumentRead)
+async def update_fields(
+    document_id: UUID,
+    body: FieldsUpdate,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """All roles can update AI-extracted fields (staff can correct mistakes)."""
+    doc = await session.get(Document, document_id)
+    if not doc or doc.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    doc.extracted_fields = body.extracted_fields
+    doc.last_edited_by = user.id
+    doc.last_edited_at = datetime.now(timezone.utc)
+    session.add(doc)
+    await session.commit()
+    await session.refresh(doc)
+    return DocumentRead(**doc.model_dump())
+
+
+@router.delete("/{document_id}", status_code=204)
+async def delete_document(
+    document_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(require_maintainer_plus),
+):
+    """Only owner or maintainer can delete documents."""
+    doc = await session.get(Document, document_id)
+    if not doc or doc.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Document not found")
+
+    # Remove from local storage
+    local_path = LOCAL_STORAGE_DIR / doc.storage_path
+    if local_path.exists():
+        local_path.unlink()
+
+    # Remove from Supabase
+    try:
+        from app.core.config import settings
+        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
+            from supabase import create_client
+            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
+            sb.storage.from_("documents").remove([doc.storage_path])
+    except Exception:
+        pass
+
+    await session.delete(doc)
+    await session.commit()
