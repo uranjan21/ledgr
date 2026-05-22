@@ -1,0 +1,6 @@
+Invoice
+Vendor: Alpha Services
+GSTIN: 29ABCDE1234F1Z5
+Date: 2026-05-20
+Amount: Rs. 11800
+GST: Rs. 1800

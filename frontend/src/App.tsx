@@ -1,0 +1,47 @@
+import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { queryClient } from '@/lib/query';
+import { useAuth } from '@/lib/auth';
+import { Layout } from '@/components/Layout';
+import { LoginPage } from '@/features/auth/LoginPage';
+import { DashboardPage } from '@/features/dashboard/DashboardPage';
+import { ClientsPage } from '@/features/clients/ClientsPage';
+import { ClientDetailPage } from '@/features/clients/ClientDetailPage';
+import { CompliancePage } from '@/features/compliance/CompliancePage';
+import { TasksPage } from '@/features/tasks/TasksPage';
+import { DocumentsPage } from '@/features/documents/DocumentsPage';
+import { BillingPage } from '@/features/billing/BillingPage';
+import { SettingsPage } from '@/features/settings/SettingsPage';
+
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <>{children}</> : <Navigate to="/login" />;
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <BrowserRouter>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route
+            element={
+              <ProtectedRoute>
+                <Layout />
+              </ProtectedRoute>
+            }
+          >
+            <Route path="/" element={<DashboardPage />} />
+            <Route path="/clients" element={<ClientsPage />} />
+            <Route path="/clients/:id" element={<ClientDetailPage />} />
+            <Route path="/compliance" element={<CompliancePage />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/billing" element={<BillingPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </QueryClientProvider>
+  );
+}
