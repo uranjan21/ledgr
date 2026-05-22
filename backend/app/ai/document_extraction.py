@@ -1,62 +1,53 @@
 import base64
 import json
-import re
 from uuid import UUID
 
-import anthropic
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.claude_client import call_claude, get_claude_client
-from app.core.config import settings
 from app.models.compliance import ComplianceEvent
 from app.models.document import Document
 from app.models.task import Task
 from app.models.timeline import TimelineEntry
 
 
-def parse_json_object(text: str) -> dict:
-    cleaned = text.strip()
-    if cleaned.startswith("```"):
-        cleaned = re.sub(r"^```(?:json)?\s*", "", cleaned)
-        cleaned = re.sub(r"\s*```$", "", cleaned)
-    try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        start = cleaned.find("{")
-        end = cleaned.rfind("}")
-        if start != -1 and end != -1 and end > start:
-            return json.loads(cleaned[start:end + 1])
-        raise
-
-
 def extract_text_from_pdf(content: bytes) -> str:
-    import pdfplumber
-    import io
-    text = ""
-    with pdfplumber.open(io.BytesIO(content)) as pdf:
-        for page in pdf.pages:
-            page_text = page.extract_text()
-            if page_text:
-                text += page_text + "\n"
-    return text
+    try:
+        import pdfplumber
+        import io
+        text = ""
+        with pdfplumber.open(io.BytesIO(content)) as pdf:
+            for page in pdf.pages:
+                page_text = page.extract_text()
+                if page_text:
+                    text += page_text + "\n"
+        return text
+    except ImportError:
+        return ""  # pdfplumber not available - fall through to vision
 
 
 def extract_text_from_docx(content: bytes) -> str:
-    import docx
-    import io
-    doc = docx.Document(io.BytesIO(content))
-    return "\n".join(p.text for p in doc.paragraphs)
+    try:
+        import docx
+        import io
+        doc = docx.Document(io.BytesIO(content))
+        return "\n".join(p.text for p in doc.paragraphs)
+    except ImportError:
+        return ""
 
 
 def extract_text_from_xlsx(content: bytes) -> str:
-    import openpyxl
-    import io
-    wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
-    text_parts = []
-    for ws in wb.worksheets:
-        for row in ws.iter_rows(values_only=True):
-            text_parts.append(" | ".join(str(c) for c in row if c is not None))
-    return "\n".join(text_parts)
+    try:
+        import openpyxl
+        import io
+        wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True)
+        text_parts = []
+        for ws in wb.worksheets:
+            for row in ws.iter_rows(values_only=True):
+                text_parts.append(" | ".join(str(c) for c in row if c is not None))
+        return "\n".join(text_parts)
+    except ImportError:
+        return ""
 
 
 async def classify_document(text: str) -> tuple[str, int]:
@@ -76,6 +67,7 @@ Document text (first 2000 chars):
 
 Respond with just the category name, nothing else."""
 
+    from app.core.config import settings
     result, tokens = await call_claude(prompt, model=settings.ANTHROPIC_SMALL_MODEL, max_tokens=50)
     return result.strip().lower(), tokens
 
@@ -104,11 +96,12 @@ For bank statements: extract account number (last 4 digits only), period, openin
 
 Only output valid JSON."""
 
+    from app.core.config import settings
     result, tokens = await call_claude(prompt, model=settings.ANTHROPIC_REASONING_MODEL, max_tokens=1500)
     try:
-        parsed = parse_json_object(result)
-    except (json.JSONDecodeError, ValueError):
-        parsed = {"fields": {}, "summary": result.strip()[:500] or "Could not extract fields", "urgent": False}
+        parsed = json.loads(result)
+    except json.JSONDecodeError:
+        parsed = {"fields": {}, "summary": "Could not extract fields", "urgent": False}
 
     return parsed.get("fields", {}), parsed.get("summary", ""), tokens
 
@@ -127,28 +120,26 @@ async def extract_document(document_id: UUID, file_content: bytes, session: Asyn
         text = extract_text_from_docx(file_content)
     elif doc.mime_type and ("excel" in doc.mime_type or "spreadsheet" in doc.mime_type):
         text = extract_text_from_xlsx(file_content)
-    elif doc.mime_type and (doc.mime_type.startswith("text/") or "csv" in doc.mime_type):
-        text = file_content.decode("utf-8", errors="ignore")
+    elif not doc.mime_type or "text" in doc.mime_type:
+        try:
+            text = file_content.decode("utf-8", errors="ignore")
+        except Exception:
+            text = ""
 
+    # Fallback: use Claude vision for images or when text extraction fails
     if not text and doc.mime_type and ("image" in doc.mime_type or "pdf" in doc.mime_type):
         client = get_claude_client()
         b64 = base64.b64encode(file_content).decode()
-        if "pdf" in doc.mime_type:
-            content = [
-                {"type": "document", "source": {"type": "base64", "media_type": "application/pdf", "data": b64}},
-                {"type": "text", "text": "Extract all text content from this PDF. Return just the text."},
-            ]
-        else:
-            content = [
-                {"type": "image", "source": {"type": "base64", "media_type": doc.mime_type, "data": b64}},
-                {"type": "text", "text": "Extract all text content from this document image. Return just the text."},
-            ]
+        media_type = doc.mime_type if "image" in doc.mime_type else "application/pdf"
         response = await client.messages.create(
-            model=settings.ANTHROPIC_REASONING_MODEL,
+            model="claude-sonnet-4-20250514",
             max_tokens=2000,
             messages=[{
                 "role": "user",
-                "content": content,
+                "content": [
+                    {"type": "image", "source": {"type": "base64", "media_type": media_type, "data": b64}},
+                    {"type": "text", "text": "Extract all text content from this document image. Return just the text."},
+                ],
             }],
         )
         text = response.content[0].text if response.content else ""
@@ -163,9 +154,11 @@ async def extract_document(document_id: UUID, file_content: bytes, session: Asyn
     fields, summary, extract_tokens = await extract_fields(text, doc_class)
     total_tokens += extract_tokens
 
+    from datetime import datetime, timezone
     doc.doc_class = doc_class
     doc.ai_summary = summary
     doc.extracted_fields = fields
+    doc.ai_analyzed_at = datetime.now(timezone.utc)
     session.add(doc)
 
     if fields.get("urgent") or fields.get("deadline_date"):
