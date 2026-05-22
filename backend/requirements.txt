@@ -1,40 +1,33 @@
-# Core API
+# Core API — NO C/Rust/Cython compilation needed
 fastapi==0.115.12
-uvicorn[standard]==0.34.3
+uvicorn==0.34.3
 
-# Database (SQLite async only - no C deps)
+# Database — SQLite async only
 sqlmodel==0.0.24
 aiosqlite==0.21.0
-sqlalchemy[asyncio]==2.0.41
+sqlalchemy==2.0.41
 
 # Validation
 pydantic==2.11.4
 pydantic-settings==2.9.1
 
-# Auth (pure Python JWT - no Rust/C needed)
+# Auth — pure Python only
 PyJWT==2.10.1
-bcrypt==4.2.0
+passlib==1.7.4
 
 # File upload
 python-multipart==0.0.20
 
-# AI (pure Python SDK)
+# AI
 anthropic==0.52.0
 
-# HTTP client (pure Python)
+# HTTP client
 httpx==0.28.1
 
-# Templates
+# Templates & scheduler
 jinja2==3.1.6
-
-# Scheduler (pure Python)
 apscheduler==3.11.0
 
-# Document parsing with manylinux pre-built wheels
+# Office documents (pure Python)
 openpyxl==3.1.5
 python-docx==1.1.2
-
-# Note: pdfplumber removed (depends on pdfminer.six → cryptography → needs Rust)
-# Note: Pillow removed (C extension - add back once base works)
-# Note: supabase removed (use Supabase Storage URL env var instead)
-# Note: alembic removed for initial deploy
