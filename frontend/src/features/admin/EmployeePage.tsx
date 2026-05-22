@@ -26,7 +26,7 @@ export function EmployeePage() {
     enabled: !!id,
   });
 
-  if (isLoading) return <div className="page-shell text-muted-foreground">Loading...</div>;
+  if (isLoading) return <div className="page-shell"><div className="h-20 rounded-xl bg-muted animate-pulse mb-4" /><div className="grid grid-cols-2 gap-4">{[1,2].map(i=><div key={i} className="h-24 rounded-xl bg-muted animate-pulse" />)}</div></div>;
   if (!data) return <div className="page-shell text-muted-foreground">Not found</div>;
 
   const { user } = data;

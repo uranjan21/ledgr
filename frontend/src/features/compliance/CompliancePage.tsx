@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TableSkeleton } from '@/components/LoadingScreen';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { ComplianceEvent } from '@/types';
@@ -111,7 +112,7 @@ export function CompliancePage() {
       ) : (
         <Card>
           <CardContent className="pt-6">
-            {isLoading ? <p className="text-muted-foreground">Loading...</p> : events.length === 0 ? (
+            {isLoading ? <TableSkeleton rows={6} /> : events.length === 0 ? (
               <p className="text-muted-foreground">No compliance events. Click "Generate Deadlines" to create them from client profiles.</p>
             ) : (
               <div className="space-y-2">

@@ -61,7 +61,7 @@ COPILOT_TOOLS = [
     },
 ]
 
-SYSTEM_PROMPT = """You are the AI assistant for CA-Desk, a practice management tool for Chartered Accountants in India.
+SYSTEM_PROMPT = """You are the AI assistant for Ledgr, a practice management tool for Chartered Accountants in India.
 
 ## Your Role & Identity
 You are an expert CA practice assistant with deep knowledge of:
@@ -244,4 +244,4 @@ async def fallback_copilot_answer(firm_id: UUID, user_message: str, session: Asy
         tasks = data.get("overdue_tasks", [])
         return f"Backlog summary: {len(filings)} overdue filings and {len(tasks)} overdue tasks. Use the Backlog view for the ordered list."
 
-    return "AI service is not available, but CA-Desk database routes are working. Try a specific database question such as 'Which clients have GST due this week?'"
+    return "AI service is not available, but Ledgr database routes are working. Try a specific database question such as 'Which clients have GST due this week?'"

@@ -30,7 +30,7 @@ async def lifespan(app: FastAPI):
         print(f"Warning: Could not stop scheduler: {e}")
 
 
-app = FastAPI(title="CA-Desk API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Ledgr API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -40,7 +40,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-from app.api import auth, clients, compliance, compliance_gen, tasks, documents, invoices, notes, timeline, dashboard, settings as settings_api, ai, admin
+from app.api import auth, clients, compliance, compliance_gen, tasks, documents, invoices, notes, timeline, dashboard, settings as settings_api, ai, admin, salary
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
@@ -55,6 +55,7 @@ app.include_router(dashboard.router, prefix="/api")
 app.include_router(settings_api.router, prefix="/api")
 app.include_router(ai.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
+app.include_router(salary.router, prefix="/api")
 
 
 @app.get("/api/health")

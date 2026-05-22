@@ -14,6 +14,8 @@ import { BillingPage } from '@/features/billing/BillingPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
 import { AdminPage } from '@/features/admin/AdminPage';
 import { EmployeePage } from '@/features/admin/EmployeePage';
+import { PrivacyPage } from '@/features/legal/PrivacyPage';
+import { SupportPage } from '@/features/support/SupportPage';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
@@ -25,7 +27,11 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <BrowserRouter>
         <Routes>
+          {/* Public routes */}
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/privacy" element={<PrivacyPage />} />
+
+          {/* Protected app routes */}
           <Route
             element={
               <ProtectedRoute>
@@ -43,6 +49,7 @@ export default function App() {
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/admin" element={<AdminPage />} />
             <Route path="/admin/staff/:id" element={<EmployeePage />} />
+            <Route path="/support" element={<SupportPage />} />
           </Route>
         </Routes>
       </BrowserRouter>

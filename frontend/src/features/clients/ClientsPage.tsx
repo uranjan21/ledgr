@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { TableSkeleton } from '@/components/LoadingScreen';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { api } from '@/api/client';
@@ -53,7 +54,7 @@ export function ClientsPage() {
       </div>
 
       {isLoading ? (
-        <p className="text-muted-foreground">Loading...</p>
+        <TableSkeleton rows={4} />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {clients.map((client) => (

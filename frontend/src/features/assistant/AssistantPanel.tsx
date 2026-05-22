@@ -1,11 +1,11 @@
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { api } from '@/api/client';
 import { useAuth } from '@/lib/auth';
 import { Input } from '@/components/ui/input';
-import { X, Send, Sparkles, User as UserIcon, Paperclip } from 'lucide-react';
+import { X, Send, Sparkles, User as UserIcon, Paperclip, GripVertical } from 'lucide-react';
 
 interface Message {
   role: 'user' | 'assistant';
@@ -20,11 +20,42 @@ const SUGGESTIONS = [
   'What is Section 234E of Income Tax Act?',
 ];
 
+const MIN_WIDTH = 320;
+const MAX_WIDTH = 720;
+const DEFAULT_WIDTH = 420;
+
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const { role, name } = useAuth();
+  const [panelWidth, setPanelWidth] = useState(() => {
+    const saved = localStorage.getItem('assistant-panel-width');
+    return saved ? parseInt(saved, 10) : DEFAULT_WIDTH;
+  });
+  const isResizing = useRef(false);
+
+  const startResize = useCallback((e: React.MouseEvent) => {
+    e.preventDefault();
+    isResizing.current = true;
+    const startX = e.clientX;
+    const startWidth = panelWidth;
+
+    const onMove = (ev: MouseEvent) => {
+      if (!isResizing.current) return;
+      const delta = startX - ev.clientX;
+      const newWidth = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, startWidth + delta));
+      setPanelWidth(newWidth);
+    };
+    const onUp = () => {
+      isResizing.current = false;
+      localStorage.setItem('assistant-panel-width', String(panelWidth));
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }, [panelWidth]);
   const [messages, setMessages] = useState<Message[]>([{
     role: 'assistant',
-    content: `Hello **${name || 'there'}**! 👋 I'm your CA-Desk AI assistant.\n\nI can help you with:\n- **Practice queries** — clients, deadlines, tasks, backlog\n- **Tax & compliance law** — GST Act, IT Act, Companies Act\n- **FAQ** — late fees, TDS consequences, advance tax\n- **Drafting** — client reminders, summaries\n\nWhat would you like to know?`,
+    content: `Hello **${name || 'there'}**! 👋 I'm your Ledgr AI assistant.\n\nI can help you with:\n- **Practice queries** — clients, deadlines, tasks, backlog\n- **Tax & compliance law** — GST Act, IT Act, Companies Act\n- **FAQ** — late fees, TDS consequences, advance tax\n- **Drafting** — client reminders, summaries\n\nWhat would you like to know?`,
   }]);
   const [input, setInput] = useState('');
   const [history, setHistory] = useState<Array<{ role: string; content: string }>>([]);
@@ -72,7 +103,18 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-start justify-end pointer-events-none">
-      <div className="pointer-events-auto w-full sm:w-[420px] h-full sm:h-screen bg-card border-l border-border shadow-2xl flex flex-col">
+      <div
+        className="pointer-events-auto w-full h-full sm:h-screen bg-card border-l border-border shadow-2xl flex flex-col relative"
+        style={{ width: typeof window !== 'undefined' && window.innerWidth >= 640 ? `${panelWidth}px` : '100%' }}
+      >
+        {/* ── Resize handle (left edge) ── */}
+        <div
+          onMouseDown={startResize}
+          className="hidden sm:flex absolute left-0 top-0 bottom-0 w-1 cursor-col-resize group items-center justify-center z-10 hover:bg-primary/20 transition-colors"
+          title="Drag to resize"
+        >
+          <GripVertical className="h-4 w-4 text-muted-foreground/40 group-hover:text-primary/60" />
+        </div>
         {/* Header */}
         <div className="brand-panel px-4 py-3 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
@@ -81,7 +123,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
             </div>
             <div>
               <h2 className="text-sm font-semibold text-white">AI Assistant</h2>
-              <p className="text-[10px] text-[#c5d3cd] capitalize">{role} mode · CA-Desk</p>
+              <p className="text-[10px] text-[#c5d3cd] capitalize">{role} mode · Ledgr</p>
             </div>
           </div>
           <button onClick={onClose} className="text-[#c5d3cd] hover:text-white p-1">

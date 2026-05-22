@@ -35,7 +35,7 @@ function OwnerDashboard() {
     retry: false,
   });
 
-  if (isLoading) return <div className="p-8 text-muted-foreground">Loading...</div>;
+  if (isLoading) return <div className="page-shell"><div className="h-40 rounded-2xl bg-muted animate-pulse mb-6" /><div className="grid grid-cols-2 lg:grid-cols-4 gap-4">{[1,2,3,4].map(i=><div key={i} className="h-24 rounded-xl bg-muted animate-pulse" />)}</div></div>;
   if (!data) return <div className="p-8 text-muted-foreground">No data</div>;
 
   return (

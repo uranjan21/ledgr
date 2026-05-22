@@ -1,14 +1,16 @@
 import { useState } from 'react';
+import { TableSkeleton } from '@/components/LoadingScreen';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import type { Invoice, Client } from '@/types';
+import type { Invoice, Client, Firm } from '@/types';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Plus, IndianRupee, FileDown } from 'lucide-react';
+import { Plus, IndianRupee, FileText } from 'lucide-react';
+import { InvoiceReceipt } from './InvoiceReceipt';
 
 const STATUS_COLORS: Record<string, string> = {
   draft: 'bg-gray-100 text-gray-700', sent: 'bg-blue-100 text-blue-700',
@@ -18,25 +20,18 @@ const STATUS_COLORS: Record<string, string> = {
 export function BillingPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [statusFilter, setStatusFilter] = useState('all');
+  const [receiptInv, setReceiptInv] = useState<Invoice | null>(null);
 
   const { data: invoices = [], isLoading } = useQuery<Invoice[]>({
     queryKey: ['invoices', statusFilter],
     queryFn: () => api.get(`/invoices${statusFilter !== 'all' ? `?status_filter=${statusFilter}` : ''}`),
   });
+  const { data: clients = [] } = useQuery<Client[]>({ queryKey: ['clients'], queryFn: () => api.get('/clients') });
+  const { data: firm } = useQuery<Firm>({ queryKey: ['firm'], queryFn: () => api.get('/settings/firm') });
 
   const totalBilled = invoices.reduce((sum, i) => sum + i.total, 0);
   const totalPaid = invoices.filter(i => i.status === 'paid').reduce((sum, i) => sum + i.total, 0);
   const totalOutstanding = invoices.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((sum, i) => sum + i.total, 0);
-
-  async function downloadInvoice(inv: Invoice) {
-    const blob = await api.download(`/invoices/${inv.id}/pdf`);
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${inv.number}.pdf`;
-    a.click();
-    URL.revokeObjectURL(url);
-  }
 
   return (
     <div className="p-8 space-y-6">
@@ -82,7 +77,7 @@ export function BillingPage() {
 
       <Card>
         <CardContent className="pt-6">
-          {isLoading ? <p className="text-muted-foreground">Loading...</p> : invoices.length === 0 ? (
+          {isLoading ? <TableSkeleton rows={4} /> : invoices.length === 0 ? (
             <p className="text-muted-foreground">No invoices found.</p>
           ) : (
             <div className="space-y-2">
@@ -99,8 +94,8 @@ export function BillingPage() {
                     <p className="text-sm font-bold">₹{inv.total.toLocaleString()}</p>
                     <p className="text-xs text-muted-foreground">{inv.line_items.length} items</p>
                   </div>
-                  <Button variant="ghost" size="icon" onClick={() => void downloadInvoice(inv)} title="Download invoice PDF">
-                    <FileDown className="h-4 w-4" />
+                  <Button variant="ghost" size="icon" onClick={() => setReceiptInv(inv)} title="View / Print Invoice">
+                    <FileText className="h-4 w-4" />
                   </Button>
                 </div>
               ))}
@@ -110,6 +105,20 @@ export function BillingPage() {
       </Card>
 
       <CreateInvoiceDialog open={showCreate} onClose={() => setShowCreate(false)} />
+
+      {receiptInv && (() => {
+        const client = clients.find(c => c.id === receiptInv.client_id);
+        return (
+          <InvoiceReceipt
+            invoice={receiptInv}
+            firm={firm ?? null}
+            clientName={receiptInv.client_name ?? client?.name ?? 'Client'}
+            clientGstin={client?.gstin}
+            clientAddress={client?.address}
+            onClose={() => setReceiptInv(null)}
+          />
+        );
+      })()}
     </div>
   );
 }
