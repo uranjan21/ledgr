@@ -1,200 +1,179 @@
 # Ledgr — Deployment Guide
 
-> All free tiers. No credit card required.
+> All free tiers. Frontend is live. Backend deployment in progress.
+
+---
+
+## Current Status
+
+| Service | Platform | Status | URL |
+|---|---|---|---|
+| **Frontend** | Vercel | ✅ **LIVE** | https://ledgr-app-mu.vercel.app |
+| **Backend** | Render | 🔄 Build failing | See §3 below |
+| **Database** | SQLite (local) / Supabase (prod) | ⏳ Pending | — |
 
 ---
 
 ## Architecture
 
 ```
-GitHub Repo
-    │
-    ├── Push to main ──► GitHub Actions CI (type-check + build)
-    │                         │
-    │              ┌──────────┴──────────┐
-    │              ▼                     ▼
-    │         Vercel (frontend)    Render (backend API)
-    │         ledgr.vercel.app     ledgr-api.onrender.com
-    │                                    │
-    │                              Supabase (PostgreSQL + Storage)
-    │                              db.PROJECT.supabase.co
+GitHub (uranjan21/ca-desk)
+        │
+        ├── Push to main ──► GitHub Actions CI (type-check + build + import validation)
+        │                              │
+        │                   ┌──────────┴──────────┐
+        │                   ▼                     ▼
+        │             Vercel (frontend)     Render (backend)
+        │           ledgr-app-mu.vercel.app  ledgr-api.onrender.com
+        │                                          │
+        │                                    Supabase (PostgreSQL + Storage)
 ```
 
 ---
 
-## Step 1 — Supabase (Database)
+## Step 1 — Supabase (Database + Storage)
 
 1. Go to [supabase.com](https://supabase.com) → **New Project**
-2. Choose **ap-south-1 (Singapore)** region (closest to India)
-3. Set a strong database password, save it
-4. After creation, go to **Project Settings → Database**
-5. Copy the **Connection string** (URI tab) — looks like:
+2. Region: **ap-south-1 (Singapore)** for India
+3. After creation, go to **Project Settings → Database → URI tab**
+4. Copy the connection string and replace `postgresql://` with `postgresql+asyncpg://`
    ```
-   postgresql://postgres:[PASSWORD]@db.[PROJECT].supabase.co:5432/postgres
+   postgresql+asyncpg://postgres:PASSWORD@db.PROJECT.supabase.co:5432/postgres
    ```
-   Replace with the asyncpg driver:
-   ```
-   postgresql+asyncpg://postgres:[PASSWORD]@db.[PROJECT].supabase.co:5432/postgres
-   ```
-6. Go to **Project Settings → API** — copy:
+5. **Project Settings → API** — copy:
    - `SUPABASE_URL`
    - `SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY` (under Service Role)
-7. Go to **Storage** → **New Bucket** → name it `documents`, set to **Private**
+   - `SUPABASE_SERVICE_ROLE_KEY`
+6. **Storage → New Bucket** → name `documents` → set to **Private**
 
 ---
 
-## Step 2 — GitHub
+## Step 2 — Frontend (Vercel) ✅ Already deployed
 
-1. Create a new GitHub repository (can be private)
-2. In the project root:
-   ```bash
-   cd "ca-desk"
-   git init
-   git add .
-   git commit -m "feat: initial Ledgr commit"
-   git remote add origin https://github.com/YOUR_USERNAME/ledgr.git
-   git branch -M main
-   git push -u origin main
-   ```
+The frontend is live at: **https://ledgr-app-mu.vercel.app**
 
----
-
-## Step 3 — Render (Backend API)
-
-1. Go to [render.com](https://render.com) → Sign up with GitHub
-2. **New → Web Service** → Connect your GitHub repo
-3. Configure:
-   - **Name:** `ledgr-api`
-   - **Root Directory:** `backend`
-   - **Runtime:** `Python 3`
-   - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-   - **Plan:** Free
-4. Under **Environment Variables**, add:
-   ```
-   DATABASE_URL          = postgresql+asyncpg://postgres:PWD@db.PROJECT.supabase.co:5432/postgres
-   JWT_SECRET            = (click Generate — use a random 64-char string)
-   JWT_ALGORITHM         = HS256
-   JWT_EXPIRE_MINUTES    = 1440
-   ANTHROPIC_API_KEY     = sk-ant-...
-   ANTHROPIC_SMALL_MODEL = claude-haiku-4-5-20251001
-   ANTHROPIC_REASONING_MODEL = claude-sonnet-4-6
-   BACKEND_CORS_ORIGINS  = https://YOUR-APP.vercel.app
-   ENVIRONMENT           = production
-   SUPABASE_URL          = https://PROJECT.supabase.co
-   SUPABASE_ANON_KEY     = eyJ...
-   SUPABASE_SERVICE_ROLE_KEY = eyJ...
-   ```
-5. Click **Create Web Service** → wait ~3 min for first deploy
-6. Copy your backend URL: `https://ledgr-api.onrender.com`
-7. Test: `curl https://ledgr-api.onrender.com/api/health`
-   ```json
-   {"status":"ok","service":"Ledgr API"}
-   ```
-8. Seed demo data (first time only):
-   ```bash
-   curl -X POST https://ledgr-api.onrender.com/api/seed
-   ```
-
-> ⚠️ **Free tier note:** Render free tier spins down after 15 min of inactivity.
-> First request after idle takes ~30s to wake up. Upgrade to Starter ($7/mo) for always-on.
-
----
-
-## Step 4 — Vercel (Frontend)
-
-1. Go to [vercel.com](https://vercel.com) → Sign up with GitHub
-2. **Add New → Project** → Import your GitHub repo
-3. Configure:
-   - **Framework Preset:** Vite
-   - **Root Directory:** `frontend`
-   - **Build Command:** `npm run build`
-   - **Output Directory:** `dist`
-4. Under **Environment Variables**, add:
-   ```
-   VITE_API_URL = https://ledgr-api.onrender.com/api
-   ```
-5. Click **Deploy** → wait ~2 min
-6. Your app is live at `https://ledgr-XXXXX.vercel.app`
-
----
-
-## Step 5 — GitHub Actions Secrets
-
-Go to your GitHub repo → **Settings → Secrets and variables → Actions**
-
-### Required secrets:
-| Secret | Value |
-|--------|-------|
-| `VITE_API_URL` | `https://ledgr-api.onrender.com/api` |
-| `VERCEL_TOKEN` | From [vercel.com/account/tokens](https://vercel.com/account/tokens) |
-| `VERCEL_ORG_ID` | From `.vercel/project.json` after `npx vercel link` |
-| `VERCEL_PROJECT_ID` | From `.vercel/project.json` after `npx vercel link` |
-| `RENDER_DEPLOY_HOOK_URL` | Render dashboard → Service → Deploy Hook |
-
-### Get Vercel IDs:
+To redeploy manually:
 ```bash
 cd frontend
-npx vercel link   # follow prompts — links to your Vercel project
-cat .vercel/project.json
-# {"orgId":"team_xxx","projectId":"prj_yyy"}
+vercel --prod
+```
+
+To update the backend URL once Render is live:
+```bash
+vercel env rm VITE_API_URL production
+vercel env add VITE_API_URL production     # enter: https://YOUR-RENDER-URL/api
+vercel --prod
 ```
 
 ---
 
-## Step 6 — Verify CI/CD pipeline
+## Step 3 — Backend (Render) 🔄
 
-1. Push any change to `main`:
-   ```bash
-   git commit -am "test: trigger pipeline"
-   git push
-   ```
-2. Go to GitHub → **Actions** tab
-3. You should see 3 workflows running:
-   - ✅ **CI** — TypeScript check + build verification
-   - ✅ **Deploy Frontend → Vercel**
-   - ✅ **Deploy Backend → Render**
+### Why builds are failing
+Render's free Python native runtime uses Heroku buildpacks on Ubuntu 22.04. Several packages in the original requirements need Rust/C compilation tools that aren't available:
+- ~~`uvicorn[standard]`~~ → pulls in `uvloop` (Cython) + `httptools` (C)
+- ~~`python-jose[cryptography]`~~ → pulls in `cryptography` (Rust)
+- ~~`asyncpg`~~ → needs `libpq-dev` headers
+- ~~`weasyprint`~~ → needs `libpango`, `libcairo` system libs
+
+Current `requirements.txt` uses only pure-Python packages / manylinux pre-built wheels.
+
+### Option A — Connect via Render Dashboard (Recommended)
+1. Go to [dashboard.render.com](https://dashboard.render.com)
+2. **New → Web Service** → Connect GitHub → select `uranjan21/ca-desk`
+3. Settings:
+   - **Root Directory:** `backend`
+   - **Runtime:** Python 3
+   - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
+   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+4. Add environment variables (see §4)
+5. Deploy
+
+### Option B — Fix compilation via Docker
+```bash
+# In backend/Dockerfile, change the base image to include system libs:
+FROM python:3.11-slim
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    gcc libffi-dev libssl-dev
+```
+Then on Render: set **Runtime** to **Docker** instead of Python.
+
+### Required Environment Variables for Render
+```
+DATABASE_URL          = postgresql+asyncpg://postgres:PWD@db.PROJ.supabase.co:5432/postgres
+JWT_SECRET            = (generate: python3 -c "import secrets; print(secrets.token_hex(64))")
+JWT_ALGORITHM         = HS256
+JWT_EXPIRE_MINUTES    = 1440
+ANTHROPIC_API_KEY     = sk-ant-...
+ANTHROPIC_SMALL_MODEL = claude-haiku-4-5-20251001
+ANTHROPIC_REASONING_MODEL = claude-sonnet-4-6
+BACKEND_CORS_ORIGINS  = https://ledgr-app-mu.vercel.app
+ENVIRONMENT           = production
+SUPABASE_URL          = https://PROJECT.supabase.co
+SUPABASE_ANON_KEY     = eyJ...
+SUPABASE_SERVICE_ROLE_KEY = eyJ...
+```
+
+### After successful backend deploy
+```bash
+# Seed demo data (once):
+curl -X POST https://YOUR-RENDER-URL/api/seed
+
+# Test health:
+curl https://YOUR-RENDER-URL/api/health
+# Expected: {"status":"ok","service":"Ledgr API"}
+```
 
 ---
 
-## Domains (Optional)
+## Step 4 — GitHub Actions Secrets
 
-To use a custom domain like `app.ledgr.io`:
+Go to **GitHub repo → Settings → Secrets and variables → Actions**
 
-**Vercel:**
-1. Vercel Project → **Settings → Domains** → Add `app.ledgr.io`
-2. Add CNAME record at your DNS provider: `app → cname.vercel-dns.com`
+| Secret | Value |
+|---|---|
+| `VITE_API_URL` | `https://YOUR-RENDER-URL/api` |
+| `VERCEL_TOKEN` | From vercel.com/account/tokens |
+| `VERCEL_ORG_ID` | From `frontend/.vercel/project.json` → `orgId` |
+| `VERCEL_PROJECT_ID` | From `frontend/.vercel/project.json` → `projectId` |
+| `RENDER_DEPLOY_HOOK_URL` | Render dashboard → Service → Deploy Hooks |
 
-**Render:**
-1. Render Service → **Settings → Custom Domains** → Add `api.ledgr.io`
-2. Add CNAME record: `api → ledgr-api.onrender.com`
-3. Update `BACKEND_CORS_ORIGINS` to `https://app.ledgr.io`
-4. Update `VITE_API_URL` in Vercel to `https://api.ledgr.io/api`
+Vercel IDs from this project:
+```
+VERCEL_ORG_ID     = team_ES9y9jrR8zuCbFx1mDXImNQu
+VERCEL_PROJECT_ID = prj_NNO7jlhOLBn7y3X6wVbdynEaQn7F
+```
 
 ---
 
-## Quick Reference
+## Local Development
 
-| | Local | Production |
-|---|---|---|
-| Frontend | `http://localhost:5173` | `https://YOUR.vercel.app` |
-| Backend | `http://localhost:8000` | `https://ledgr-api.onrender.com` |
-| API Docs | `http://localhost:8000/docs` | `https://ledgr-api.onrender.com/docs` |
-| Database | `backend/cadesk.db` (SQLite) | Supabase PostgreSQL |
-| Files | `backend/storage/` | Supabase Storage |
+```bash
+# Backend
+cd backend
+pip3 install -r requirements.txt
+cp ../.env.example .env      # set ANTHROPIC_API_KEY + JWT_SECRET
+python3 -m uvicorn app.main:app --reload --port 8000
+curl -X POST http://localhost:8000/api/seed   # seed demo data once
+
+# Frontend  
+cd frontend
+npm install
+npm run dev                  # → http://localhost:5173
+```
+
+Demo login: `demo@cadesk.in` / `Demo@1234`
 
 ---
 
 ## Costs
 
-| Service | Free Tier | Paid (if needed) |
+| Service | Free Tier | When to upgrade |
 |---|---|---|
-| Vercel | 100GB bandwidth, unlimited deploys | $20/mo Pro |
-| Render | 750h/mo, spins down on idle | $7/mo Starter (always-on) |
-| Supabase | 500MB DB, 1GB Storage, 2GB bandwidth | $25/mo Pro |
-| Anthropic | Pay-per-use (no free tier) | ~$1-5/mo light usage |
-| GitHub | Unlimited public, 2000 min CI/mo private | $4/mo Teams |
+| Vercel | 100GB/mo bandwidth, unlimited deploys | When prod traffic exceeds limits |
+| Render | 750h/mo, spins down on idle | $7/mo Starter for always-on |
+| Supabase | 500MB DB, 1GB Storage | $25/mo Pro for more capacity |
+| Anthropic | Pay-per-use | ~$1–5/mo light usage |
+| GitHub Actions | 2000 min/mo free | — |
 
-**Total free cost: $0/mo** (except Anthropic API calls)
-
+**Total monthly cost: ~$0 + Anthropic API usage**
