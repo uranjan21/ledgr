@@ -13,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useAuth } from '@/lib/auth';
 import { AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin, FileText, Clock, Trash2 } from 'lucide-react';
+import { ClientMessaging } from '@/features/communications/ClientMessaging';
 
 const CLIENT_TYPES: Record<string, string> = {
   individual: 'Individual', proprietorship: 'Proprietorship', partnership: 'Partnership',
@@ -121,12 +122,15 @@ export function ClientDetailPage() {
       </div>
 
       <Tabs defaultValue="timeline" className="space-y-4">
-        <TabsList>
+        <TabsList className="flex-wrap h-auto">
           <TabsTrigger value="timeline">History</TabsTrigger>
           <TabsTrigger value="deadlines">Deadlines ({events.length})</TabsTrigger>
           <TabsTrigger value="tasks">Tasks ({tasks.length})</TabsTrigger>
           <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
           <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
+          <TabsTrigger value="messages" className="flex items-center gap-1">
+            <Mail className="h-3.5 w-3.5" /> Messages
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="timeline">
@@ -223,6 +227,10 @@ export function ClientDetailPage() {
               )}
             </CardContent>
           </Card>
+        </TabsContent>
+
+        <TabsContent value="messages">
+          <ClientMessaging clientId={client.id} clientName={client.name} />
         </TabsContent>
       </Tabs>
 

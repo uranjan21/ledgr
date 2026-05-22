@@ -13,7 +13,7 @@ async def init_db() -> None:
     # Import all models so SQLModel.metadata is fully populated before create_all
     from app.models import (  # noqa: F401
         firm, user, client, compliance, task, project,
-        document, invoice, timeline, note, audit_log, ai_interaction, salary,
+        document, invoice, timeline, note, audit_log, ai_interaction, salary, client_message,
     )
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)

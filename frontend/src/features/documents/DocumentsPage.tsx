@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useCallback } from 'react';
+import { SelectionToolbar } from './MultiDocAnalysis';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { Document as Doc, Client } from '@/types';
@@ -337,16 +338,28 @@ function DocDetailPanel({
 
 // ── Notion-style Database Table ───────────────────────────────────────────────
 function DocRow({
-  doc, clientName, onClick, onAnalyze, analyzingId,
+  doc, clientName, onClick, onAnalyze, analyzingId, selected, onSelect,
 }: {
   doc: Doc; clientName: string | undefined;
   onClick: () => void; onAnalyze: (e: React.MouseEvent) => void; analyzingId: string | null;
+  selected: boolean; onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }) {
   return (
     <tr
-      className="group border-t border-border hover:bg-accent/40 cursor-pointer transition-colors"
+      className={`group border-t border-border hover:bg-accent/40 cursor-pointer transition-colors ${selected ? 'bg-primary/5' : ''}`}
       onClick={onClick}
     >
+      {/* Checkbox */}
+      <td className="pl-3 pr-1 py-2.5 w-8" onClick={e => e.stopPropagation()}>
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={onSelect}
+          className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
+          title="Select for multi-doc analysis"
+        />
+      </td>
+
       {/* Name */}
       <td className="px-4 py-2.5">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -407,11 +420,24 @@ export function DocumentsPage() {
   const [openDoc, setOpenDoc] = useState<Doc | null>(null);
   const [deleteDoc, setDeleteDoc] = useState<Doc | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const { role } = useAuth();
   const canDelete = role === 'owner' || role === 'maintainer';
-  const canEdit   = true; // all roles can edit AI fields
+  const canEdit   = true;
+
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
+
+  const toggleSelectAll = useCallback((allIds: string[]) => {
+    setSelectedIds(prev => prev.size === allIds.length ? new Set() : new Set(allIds));
+  }, []);
 
   const { data: clients = [] } = useQuery<Client[]>({
     queryKey: ['clients'],
@@ -561,6 +587,15 @@ export function DocumentsPage() {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-muted/60">
+                  <th className="pl-3 pr-1 py-2.5 w-8">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.size === docs.length && docs.length > 0}
+                      onChange={() => toggleSelectAll(docs.map(d => d.id))}
+                      className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
+                      title="Select all"
+                    />
+                  </th>
                   <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Name</th>
                   <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Client</th>
                   <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Type</th>
@@ -578,6 +613,8 @@ export function DocumentsPage() {
                     onClick={() => setOpenDoc(doc)}
                     onAnalyze={e => { e.stopPropagation(); extract.mutate(doc.id); }}
                     analyzingId={analyzingId}
+                    selected={selectedIds.has(doc.id)}
+                    onSelect={e => { e.stopPropagation(); toggleSelect(doc.id); }}
                   />
                 ))}
               </tbody>
@@ -624,6 +661,12 @@ export function DocumentsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {/* ── Multi-doc selection toolbar + analysis panel ── */}
+      <SelectionToolbar
+        selectedDocs={docs.filter(d => selectedIds.has(d.id))}
+        onClear={() => setSelectedIds(new Set())}
+      />
     </div>
   );
 }
