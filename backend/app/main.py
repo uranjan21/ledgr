@@ -42,6 +42,9 @@ app.add_middleware(
 
 from app.api import auth, clients, compliance, compliance_gen, tasks, documents, invoices, notes, timeline, dashboard, settings as settings_api, ai, admin, salary, messages
 from app.api.ai_documents import router as ai_docs_router
+from app.api.gst_filing import router as gst_filing_router
+from app.api.recurring_billing import router as recurring_billing_router
+from app.api import communication_log, reminder_templates, cycle_documents
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
@@ -59,6 +62,11 @@ app.include_router(admin.router, prefix="/api")
 app.include_router(salary.router, prefix="/api")
 app.include_router(messages.router, prefix="/api")
 app.include_router(ai_docs_router, prefix="/api")
+app.include_router(gst_filing_router, prefix="/api")
+app.include_router(recurring_billing_router, prefix="/api")
+app.include_router(communication_log.router, prefix="/api")
+app.include_router(reminder_templates.router, prefix="/api")
+app.include_router(cycle_documents.router, prefix="/api")
 
 
 @app.get("/api/health")

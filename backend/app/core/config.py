@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     ANTHROPIC_SMALL_MODEL: str = "claude-haiku-4-5-20251001"
     ANTHROPIC_REASONING_MODEL: str = "claude-sonnet-4-6"
 
-    BACKEND_CORS_ORIGINS: str = "http://localhost:5173"
+    BACKEND_CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000"
     ENVIRONMENT: str = "development"
 
     model_config = {"env_file": ".env", "extra": "ignore"}

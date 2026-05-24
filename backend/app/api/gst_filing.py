@@ -1,0 +1,467 @@
+"""
+GST Filing Hub API
+Manages GSTFilingCycle records — the central workflow tracker for GST filing.
+"""
+from datetime import datetime, timezone
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
+
+from app.core.database import get_session
+from app.core.deps import get_current_user, get_firm_id
+from app.models.client import Client
+from app.models.gst_filing import GSTFilingCycle
+from app.models.user import User
+from app.models.communication_log import CommunicationLog
+from app.models.reminder_template import ReminderTemplate
+from app.models.cycle_document_link import CycleDocumentLink
+
+router = APIRouter(prefix="/gst-filing", tags=["gst-filing"])
+
+
+# ── Schemas ───────────────────────────────────────────────────────────────────
+
+class CycleRead(BaseModel):
+    id: UUID
+    firm_id: UUID
+    client_id: UUID
+    client_name: str | None
+    client_mobile: str | None
+    client_priority: str
+    period: str
+    frequency: str
+    return_type: str | None
+    status: str
+    doc_status: str
+    doc_notes: str | None
+    reminder_count: int
+    last_reminder_at: datetime | None
+    assigned_to: UUID | None
+    portal_opened_at: datetime | None
+    filed_at: datetime | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class CycleUpdate(BaseModel):
+    status: str | None = None
+    doc_status: str | None = None
+    doc_notes: str | None = None
+    return_type: str | None = None
+    assigned_to: UUID | None = None
+
+
+class GenerateCyclesRequest(BaseModel):
+    period: str          # "2026-01" / "2026-Q1" / "2025-26"
+    frequency: str       # monthly / quarterly / annually
+    return_type: str | None = None
+
+
+class BulkReminderRequest(BaseModel):
+    cycle_ids: list[UUID]
+    channel: str = "whatsapp"   # whatsapp / email
+    message_template: str
+
+
+class BulkReminderResponse(BaseModel):
+    updated: int
+    contacts: list[dict]   # [{client_name, mobile, message}]
+
+
+class ConfirmationEmailUpdate(BaseModel):
+    confirmation_email_received_at: datetime | None = None
+
+
+class ConsolidatedSummary(BaseModel):
+    period: str
+    frequency: str
+    total: int
+    pending_data: int
+    data_requested: int
+    data_received: int
+    data_verified: int
+    filing_in_progress: int
+    filed: int
+
+
+class CycleAssignment(BaseModel):
+    assigned_to: UUID | None = None
+
+
+# ── Helpers ───────────────────────────────────────────────────────────────────
+
+async def _enrich(cycle: GSTFilingCycle, session: AsyncSession) -> CycleRead:
+    client = await session.get(Client, cycle.client_id)
+    return CycleRead(
+        **cycle.model_dump(),
+        client_name=client.name if client else None,
+        client_mobile=client.mobile if client else None,
+        client_priority=client.priority if client else "medium",
+    )
+
+
+# ── Routes ────────────────────────────────────────────────────────────────────
+
+@router.get("", response_model=list[CycleRead])
+async def list_cycles(
+    period: str | None = None,
+    frequency: str | None = None,
+    status: str | None = None,
+    priority: str | None = None,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    q = select(GSTFilingCycle).where(GSTFilingCycle.firm_id == firm_id)
+    if period:
+        q = q.where(GSTFilingCycle.period == period)
+    if frequency:
+        q = q.where(GSTFilingCycle.frequency == frequency)
+    if status:
+        q = q.where(GSTFilingCycle.status == status)
+
+    result = await session.execute(q)
+    cycles = result.scalars().all()
+
+    # Filter by client priority if requested
+    enriched = []
+    for c in cycles:
+        r = await _enrich(c, session)
+        if priority and r.client_priority != priority:
+            continue
+        enriched.append(r)
+
+    # Sort: high priority first, then by period
+    priority_order = {"high": 0, "medium": 1, "low": 2}
+    enriched.sort(key=lambda x: (priority_order.get(x.client_priority, 1), x.client_name or ""))
+    return enriched
+
+
+@router.post("/generate", response_model=list[CycleRead])
+async def generate_cycles(
+    body: GenerateCyclesRequest,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    _user: User = Depends(get_current_user),
+):
+    """
+    Auto-generate GSTFilingCycle rows for all clients matching the given
+    frequency (only those with gst_applicable + matching gst_frequency).
+    Idempotent — skips if cycle already exists for that client+period.
+    """
+    from app.models.compliance import ComplianceProfile
+
+    # Find all eligible clients
+    client_q = select(Client).where(
+        Client.firm_id == firm_id,
+        Client.is_archived == False,
+        Client.deleted_at == None,
+        Client.gst_frequency == body.frequency,
+    )
+    result = await session.execute(client_q)
+    clients = result.scalars().all()
+
+    created = []
+    for client in clients:
+        # Check if cycle already exists
+        existing_q = select(GSTFilingCycle).where(
+            GSTFilingCycle.client_id == client.id,
+            GSTFilingCycle.period == body.period,
+        )
+        existing = (await session.execute(existing_q)).scalar_one_or_none()
+        if existing:
+            created.append(await _enrich(existing, session))
+            continue
+
+        cycle = GSTFilingCycle(
+            firm_id=firm_id,
+            client_id=client.id,
+            period=body.period,
+            frequency=body.frequency,
+            return_type=body.return_type,
+            status="pending_data",
+            doc_status="not_received",
+        )
+        session.add(cycle)
+        await session.flush()
+        created.append(await _enrich(cycle, session))
+
+    await session.commit()
+    return created
+
+
+@router.patch("/{cycle_id}", response_model=CycleRead)
+async def update_cycle(
+    cycle_id: UUID,
+    body: CycleUpdate,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    cycle = await session.get(GSTFilingCycle, cycle_id)
+    if not cycle or cycle.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Cycle not found")
+
+    for field, value in body.model_dump(exclude_unset=True).items():
+        setattr(cycle, field, value)
+
+    # Auto-set timestamps when status changes
+    if body.status == "filing_in_progress" and not cycle.portal_opened_at:
+        cycle.portal_opened_at = datetime.now(timezone.utc)
+    if body.status == "filed" and not cycle.filed_at:
+        cycle.filed_at = datetime.now(timezone.utc)
+
+    cycle.updated_at = datetime.now(timezone.utc)
+    session.add(cycle)
+    await session.commit()
+    await session.refresh(cycle)
+    return await _enrich(cycle, session)
+
+
+@router.post("/{cycle_id}/open-portal", response_model=CycleRead)
+async def open_gst_portal(
+    cycle_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """
+    Called when CA clicks 'Open GST Portal'. Marks status as filing_in_progress
+    and records the timestamp. Returns the updated cycle.
+    """
+    cycle = await session.get(GSTFilingCycle, cycle_id)
+    if not cycle or cycle.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Cycle not found")
+
+    cycle.status = "filing_in_progress"
+    cycle.portal_opened_at = datetime.now(timezone.utc)
+    cycle.updated_at = datetime.now(timezone.utc)
+    session.add(cycle)
+    await session.commit()
+    await session.refresh(cycle)
+    return await _enrich(cycle, session)
+
+
+@router.post("/bulk-reminder", response_model=BulkReminderResponse)
+async def bulk_reminder(
+    body: BulkReminderRequest,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    _user: User = Depends(get_current_user),
+):
+    """
+    Marks selected cycles as 'data_requested' and returns the personalized
+    messages for each client so the CA can send them via WhatsApp.
+    """
+    contacts = []
+    updated = 0
+
+    for cycle_id in body.cycle_ids:
+        cycle = await session.get(GSTFilingCycle, cycle_id)
+        if not cycle or cycle.firm_id != firm_id:
+            continue
+
+        client = await session.get(Client, cycle.client_id)
+        if not client:
+            continue
+
+        # Personalise the message
+        msg = (
+            body.message_template
+            .replace("{client_name}", client.name)
+            .replace("{period}", cycle.period)
+            .replace("{return_type}", cycle.return_type or "GST return")
+            .replace("{frequency}", cycle.frequency)
+        )
+
+        contacts.append({
+            "client_name": client.name,
+            "mobile": client.mobile or client.phone or "",
+            "message": msg,
+            "cycle_id": str(cycle.id),
+        })
+
+        # Advance status if still at pending_data
+        if cycle.status == "pending_data":
+            cycle.status = "data_requested"
+        cycle.reminder_count += 1
+        cycle.last_reminder_at = datetime.now(timezone.utc)
+        cycle.updated_at = datetime.now(timezone.utc)
+        session.add(cycle)
+        updated += 1
+
+    await session.commit()
+    return BulkReminderResponse(updated=updated, contacts=contacts)
+
+
+@router.get("/summary", response_model=dict)
+async def filing_summary(
+    period: str | None = None,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Consolidated stats for the filing hub header."""
+    q = select(GSTFilingCycle).where(GSTFilingCycle.firm_id == firm_id)
+    if period:
+        q = q.where(GSTFilingCycle.period == period)
+
+    result = await session.execute(q)
+    cycles = result.scalars().all()
+
+    total = len(cycles)
+    by_status: dict[str, int] = {}
+    for c in cycles:
+        by_status[c.status] = by_status.get(c.status, 0) + 1
+
+    return {
+        "total": total,
+        "pending_data": by_status.get("pending_data", 0),
+        "data_requested": by_status.get("data_requested", 0),
+        "data_received": by_status.get("data_received", 0),
+        "data_verified": by_status.get("data_verified", 0),
+        "filing_in_progress": by_status.get("filing_in_progress", 0),
+        "filed": by_status.get("filed", 0),
+    }
+
+
+@router.post("/{cycle_id}/confirm-email", response_model=CycleRead)
+async def confirm_email_received(
+    cycle_id: UUID,
+    body: ConfirmationEmailUpdate,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Mark confirmation email received and auto-complete filing."""
+    cycle = await session.get(GSTFilingCycle, cycle_id)
+    if not cycle or cycle.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Cycle not found")
+
+    cycle.confirmation_email_received_at = body.confirmation_email_received_at
+    if body.confirmation_email_received_at:
+        cycle.status = "filed"
+        cycle.filed_at = datetime.now(timezone.utc)
+
+    cycle.updated_at = datetime.now(timezone.utc)
+    session.add(cycle)
+    await session.commit()
+    await session.refresh(cycle)
+    return await _enrich(cycle, session)
+
+
+@router.get("/summary/consolidated", response_model=list[ConsolidatedSummary])
+async def consolidated_summary(
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Get consolidated summary grouped by period and frequency."""
+    q = select(GSTFilingCycle).where(GSTFilingCycle.firm_id == firm_id)
+    result = await session.execute(q)
+    cycles = result.scalars().all()
+
+    # Group by period+frequency
+    groups: dict[tuple[str, str], list[GSTFilingCycle]] = {}
+    for cycle in cycles:
+        key = (cycle.period, cycle.frequency)
+        if key not in groups:
+            groups[key] = []
+        groups[key].append(cycle)
+
+    summaries = []
+    for (period, freq), group in groups.items():
+        by_status = {}
+        for c in group:
+            by_status[c.status] = by_status.get(c.status, 0) + 1
+
+        summaries.append(ConsolidatedSummary(
+            period=period,
+            frequency=freq,
+            total=len(group),
+            pending_data=by_status.get("pending_data", 0),
+            data_requested=by_status.get("data_requested", 0),
+            data_received=by_status.get("data_received", 0),
+            data_verified=by_status.get("data_verified", 0),
+            filing_in_progress=by_status.get("filing_in_progress", 0),
+            filed=by_status.get("filed", 0),
+        ))
+
+    return summaries
+
+
+@router.patch("/{cycle_id}/assign", response_model=CycleRead)
+async def assign_filing(
+    cycle_id: UUID,
+    body: CycleAssignment,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Assign filing task to staff member."""
+    cycle = await session.get(GSTFilingCycle, cycle_id)
+    if not cycle or cycle.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Cycle not found")
+
+    cycle.assigned_to = body.assigned_to
+    cycle.updated_at = datetime.now(timezone.utc)
+    session.add(cycle)
+    await session.commit()
+    await session.refresh(cycle)
+    return await _enrich(cycle, session)
+
+
+@router.post("/{cycle_id}/link-document", response_model=dict)
+async def link_document(
+    cycle_id: UUID,
+    body: dict,  # {document_id, is_relevant, notes}
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Link a document to filing cycle."""
+    cycle = await session.get(GSTFilingCycle, cycle_id)
+    if not cycle or cycle.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Cycle not found")
+
+    link = CycleDocumentLink(
+        firm_id=firm_id,
+        cycle_id=cycle_id,
+        document_id=body.get("document_id"),
+        is_relevant=body.get("is_relevant", True),
+        notes=body.get("notes"),
+    )
+    session.add(link)
+
+    # Update cycle doc_status
+    if body.get("is_relevant"):
+        cycle.doc_status = "received"
+    else:
+        cycle.doc_status = "partially_received"
+
+    session.add(cycle)
+    await session.commit()
+    return {"status": "linked"}
+
+
+@router.get("/{cycle_id}/escalation-pending", response_model=list[CycleRead])
+async def get_escalation_pending(
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Get cycles with 2+ reminders but no response."""
+    q = select(GSTFilingCycle).where(
+        GSTFilingCycle.firm_id == firm_id,
+        GSTFilingCycle.reminder_count >= 2,
+        GSTFilingCycle.status != "filed"
+    )
+    result = await session.execute(q)
+    cycles = result.scalars().all()
+
+    # Filter: check if any message has response_received=True
+    escalation_pending = []
+    for cycle in cycles:
+        logs_q = select(CommunicationLog).where(
+            CommunicationLog.cycle_id == cycle.id,
+            CommunicationLog.response_received == True
+        )
+        logs = (await session.execute(logs_q)).scalars().all()
+        if not logs:  # No responses received
+            escalation_pending.append(await _enrich(cycle, session))
+
+    return escalation_pending

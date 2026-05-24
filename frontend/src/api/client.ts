@@ -1,4 +1,6 @@
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
+// In dev the Vite proxy forwards /api → http://localhost:8000/api (no CORS).
+// In production set VITE_API_URL to the full backend URL.
+const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
 class ApiError extends Error {
   status: number;

@@ -42,12 +42,21 @@ export interface Client {
   cin: string | null;
   email: string | null;
   phone: string | null;
+  mobile: string | null;
   address: string | null;
   status: string;
   tags: string[];
   onboarded_on: string | null;
   assigned_user_id: string | null;
   is_archived: boolean;
+  priority: string;
+  gst_frequency: string | null;
+  billing_amount: number | null;
+  billing_frequency: string | null;
+  portal_username: string | null;
+  portal_password_hint: string | null;
+  preferred_communication_channel: string;
+  communication_notes: string | null;
   created_at: string;
   updated_at: string;
   compliance_profile: ComplianceProfile | null;
@@ -177,4 +186,117 @@ export interface AuditLogEntry {
   detail: Record<string, unknown> | null;
   created_at: string;
   actor_user_id: string;
+}
+
+// ── GST Filing Hub ────────────────────────────────────────────────────────────
+
+export type GSTFilingStatus =
+  | 'pending_data'
+  | 'data_requested'
+  | 'data_received'
+  | 'data_verified'
+  | 'filing_in_progress'
+  | 'filed';
+
+export interface GSTFilingCycle {
+  id: string;
+  firm_id: string;
+  client_id: string;
+  client_name: string | null;
+  client_mobile: string | null;
+  client_priority: string;
+  period: string;
+  frequency: string;
+  return_type: string | null;
+  status: GSTFilingStatus;
+  doc_status: string;
+  doc_notes: string | null;
+  reminder_count: number;
+  last_reminder_at: string | null;
+  assigned_to: string | null;
+  portal_opened_at: string | null;
+  filed_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface FilingSummary {
+  total: number;
+  pending_data: number;
+  data_requested: number;
+  data_received: number;
+  data_verified: number;
+  filing_in_progress: number;
+  filed: number;
+}
+
+export interface ConsolidatedSummary {
+  period: string;
+  frequency: string;
+  total: number;
+  pending_data: number;
+  data_requested: number;
+  data_received: number;
+  data_verified: number;
+  filing_in_progress: number;
+  filed: number;
+}
+
+// ── Recurring Billing ─────────────────────────────────────────────────────────
+
+export interface RecurringBilling {
+  id: string;
+  firm_id: string;
+  client_id: string;
+  client_name: string | null;
+  service_name: string;
+  amount: number;
+  frequency: string;
+  next_billing_date: string;
+  last_billed_date: string | null;
+  last_invoice_date: string | null;
+  invoice_auto_enabled: boolean;
+  is_active: boolean;
+  created_at: string;
+}
+
+// ── Communication & Reminders ──────────────────────────────────────────────────
+
+export interface CommunicationLog {
+  id: string;
+  firm_id: string;
+  cycle_id: string;
+  client_id: string;
+  channel: string;
+  message_body: string;
+  sent_at: string;
+  sent_by: string | null;
+  response_received: boolean;
+  response_date: string | null;
+  response_content: string | null;
+  is_escalated: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReminderTemplate {
+  id: string;
+  firm_id: string;
+  name: string;
+  channel: string;
+  body_template: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CycleDocumentLink {
+  id: string;
+  firm_id: string;
+  cycle_id: string;
+  document_id: string;
+  is_relevant: boolean;
+  notes: string | null;
+  uploaded_at: string;
+  created_at: string;
 }

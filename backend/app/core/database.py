@@ -14,6 +14,7 @@ async def init_db() -> None:
     from app.models import (  # noqa: F401
         firm, user, client, compliance, task, project,
         document, invoice, timeline, note, audit_log, ai_interaction, salary, client_message,
+        gst_filing, recurring_billing, communication_log, reminder_template, cycle_document_link,
     )
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)

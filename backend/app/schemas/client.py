@@ -27,11 +27,18 @@ class ClientCreate(BaseModel):
     cin: str | None = None
     email: EmailStr | None = None
     phone: str | None = None
+    mobile: str | None = None
     address: str | None = None
     status: str = "active"
     tags: list[str] = []
     onboarded_on: date | None = None
     assigned_user_id: UUID | None = None
+    priority: str = "medium"
+    gst_frequency: str | None = None
+    billing_amount: float | None = None
+    billing_frequency: str | None = None
+    portal_username: str | None = None
+    portal_password_hint: str | None = None
     compliance_profile: ComplianceProfileCreate | None = None
 
 
@@ -43,10 +50,17 @@ class ClientUpdate(BaseModel):
     cin: str | None = None
     email: EmailStr | None = None
     phone: str | None = None
+    mobile: str | None = None
     address: str | None = None
     status: str | None = None
     tags: list[str] | None = None
     assigned_user_id: UUID | None = None
+    priority: str | None = None
+    gst_frequency: str | None = None
+    billing_amount: float | None = None
+    billing_frequency: str | None = None
+    portal_username: str | None = None
+    portal_password_hint: str | None = None
 
 
 class ClientRead(BaseModel):
@@ -59,12 +73,19 @@ class ClientRead(BaseModel):
     cin: str | None
     email: str | None
     phone: str | None
+    mobile: str | None
     address: str | None
     status: str
     tags: list[str]
     onboarded_on: date | None
     assigned_user_id: UUID | None
     is_archived: bool
+    priority: str
+    gst_frequency: str | None
+    billing_amount: float | None
+    billing_frequency: str | None
+    portal_username: str | None
+    portal_password_hint: str | None
     created_at: datetime
     updated_at: datetime
     compliance_profile: ComplianceProfileRead | None = None

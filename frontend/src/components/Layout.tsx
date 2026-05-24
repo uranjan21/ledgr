@@ -3,7 +3,7 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight,
-  Menu, MessageSquare, Shield, Search, HelpCircle, BookOpen,
+  Menu, MessageSquare, Shield, Search, HelpCircle, BookOpen, BarChart3,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';
@@ -21,6 +21,7 @@ const navItems = [
   { to: '/tasks', icon: CheckSquare, label: 'Tasks' },
   { to: '/documents', icon: FileText, label: 'Documents' },
   { to: '/billing', icon: Receipt, label: 'Billing' },
+  { to: '/filing', icon: BarChart3, label: 'Filing Hub' },
 ];
 
 const ROLE_COLORS: Record<string, string> = {
@@ -210,7 +211,7 @@ function Header({ onMobileMenuClick }: { onMobileMenuClick: () => void }) {
 
         {/* User avatar + dropdown */}
         <DropdownMenu>
-          <DropdownMenuTrigger>
+          <DropdownMenuTrigger asChild>
             <button className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-accent transition-colors">
               <Avatar className="h-7 w-7">
                 <AvatarFallback className="text-xs bg-[#3d7a5f] text-white">{initials}</AvatarFallback>
