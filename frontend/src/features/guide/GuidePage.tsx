@@ -4,9 +4,9 @@ import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Shield, MessageSquare, Settings, Sparkles, Mail,
   ChevronRight, ExternalLink, BookOpen, Search,
-  GripVertical, Lock, Bell, Table,
+  GripVertical, Lock, Bell, Table, BarChart3,
   Brain, UserCheck, IndianRupee, ArrowRight,
-  CheckCircle2, AlertTriangle,
+  CheckCircle2, AlertTriangle, Banknote, Repeat, Send,
 } from 'lucide-react';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -36,8 +36,9 @@ const SECTIONS: Section[] = [
   { id: 'clients',       icon: Users,           title: 'Clients' },
   { id: 'compliance',    icon: Calendar,        title: 'Compliance' },
   { id: 'tasks',         icon: CheckSquare,     title: 'Tasks',         badge: 'Drag & Drop', badgeColor: 'bg-blue-100 text-blue-700' },
-  { id: 'documents',     icon: FileText,        title: 'Documents',     badge: 'AI', badgeColor: 'bg-primary/10 text-primary' },
-  { id: 'billing',       icon: Receipt,         title: 'Billing' },
+  { id: 'documents',     icon: FileText,        title: 'Documents',     badge: 'AI + Tracker', badgeColor: 'bg-primary/10 text-primary' },
+  { id: 'billing',       icon: Receipt,         title: 'Billing',       badge: 'Recurring', badgeColor: 'bg-blue-100 text-blue-700' },
+  { id: 'filing',        icon: BarChart3,       title: 'Filing Hub',    badge: 'New', badgeColor: 'bg-green-100 text-green-700' },
   { id: 'messages',      icon: Mail,            title: 'Client Messages', badge: 'AI', badgeColor: 'bg-primary/10 text-primary' },
   { id: 'assistant',     icon: Sparkles,        title: 'AI Assistant',  badge: 'AI', badgeColor: 'bg-primary/10 text-primary' },
   { id: 'admin',         icon: Shield,          title: 'Admin Panel',   badge: 'Owner only', badgeColor: 'bg-amber-100 text-amber-700' },
@@ -366,6 +367,18 @@ function DocumentsSection() {
           { num: 4, title: 'Generate Report', desc: 'The AI reads all documents together and returns: Summary · Consolidated Table · Checklist (available/missing fields) · Action Items · Warnings.' },
         ]} />
       </div>
+      <div className="rounded-xl border border-border p-4 space-y-2">
+        <p className="text-sm font-semibold flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Collection Tracker <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 font-bold">NEW</span></p>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Track which documents have been received from each client and which are still pending. Switch to the "Collection Tracker" tab on the Documents page.
+        </p>
+        <Steps steps={[
+          { num: 1, title: 'Generate Checklist', desc: 'Click "Generate Checklist" to create a standard document requirement list for all active clients (Form 16, Bank Statement, PAN, etc.).' },
+          { num: 2, title: 'Track status per client', desc: 'Each document shows Pending, Received, Reminded, or N/A. Click the status dropdown to update.' },
+          { num: 3, title: 'Use Matrix View', desc: 'Switch to Matrix view for a bird\'s-eye overview — clients as rows, document types as columns. Click any icon to cycle its status.' },
+          { num: 4, title: 'Bulk Remind', desc: 'Click "Bulk Remind" to send reminders to all clients with pending documents at once.' },
+        ]} />
+      </div>
       <Tip type="warning" text="AI-extracted data is advisory. Always verify figures against original documents before filing returns or advising clients." />
     </div>
   );
@@ -393,7 +406,48 @@ function BillingSection() {
           ))}
         </div>
       </div>
+      <div className="rounded-xl border border-border p-4 space-y-2">
+        <p className="text-sm font-semibold flex items-center gap-2"><Repeat className="h-4 w-4 text-blue-500" /> Recurring Billing</p>
+        <p className="text-xs text-muted-foreground leading-relaxed">
+          Set up automatic recurring charges for clients on monthly, quarterly, or annual billing cycles. When a billing is due, generate an invoice with one click. Pause or resume any time.
+        </p>
+      </div>
       <Tip type="tip" text="Set your firm's GSTIN and address in Settings → Firm Profile. These appear on every invoice automatically." />
+    </div>
+  );
+}
+
+function FilingHubSection() {
+  return (
+    <div className="space-y-6">
+      <SectionHeading icon={BarChart3} title="GST Filing Hub" link="/filing" linkLabel="Go to Filing Hub" />
+      <p className="text-sm text-muted-foreground leading-relaxed">
+        The Filing Hub is your central command for GST filing cycles. Track document collection, filing status, send bulk reminders, and monitor escalations — all in one place.
+      </p>
+      <Steps steps={[
+        { num: 1, title: 'Generate Cycles', desc: 'Click "Generate Cycles" to create filing entries for all GST clients for the current period. Cycles are created per client per frequency (monthly/quarterly/annual).' },
+        { num: 2, title: 'Track Document Status', desc: 'For each client, mark documents as Not Received, Received, or Verified. Click the doc status to change it.' },
+        { num: 3, title: 'Advance Filing Status', desc: 'Click the status badge to change it: Pending Data → Data Requested → Data Received → Data Verified → Filing in Progress → Filed.' },
+        { num: 4, title: 'Send Bulk Reminders', desc: 'Select multiple clients with checkboxes, then click "Bulk Reminder" to send WhatsApp or email reminders to all of them at once.' },
+        { num: 5, title: 'Monitor Escalations', desc: 'Clients with 2+ reminders without response are flagged for escalation. The reminder count shows in the Reminders column with a warning icon.' },
+      ]} />
+      <div className="rounded-xl border border-border p-4 space-y-2">
+        <p className="text-sm font-semibold flex items-center gap-2"><Send className="h-4 w-4 text-green-500" /> Communication Tracking</p>
+        <div className="grid grid-cols-2 gap-1 text-xs text-muted-foreground">
+          {[
+            'WhatsApp and Email channels',
+            'Message history per filing cycle',
+            'Response tracking & timestamps',
+            'Auto-escalation after 2 reminders',
+            'Reminder templates (customizable)',
+            'Bulk messaging to all selected clients',
+          ].map(f => (
+            <div key={f} className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-success shrink-0" />{f}</div>
+          ))}
+        </div>
+      </div>
+      <Tip type="info" text="The Filing Hub tracks documents linked to each filing cycle. Upload documents from the Documents page and they auto-link to the relevant cycle." />
+      <Tip type="tip" text="Use the priority filter to focus on high-priority clients first. Clients with overdue documents are highlighted automatically." />
     </div>
   );
 }
@@ -506,8 +560,12 @@ function AdminSection() {
           ]} />
         </div>
         <div>
+          <p className="text-sm font-semibold mb-2 flex items-center gap-2"><Banknote className="h-4 w-4" /> Salary Management</p>
+          <p className="text-sm text-muted-foreground">The Salary tab lets you add salary records per employee per month. Track gross salary, deductions, net pay, and payment status (Pending / Paid / On Hold). Use the dropdown menu on each record to change status. Filter by month or status, and search by employee name.</p>
+        </div>
+        <div>
           <p className="text-sm font-semibold mb-2 flex items-center gap-2"><IndianRupee className="h-4 w-4" /> Payment Tracker</p>
-          <p className="text-sm text-muted-foreground">Switch to the Payments tab to see every client with: total billed, total collected, outstanding amount, and collection rate (progress bar). Sorted by highest outstanding first.</p>
+          <p className="text-sm text-muted-foreground">The Payments tab shows every client with: total billed, total collected, outstanding amount, and collection rate (progress bar). Sorted by highest outstanding first.</p>
         </div>
       </div>
       <Tip type="tip" text="From Settings → Team, clicking any team member row (owner only) takes you to their employee profile — same as Admin → Team." />
@@ -661,6 +719,7 @@ export function GuidePage() {
     tasks:      <TasksSection />,
     documents:  <DocumentsSection />,
     billing:    <BillingSection />,
+    filing:     <FilingHubSection />,
     messages:   <MessagesSection />,
     assistant:  <AssistantSection />,
     admin:      <AdminSection />,

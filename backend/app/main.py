@@ -45,6 +45,7 @@ from app.api.ai_documents import router as ai_docs_router
 from app.api.gst_filing import router as gst_filing_router
 from app.api.recurring_billing import router as recurring_billing_router
 from app.api import communication_log, reminder_templates, cycle_documents
+from app.api import document_checklist
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
@@ -67,6 +68,7 @@ app.include_router(recurring_billing_router, prefix="/api")
 app.include_router(communication_log.router, prefix="/api")
 app.include_router(reminder_templates.router, prefix="/api")
 app.include_router(cycle_documents.router, prefix="/api")
+app.include_router(document_checklist.router, prefix="/api")
 
 
 @app.get("/api/health")

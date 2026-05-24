@@ -5,7 +5,10 @@ import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
 import { useAuth } from '@/lib/auth';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { CheckCircle, AlertTriangle, Clock, Sparkles, CheckSquare, Calendar } from 'lucide-react';
+import {
+  CheckCircle, AlertTriangle, Clock, Sparkles, CheckSquare, Calendar,
+  Users, IndianRupee, FileText, TrendingUp, LayoutDashboard, Shield,
+} from 'lucide-react';
 
 // ── Shared Status Badge ───────────────────────────────────────────────────────
 function StatusBadge({ status }: { status: string }) {
@@ -56,12 +59,20 @@ function OwnerDashboard() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { label: 'Active Clients', value: data.stats.active_clients },
-          { label: 'Tasks Done (week)', value: data.stats.tasks_done_this_week },
-          { label: 'Revenue (month)', value: `₹${data.stats.revenue_billed_this_month.toLocaleString()}` },
-          { label: 'Docs Pending', value: data.stats.documents_pending_review },
-        ].map(({ label, value }) => (
-          <Card key={label}><CardContent className="pt-5"><p className="text-sm text-muted-foreground">{label}</p><p className="text-2xl font-bold mt-1">{value}</p></CardContent></Card>
+          { label: 'Active Clients', value: data.stats.active_clients, icon: Users, color: 'text-blue-500' },
+          { label: 'Tasks Done (week)', value: data.stats.tasks_done_this_week, icon: CheckSquare, color: 'text-green-500' },
+          { label: 'Revenue (month)', value: `₹${data.stats.revenue_billed_this_month.toLocaleString()}`, icon: IndianRupee, color: 'text-amber-500' },
+          { label: 'Docs Pending', value: data.stats.documents_pending_review, icon: FileText, color: 'text-purple-500' },
+        ].map(({ label, value, icon: Icon, color }) => (
+          <Card key={label} className="hover:shadow-md transition-shadow">
+            <CardContent className="pt-5">
+              <div className="flex items-center gap-2 mb-1.5">
+                <Icon className={`h-4 w-4 ${color}`} />
+                <p className="text-sm text-muted-foreground">{label}</p>
+              </div>
+              <p className="text-2xl font-bold">{value}</p>
+            </CardContent>
+          </Card>
         ))}
       </div>
 

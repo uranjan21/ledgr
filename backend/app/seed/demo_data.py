@@ -17,6 +17,7 @@ from app.models.note import Note
 from app.models.recurring_billing import RecurringBilling
 from app.models.reminder_template import ReminderTemplate
 from app.models.salary import SalaryRecord
+from app.models.document_checklist import DocumentChecklist
 from app.models.task import Task
 from app.models.timeline import TimelineEntry
 from app.models.user import User
@@ -471,6 +472,51 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     await session.commit()
 
+    # ── Document Checklist (Collection Tracker) ─────────────────────────
+    checklist_doc_types = [
+        ("form_16", "Form 16"),
+        ("bank_statement", "Bank Statement"),
+        ("pan_card", "PAN Card Copy"),
+        ("investment_proof", "Investment Proofs (80C/80D)"),
+        ("rent_receipt", "Rent Receipts"),
+        ("loan_statement", "Loan Interest Certificate"),
+        ("gst_returns", "GST Returns"),
+        ("balance_sheet", "Balance Sheet"),
+    ]
+    import random
+    statuses = ["pending", "received", "reminded", "not_applicable"]
+    checklist_items = []
+    for i, client in enumerate(client_objs):
+        # Each client gets 4-6 required doc types
+        num_docs = random.randint(4, 6)
+        selected_types = random.sample(checklist_doc_types, num_docs)
+        for dt, label in selected_types:
+            # Mix of statuses: ~40% received, ~30% pending, ~20% reminded, ~10% NA
+            r = random.random()
+            if r < 0.40:
+                status = "received"
+            elif r < 0.70:
+                status = "pending"
+            elif r < 0.90:
+                status = "reminded"
+            else:
+                status = "not_applicable"
+
+            item = DocumentChecklist(
+                firm_id=firm.id,
+                client_id=client.id,
+                doc_type=dt,
+                label=label,
+                status=status,
+                period="FY 2025-26",
+                received_date=_utc(random.randint(1, 30)) if status == "received" else None,
+                last_reminded_at=_utc(random.randint(1, 10)) if status == "reminded" else None,
+            )
+            session.add(item)
+            checklist_items.append(item)
+
+    await session.commit()
+
     return {
         "status": "seeded",
         "firm_id": str(firm.id),
@@ -479,4 +525,5 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         "filing_cycles_created": len(cycles),
         "templates_created": len(templates),
         "documents_created": len(docs),
+        "checklist_items_created": len(checklist_items),
     }

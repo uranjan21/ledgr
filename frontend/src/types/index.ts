@@ -300,3 +300,21 @@ export interface CycleDocumentLink {
   uploaded_at: string;
   created_at: string;
 }
+
+export interface DocumentChecklistItem {
+  id: string;
+  firm_id: string;
+  client_id: string;
+  doc_type: string;
+  label: string;
+  status: 'pending' | 'received' | 'reminded' | 'not_applicable';
+  period: string | null;
+  notes: string | null;
+  received_date: string | null;
+  document_id: string | null;
+  last_reminded_at: string | null;
+  created_at: string;
+  updated_at: string;
+  client_name: string | null;
+  client_email: string | null;
+}

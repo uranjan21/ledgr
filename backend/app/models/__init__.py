@@ -18,3 +18,4 @@ from app.models.recurring_billing import RecurringBilling  # noqa: F401
 from app.models.communication_log import CommunicationLog  # noqa: F401
 from app.models.reminder_template import ReminderTemplate  # noqa: F401
 from app.models.cycle_document_link import CycleDocumentLink  # noqa: F401
+from app.models.document_checklist import DocumentChecklist  # noqa: F401

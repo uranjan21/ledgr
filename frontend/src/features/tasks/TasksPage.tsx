@@ -20,7 +20,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 import { Separator } from '@/components/ui/separator';
 import {
   Plus, AlertTriangle, Sparkles, GripVertical, LayoutGrid, List,
-  Calendar, User2, Tag, Folder, Check, X,
+  Calendar, User2, Tag, Folder, Check, X, CheckSquare,
 } from 'lucide-react';
 
 const STATUS_COLS = [
@@ -314,8 +314,15 @@ export function TasksPage() {
     <div className="page-shell">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold">Tasks</h1>
-          <p className="text-muted-foreground text-sm">{tasks.length} total · {backlogTasks.length} overdue</p>
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <CheckSquare className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold">Tasks</h1>
+              <p className="text-muted-foreground text-sm">{tasks.length} total · {backlogTasks.length} overdue</p>
+            </div>
+          </div>
         </div>
         <div className="flex gap-2 flex-wrap">
           <div className="flex rounded-lg border border-border overflow-hidden">

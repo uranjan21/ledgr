@@ -1,5 +1,6 @@
 import { useState, useRef, useCallback } from 'react';
 import { SelectionToolbar } from './MultiDocAnalysis';
+import { CollectionTracker } from './CollectionTracker';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { Document as Doc, Client } from '@/types';
@@ -13,6 +14,7 @@ import {
   Upload, FileText, Sparkles, Brain, Trash2, Search, Table,
   Code, X, Download, File, ChevronDown, ChevronRight, Edit2,
   Image, FileSpreadsheet, FileType, AlertCircle, CheckCircle2, Clock,
+  ClipboardList,
 } from 'lucide-react';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
@@ -415,6 +417,7 @@ function DocRow({
 
 // ── Main Page ────────────────────────────────────────────────────────────────
 export function DocumentsPage() {
+  const [activeTab, setActiveTab] = useState<'documents' | 'collection'>('documents');
   const [selectedClient, setSelectedClient] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [openDoc, setOpenDoc] = useState<Doc | null>(null);
@@ -520,34 +523,67 @@ export function DocumentsPage() {
         <span className="page-eyebrow text-[#e0c781] before:bg-[#e0c781]">Document Database</span>
         <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-bold text-white">Documents</h1>
+            <h1 className="text-3xl font-bold text-white flex items-center gap-2"><FileText className="h-7 w-7 text-[#e0c781]" /> Documents</h1>
             <p className="text-sm text-[#c5d3cd] mt-1">
               {docs.length} document{docs.length !== 1 ? 's' : ''} · PDF, images, spreadsheets, Word and more
             </p>
           </div>
           <div className="flex gap-2 items-center">
-            <Select value={selectedClient} onValueChange={v => v && setSelectedClient(v)}>
-              <SelectTrigger className="w-44 bg-white/10 border-white/20 text-white text-sm h-9">
-                <SelectValue placeholder="Select client" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Clients</SelectItem>
-                {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            <input ref={fileRef} type="file" className="hidden" accept="*/*"
-              onChange={e => { if (e.target.files?.[0]) upload.mutate(e.target.files[0]); }} />
-            <Button
-              onClick={() => fileRef.current?.click()}
-              disabled={selectedClient === 'all' || upload.isPending}
-              className="bg-[#e0c781] text-[#3a2c08] hover:bg-[#c8a449] font-semibold h-9"
-            >
-              <Upload className="h-4 w-4 mr-2" />
-              {upload.isPending ? 'Uploading…' : 'Upload'}
-            </Button>
+            {activeTab === 'documents' && (
+              <>
+                <Select value={selectedClient} onValueChange={v => v && setSelectedClient(v)}>
+                  <SelectTrigger className="w-44 bg-white/10 border-white/20 text-white text-sm h-9">
+                    <SelectValue placeholder="Select client" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">All Clients</SelectItem>
+                    {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <input ref={fileRef} type="file" className="hidden" accept="*/*"
+                  onChange={e => { if (e.target.files?.[0]) upload.mutate(e.target.files[0]); }} />
+                <Button
+                  onClick={() => fileRef.current?.click()}
+                  disabled={selectedClient === 'all' || upload.isPending}
+                  className="bg-[#e0c781] text-[#3a2c08] hover:bg-[#c8a449] font-semibold h-9"
+                >
+                  <Upload className="h-4 w-4 mr-2" />
+                  {upload.isPending ? 'Uploading…' : 'Upload'}
+                </Button>
+              </>
+            )}
           </div>
         </div>
+        {/* ── Tab Bar ── */}
+        <div className="flex gap-1 mt-4 -mb-6 px-1">
+          <button
+            onClick={() => setActiveTab('documents')}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-colors ${
+              activeTab === 'documents'
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-white/70 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <FileText className="h-3.5 w-3.5" /> Documents
+          </button>
+          <button
+            onClick={() => setActiveTab('collection')}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-colors ${
+              activeTab === 'collection'
+                ? 'bg-card text-foreground shadow-sm'
+                : 'text-white/70 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <ClipboardList className="h-3.5 w-3.5" /> Collection Tracker
+            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground font-bold">NEW</span>
+          </button>
+        </div>
       </div>
+
+      {activeTab === 'collection' ? (
+        <CollectionTracker />
+      ) : (
+      <>
 
       {upload.isError && (
         <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 px-3 py-2 rounded-lg flex items-center gap-2">
@@ -667,6 +703,8 @@ export function DocumentsPage() {
         selectedDocs={docs.filter(d => selectedIds.has(d.id))}
         onClear={() => setSelectedIds(new Set())}
       />
+      </>
+      )}
     </div>
   );
 }

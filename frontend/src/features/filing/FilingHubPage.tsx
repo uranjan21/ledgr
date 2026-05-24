@@ -165,12 +165,15 @@ export function FilingHubPage() {
       {/* ── Page Header ── */}
       <div className="flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2">
-            <BarChart3 className="h-6 w-6 text-primary" /> GST Filing Hub
-          </h1>
-          <p className="text-muted-foreground text-sm mt-0.5">
-            Track data collection, filing status, and bulk communications for all GST clients.
-          </p>
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center">
+              <BarChart3 className="h-5 w-5 text-primary" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold">GST Filing Hub</h1>
+              <p className="text-muted-foreground text-sm">Track data collection, filing status, and bulk communications for all GST clients.</p>
+            </div>
+          </div>
         </div>
         <Button onClick={() => setShowGenerate(true)}>
           <Plus className="h-4 w-4 mr-2" /> Generate Cycles
