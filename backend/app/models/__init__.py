@@ -19,3 +19,7 @@ from app.models.communication_log import CommunicationLog  # noqa: F401
 from app.models.reminder_template import ReminderTemplate  # noqa: F401
 from app.models.cycle_document_link import CycleDocumentLink  # noqa: F401
 from app.models.document_checklist import DocumentChecklist  # noqa: F401
+from app.models.office import Office  # noqa: F401
+from app.models.task_template import TaskTemplate  # noqa: F401
+from app.models.automation_rule import AutomationRule  # noqa: F401
+from app.models.reminder_config import ReminderConfig  # noqa: F401

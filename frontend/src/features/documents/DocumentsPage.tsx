@@ -1,56 +1,40 @@
+/**
+ * DocumentsPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
+ * Document grid + AI extraction + collapsible preview/summary/data panels + multi-doc selection.
+ */
 import { useState, useRef, useCallback } from 'react';
-import { SelectionToolbar } from './MultiDocAnalysis';
-import { CollectionTracker } from './CollectionTracker';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/api/client';
-import type { Document as Doc, Client } from '@/types';
-import { useAuth } from '@/lib/auth';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import styled, { css } from 'styled-components';
+import {
+  Button, Input, Textarea, Select, Dialog, Sheet, Tabs, TabsList, TabsTrigger, TabsContent,
+  Badge, Card, EmptyState, Skeleton, Stack, Checkbox, ConfirmDialog,
+  SegmentedControl,
+} from '@ledgr/ui';
 import {
   Upload, FileText, Sparkles, Brain, Trash2, Search, Table,
   Code, X, Download, File, ChevronDown, ChevronRight, Edit2,
   Image, FileSpreadsheet, FileType, AlertCircle, CheckCircle2, Clock,
   ClipboardList,
 } from 'lucide-react';
+import { api } from '@/api/client';
+import type { Document as Doc, Client } from '@/types';
+import { useAuth } from '@/lib/auth';
+import { SelectionToolbar } from './MultiDocAnalysis';
+import { CollectionTracker } from './CollectionTracker';
 
 const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:8000/api';
 
+/* ── Helpers ────────────────────────────────────────────────────────── */
+
+function getDocFY(dateStr: string): string {
+  const d = new Date(dateStr);
+  const m = d.getMonth() + 1;
+  const y = d.getFullYear();
+  return m >= 4 ? `${y}-${String(y + 1).slice(2)}` : `${y - 1}-${String(y).slice(2)}`;
+}
+
 function filePreviewUrl(docId: string) {
   return `${API_BASE}/documents/${docId}/file`;
-}
-
-// ── Helpers ───────────────────────────────────────────────────────────────────
-const DOC_CLASS_META: Record<string, { label: string; color: string }> = {
-  gst_notice:          { label: 'GST Notice',          color: 'bg-red-100 text-red-700 border-red-200' },
-  form_16:             { label: 'Form 16',              color: 'bg-blue-100 text-blue-700 border-blue-200' },
-  bank_statement:      { label: 'Bank Statement',       color: 'bg-purple-100 text-purple-700 border-purple-200' },
-  invoice:             { label: 'Invoice',              color: 'bg-amber-100 text-amber-700 border-amber-200' },
-  pan_card:            { label: 'PAN Card',             color: 'bg-green-100 text-green-700 border-green-200' },
-  financial_statement: { label: 'Financial Statement',  color: 'bg-orange-100 text-orange-700 border-orange-200' },
-  itr_acknowledgement: { label: 'ITR Acknowledgement',  color: 'bg-teal-100 text-teal-700 border-teal-200' },
-  tds_certificate:     { label: 'TDS Certificate',      color: 'bg-pink-100 text-pink-700 border-pink-200' },
-  other:               { label: 'Other',                color: 'bg-gray-100 text-gray-600 border-gray-200' },
-};
-
-function DocClassChip({ cls }: { cls: string | null }) {
-  const meta = cls ? DOC_CLASS_META[cls] ?? { label: cls.replace(/_/g, ' '), color: 'bg-gray-100 text-gray-600 border-gray-200' } : null;
-  if (!meta) return <span className="text-xs text-muted-foreground">—</span>;
-  return (
-    <span className={`inline-flex items-center text-[11px] font-semibold px-2 py-0.5 rounded-full border ${meta.color}`}>
-      {meta.label}
-    </span>
-  );
-}
-
-function FileIcon({ mime }: { mime: string | null }) {
-  if (mime?.includes('pdf'))   return <FileType className="h-4 w-4 text-red-500 shrink-0" />;
-  if (mime?.startsWith('image')) return <Image className="h-4 w-4 text-blue-500 shrink-0" />;
-  if (mime?.includes('sheet') || mime?.includes('excel')) return <FileSpreadsheet className="h-4 w-4 text-green-600 shrink-0" />;
-  return <FileText className="h-4 w-4 text-muted-foreground shrink-0" />;
 }
 
 function sizeStr(size: number | null) {
@@ -60,7 +44,464 @@ function sizeStr(size: number | null) {
   return `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
-// ── Collapsible Section ───────────────────────────────────────────────────────
+const DOC_CLASS_META: Record<string, { label: string; tone: 'destructive' | 'info' | 'primary' | 'warning' | 'success' | 'accent' | 'neutral' }> = {
+  gst_notice:          { label: 'GST Notice',          tone: 'destructive' },
+  form_16:             { label: 'Form 16',              tone: 'info' },
+  bank_statement:      { label: 'Bank Statement',       tone: 'primary' },
+  invoice:             { label: 'Invoice',              tone: 'warning' },
+  pan_card:            { label: 'PAN Card',             tone: 'success' },
+  financial_statement: { label: 'Financial Statement',  tone: 'accent' },
+  itr_acknowledgement: { label: 'ITR Acknowledgement',  tone: 'info' },
+  tds_certificate:     { label: 'TDS Certificate',      tone: 'primary' },
+  other:               { label: 'Other',                tone: 'neutral' },
+};
+
+function DocClassChip({ cls }: { cls: string | null }) {
+  if (!cls) return <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>—</span>;
+  const meta = DOC_CLASS_META[cls] ?? { label: cls.replace(/_/g, ' '), tone: 'neutral' as const };
+  return <Badge tone={meta.tone} size="sm">{meta.label}</Badge>;
+}
+
+function FileIcon({ mime }: { mime: string | null }) {
+  const common = { style: { width: 16, height: 16, flexShrink: 0 } };
+  if (mime?.includes('pdf'))   return <FileType {...common} color="#dc2626" />;
+  if (mime?.startsWith('image')) return <Image {...common} color="#2563eb" />;
+  if (mime?.includes('sheet') || mime?.includes('excel')) return <FileSpreadsheet {...common} color="#16a34a" />;
+  return <FileText {...common} color="var(--ledgr-muted, #6b7280)" />;
+}
+
+/* ── Styled atoms ───────────────────────────────────────────────────── */
+
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
+
+const Hero = styled.div`
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, ${({ theme }) => theme.palette.teal[800]} 0%, ${({ theme }) => theme.palette.teal[700]} 100%);
+  color: ${({ theme }) => theme.color.primaryForeground};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  padding: ${({ theme }) => theme.spacing[6]};
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 60% 40% at 90% 10%, rgba(200, 164, 73, 0.18), transparent);
+    pointer-events: none;
+  }
+`;
+
+const HeroInner = styled.div`
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+`;
+
+const HeroEyebrow = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing[2]};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.color.accent};
+`;
+
+const HeroTitle = styled.h1`
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize['3xl']};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  & svg { width: 28px; height: 28px; color: ${({ theme }) => theme.color.accent}; }
+`;
+
+const HeroSubtitle = styled.p`
+  margin: 4px 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.palette.teal[100]};
+`;
+
+const AccentButton = styled.button<{ $disabled?: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: 0 ${({ theme }) => theme.spacing[4]};
+  height: 36px;
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  background: ${({ theme }) => theme.color.accent};
+  color: ${({ theme }) => theme.palette.gold[900]};
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.md};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover:not(:disabled) { background: ${({ theme }) => theme.palette.gold[400]}; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+  & svg { width: 16px; height: 16px; }
+`;
+
+const HeroControls = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const HeroSelectWrap = styled.div`
+  width: 176px;
+
+  /* Inverse colours so the Select reads on the dark hero */
+  & button[role="combobox"] {
+    background: rgba(255, 255, 255, 0.08);
+    color: ${({ theme }) => theme.color.primaryForeground};
+    border-color: rgba(255, 255, 255, 0.2);
+  }
+`;
+
+const Toolbar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  flex-wrap: wrap;
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+  flex: 1;
+  max-width: 18rem;
+`;
+
+const SearchIcon = styled(Search)`
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  pointer-events: none;
+`;
+
+const ErrorBanner = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  background: ${({ theme }) => theme.color.destructive + '15'};
+  border: 1px solid ${({ theme }) => theme.color.destructive + '33'};
+  border-radius: ${({ theme }) => theme.radii.md};
+  color: ${({ theme }) => theme.color.destructive};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  & svg { width: 16px; height: 16px; flex-shrink: 0; }
+`;
+
+const TableShell = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+`;
+
+const TableScroll = styled.div`
+  overflow-x: auto;
+`;
+
+const StyledTable = styled.table`
+  width: 100%;
+  border-collapse: collapse;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+`;
+
+const Th = styled.th<{ $narrow?: boolean }>`
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  background: ${({ theme }) => theme.color.muted + '80'};
+  text-align: left;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  ${({ $narrow }) => $narrow && css`width: 32px; padding-left: 12px; padding-right: 4px;`}
+`;
+
+const Tr = styled.tr<{ $selected: boolean }>`
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  cursor: pointer;
+
+  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '15' : theme.color.muted + '40'}; }
+`;
+
+const Td = styled.td<{ $narrow?: boolean }>`
+  padding: ${({ theme }) => `10px ${theme.spacing[3]}`};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.color.foreground};
+  white-space: nowrap;
+  ${({ $narrow }) => $narrow && css`width: 32px; padding-left: 12px; padding-right: 4px;`}
+`;
+
+const FileNameCell = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+`;
+
+const FileName = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  max-width: 12rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  tr:hover & { color: ${({ theme }) => theme.color.primary}; }
+`;
+
+const AIStatus = styled.span<{ $tone: 'success' | 'primary' | 'muted' }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme, $tone }) => ({
+    success: theme.color.success,
+    primary: theme.color.primary,
+    muted:   theme.color.mutedForeground,
+  }[$tone])};
+  & svg { width: 14px; height: 14px; }
+`;
+
+const AnalyzeBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  background: transparent;
+  border: none;
+  padding: 2px 8px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  cursor: pointer;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { color: ${({ theme }) => theme.color.primary}; background: ${({ theme }) => theme.color.primary + '15'}; }
+  & svg { width: 12px; height: 12px; }
+`;
+
+const SectionRoot = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+`;
+
+const SectionHead = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '60'};
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { background: ${({ theme }) => theme.color.muted}; }
+  & svg { width: 16px; height: 16px; color: ${({ theme }) => theme.color.mutedForeground}; }
+`;
+
+const SectionTitle = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const SectionBody = styled.div`
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.card};
+`;
+
+const PanelHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.card};
+  flex-shrink: 0;
+`;
+
+const PanelHeaderLeft = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  min-width: 0;
+`;
+
+const PanelTitle = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const PropertyStrip = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[4]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '30'};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  flex-wrap: wrap;
+  & strong { color: ${({ theme }) => theme.color.foreground}; font-weight: ${({ theme }) => theme.typography.fontWeight.medium}; }
+  & .check { display: inline-flex; align-items: center; gap: 4px; color: ${({ theme }) => theme.color.success}; }
+  & svg { width: 12px; height: 12px; }
+`;
+
+const PanelBody = styled.div`
+  flex: 1;
+  overflow-y: auto;
+  padding: ${({ theme }) => theme.spacing[5]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const PreviewFrame = styled.div`
+  height: 384px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  overflow: hidden;
+  & iframe { width: 100%; height: 100%; border: 0; }
+`;
+
+const PreviewImage = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: ${({ theme }) => theme.color.muted + '30'};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing[4]};
+  min-height: 192px;
+  & img { max-width: 100%; max-height: 384px; object-fit: contain; border-radius: ${({ theme }) => theme.radii.md}; box-shadow: ${({ theme }) => theme.shadow.sm}; }
+`;
+
+const PreviewFallback = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  background: ${({ theme }) => theme.color.muted + '30'};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing[10]} 0;
+  & svg { width: 40px; height: 40px; color: ${({ theme }) => theme.color.mutedForeground + '50'}; }
+  & .download { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: ${({ theme }) => theme.color.primary}; text-decoration: none; }
+  & .download:hover { text-decoration: underline; }
+`;
+
+const DataTable = styled.table`
+  width: 100%;
+  border-collapse: collapse;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  overflow: hidden;
+
+  & th { padding: ${({ theme }) => `${theme.spacing[1]} ${theme.spacing[3]}`}; background: ${({ theme }) => theme.color.muted + '80'}; font-size: 11px; font-weight: 600; color: ${({ theme }) => theme.color.mutedForeground}; text-align: left; text-transform: uppercase; letter-spacing: 0.04em; }
+  & td { padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`}; border-top: 1px solid ${({ theme }) => theme.color.border}; }
+  & tr:hover td { background: ${({ theme }) => theme.color.muted + '30'}; }
+  & .key { color: ${({ theme }) => theme.color.mutedForeground}; font-size: 11px; font-weight: 500; text-transform: capitalize; width: 40%; }
+  & .val { font-size: 14px; font-weight: 500; }
+`;
+
+const JsonBox = styled.pre`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.mono};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  padding: ${({ theme }) => theme.spacing[4]};
+  max-height: 16rem;
+  overflow: auto;
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+`;
+
+const Aside = styled.p`
+  margin: ${({ theme }) => theme.spacing[2]} 0 0;
+  font-size: 10px;
+  font-style: italic;
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const PanelButton = styled.button<{ $variant: 'outline' | 'primary' | 'destructive' | 'muted' }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  border-radius: ${({ theme }) => theme.radii.md};
+  cursor: pointer;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  text-decoration: none;
+
+  ${({ theme, $variant }) => ({
+    outline:     css`background: transparent; color: ${theme.color.foreground}; border: 1px solid ${theme.color.border}; &:hover { background: ${theme.color.muted}; }`,
+    muted:       css`background: transparent; color: ${theme.color.mutedForeground}; border: 1px solid ${theme.color.border}; &:hover { background: ${theme.color.muted}; color: ${theme.color.foreground}; }`,
+    primary:     css`background: transparent; color: ${theme.color.primary}; border: 1px solid ${theme.color.primary + '66'}; &:hover { background: ${theme.color.primary + '15'}; }`,
+    destructive: css`background: transparent; color: ${theme.color.destructive}; border: 1px solid ${theme.color.destructive + '4D'}; &:hover { background: ${theme.color.destructive + '15'}; }`,
+  }[$variant])}
+
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+  & svg { width: 12px; height: 12px; }
+`;
+
+const CloseBtn = styled.button`
+  margin-left: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: transparent;
+  border: none;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  cursor: pointer;
+  &:hover { background: ${({ theme }) => theme.color.muted}; color: ${({ theme }) => theme.color.foreground}; }
+  & svg { width: 16px; height: 16px; }
+`;
+
+/* ── Section ────────────────────────────────────────────────────────── */
+
 function Section({
   title, icon, defaultOpen = true, badge, children,
 }: {
@@ -69,26 +510,22 @@ function Section({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div className="border border-border rounded-xl overflow-hidden">
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 bg-muted/40 hover:bg-muted/70 transition-colors text-left"
-      >
-        <div className="flex items-center gap-2">
+    <SectionRoot>
+      <SectionHead type="button" onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <SectionTitle>
           {icon}
-          <span className="text-sm font-semibold">{title}</span>
+          {title}
           {badge}
-        </div>
-        {open
-          ? <ChevronDown className="h-4 w-4 text-muted-foreground" />
-          : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-      </button>
-      {open && <div className="px-4 py-3 bg-card">{children}</div>}
-    </div>
+        </SectionTitle>
+        {open ? <ChevronDown /> : <ChevronRight />}
+      </SectionHead>
+      {open && <SectionBody>{children}</SectionBody>}
+    </SectionRoot>
   );
 }
 
-// ── Document Detail Panel (right drawer) ─────────────────────────────────────
+/* ── Document Detail Panel ──────────────────────────────────────────── */
+
 function DocDetailPanel({
   doc, clients, canEdit, canDelete,
   onClose, onDelete, onExtract, onSaveFields,
@@ -109,7 +546,6 @@ function DocDetailPanel({
     !['urgent', 'urgency_reason', 'deadline_date'].includes(k)
   );
 
-  // JSON / Table toggle for extracted data
   const [dataView, setDataView] = useState<'table' | 'json'>('table');
   const [editing, setEditing] = useState(false);
   const [editJson, setEditJson] = useState(JSON.stringify(fields, null, 2));
@@ -127,299 +563,152 @@ function DocDetailPanel({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      onClick={onClose}
-    >
-      {/* Dim backdrop */}
-      <div className="absolute inset-0 bg-black/25" />
-
-      {/* Panel */}
-      <div
-        className="relative w-full max-w-2xl h-full bg-card shadow-2xl flex flex-col overflow-hidden"
-        onClick={e => e.stopPropagation()}
-      >
-        {/* ── Panel header ── */}
-        <div className="flex items-center justify-between px-5 py-3.5 border-b border-border bg-card shrink-0">
-          <div className="flex items-center gap-2 min-w-0">
+    <Sheet open onOpenChange={() => onClose()} side="right" size="42rem" hideCloseButton>
+      <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+        <PanelHeader>
+          <PanelHeaderLeft>
             <FileIcon mime={doc.mime_type} />
-            <span className="font-semibold text-sm truncate">{doc.filename}</span>
+            <PanelTitle>{doc.filename}</PanelTitle>
             <DocClassChip cls={doc.doc_class} />
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <a
-              href={previewUrl}
-              download={doc.filename}
-              className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-border hover:bg-accent transition-colors"
-              onClick={e => e.stopPropagation()}
-            >
-              <Download className="h-3 w-3" /> Download
-            </a>
+          </PanelHeaderLeft>
+          <Stack direction="row" align="center" gap={1}>
+            <PanelButton as="a" $variant="outline" href={previewUrl} download={doc.filename} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+              <Download />Download
+            </PanelButton>
             {!doc.ai_summary ? (
-              <button
-                onClick={onExtract}
-                disabled={extractPending}
-                className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-primary/40 text-primary hover:bg-primary/10 transition-colors disabled:opacity-50"
-              >
-                <Sparkles className={`h-3 w-3 ${extractPending ? 'animate-spin' : ''}`} />
-                {extractPending ? 'Analyzing…' : 'Analyze'}
-              </button>
+              <PanelButton type="button" $variant="primary" disabled={extractPending} onClick={onExtract}>
+                <Sparkles />{extractPending ? 'Analyzing…' : 'Analyze'}
+              </PanelButton>
             ) : (
-              <button
-                onClick={onExtract}
-                disabled={extractPending}
-                className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-border text-muted-foreground hover:bg-accent transition-colors disabled:opacity-50"
-              >
-                <Brain className={`h-3 w-3 ${extractPending ? 'animate-spin' : ''}`} />
-                Re-analyze
-              </button>
+              <PanelButton type="button" $variant="muted" disabled={extractPending} onClick={onExtract}>
+                <Brain />Re-analyze
+              </PanelButton>
             )}
             {canDelete && (
-              <button
-                onClick={onDelete}
-                className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-destructive/30 text-destructive hover:bg-destructive/10 transition-colors"
-              >
-                <Trash2 className="h-3 w-3" /> Delete
-              </button>
+              <PanelButton type="button" $variant="destructive" onClick={onDelete}>
+                <Trash2 />Delete
+              </PanelButton>
             )}
-            <button onClick={onClose} className="ml-1 p-1.5 rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground transition-colors">
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
+            <CloseBtn type="button" onClick={onClose} aria-label="Close detail panel">
+              <X />
+            </CloseBtn>
+          </Stack>
+        </PanelHeader>
 
-        {/* ── Properties strip ── */}
-        <div className="flex items-center gap-4 px-5 py-2 bg-muted/30 border-b border-border text-xs text-muted-foreground shrink-0 flex-wrap">
-          {clientName && <span><span className="font-medium text-foreground">Client</span> · {clientName}</span>}
-          <span><span className="font-medium text-foreground">Size</span> · {sizeStr(doc.size)}</span>
-          <span><span className="font-medium text-foreground">Uploaded</span> · {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
-          {doc.ai_analyzed_at && (
-            <span className="flex items-center gap-1 text-success">
-              <CheckCircle2 className="h-3 w-3" /> AI analyzed
-            </span>
-          )}
-        </div>
+        <PropertyStrip>
+          {clientName && <span><strong>Client</strong> · {clientName}</span>}
+          <span><strong>Size</strong> · {sizeStr(doc.size)}</span>
+          <span><strong>Uploaded</strong> · {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+          {doc.ai_analyzed_at && <span className="check"><CheckCircle2 />AI analyzed</span>}
+        </PropertyStrip>
 
-        {/* ── Scrollable content ── */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-3">
-
-          {/* 1 — PREVIEW */}
-          <Section
-            title="Preview"
-            icon={<File className="h-4 w-4 text-muted-foreground" />}
-            defaultOpen
-          >
+        <PanelBody>
+          <Section title="Preview" icon={<File />} defaultOpen>
             {isPdf ? (
-              <div className="h-96 rounded-lg overflow-hidden border border-border">
-                <iframe src={previewUrl} className="w-full h-full border-0" title={doc.filename} />
-              </div>
+              <PreviewFrame><iframe src={previewUrl} title={doc.filename} /></PreviewFrame>
             ) : isImage ? (
-              <div className="flex items-center justify-center bg-muted/30 rounded-lg p-4 min-h-48">
-                <img src={previewUrl} alt={doc.filename} className="max-w-full max-h-96 object-contain rounded-lg shadow" />
-              </div>
+              <PreviewImage><img src={previewUrl} alt={doc.filename} /></PreviewImage>
             ) : (
-              <div className="flex flex-col items-center justify-center bg-muted/30 rounded-lg py-10 gap-3">
-                <FileText className="h-10 w-10 text-muted-foreground/30" />
-                <p className="text-sm text-muted-foreground">{doc.mime_type ?? 'Unknown format'}</p>
-                <a href={previewUrl} download={doc.filename} className="flex items-center gap-1.5 text-sm text-primary hover:underline">
-                  <Download className="h-4 w-4" /> Download to view
+              <PreviewFallback>
+                <FileText />
+                <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted)' }}>{doc.mime_type ?? 'Unknown format'}</p>
+                <a className="download" href={previewUrl} download={doc.filename}>
+                  <Download style={{ width: 16, height: 16 }} />Download to view
                 </a>
-              </div>
+              </PreviewFallback>
             )}
           </Section>
 
-          {/* 2 — AI SUMMARY */}
           <Section
             title="AI Summary"
-            icon={<Sparkles className="h-4 w-4 text-primary" />}
+            icon={<Sparkles style={{ color: 'var(--ledgr-primary)' }} />}
             defaultOpen={!!doc.ai_summary}
-            badge={!doc.ai_summary ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-muted text-muted-foreground ml-1">Not analyzed</span>
-            ) : undefined}
+            badge={!doc.ai_summary ? <Badge tone="neutral" size="sm">Not analyzed</Badge> : undefined}
           >
             {doc.ai_summary ? (
-              <p className="text-sm text-foreground leading-relaxed">{doc.ai_summary}</p>
+              <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>{doc.ai_summary}</p>
             ) : (
-              <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-                <AlertCircle className="h-4 w-4 shrink-0" />
+              <Stack direction="row" align="center" gap={2} style={{ fontSize: 14, color: 'var(--ledgr-muted)', padding: '4px 0' }}>
+                <AlertCircle style={{ width: 16, height: 16, flexShrink: 0 }} />
                 <span>No AI analysis yet. Click <strong>Analyze</strong> to extract data from this document.</span>
-              </div>
+              </Stack>
             )}
-            <p className="text-[10px] text-muted-foreground italic mt-2">AI-generated. Verify before use.</p>
+            <Aside>AI-generated. Verify before use.</Aside>
           </Section>
 
-          {/* 3 — EXTRACTED DATA */}
           <Section
             title="Extracted Data"
-            icon={<Table className="h-4 w-4 text-muted-foreground" />}
+            icon={<Table />}
             defaultOpen={displayEntries.length > 0}
-            badge={displayEntries.length > 0 ? (
-              <span className="text-[10px] px-1.5 py-0.5 rounded bg-primary/10 text-primary ml-1">{displayEntries.length} fields</span>
-            ) : undefined}
+            badge={displayEntries.length > 0 ? <Badge tone="primary" size="sm">{displayEntries.length} fields</Badge> : undefined}
           >
             {displayEntries.length === 0 ? (
-              <p className="text-sm text-muted-foreground py-1">No fields extracted yet.</p>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted)' }}>No fields extracted yet.</p>
             ) : (
-              <div className="space-y-2">
-                {/* View mode + edit controls */}
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
-                    <button
-                      onClick={() => setDataView('table')}
-                      className={`flex items-center gap-1 text-xs px-2.5 py-1 rounded-md transition-colors ${dataView === 'table' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    >
-                      <Table className="h-3 w-3" /> Table
-                    </button>
-                    <button
-                      onClick={() => setDataView('json')}
-                      className={`flex items-center gap-1 text-xs px-2.5 py-1 rounded-md transition-colors ${dataView === 'json' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground hover:text-foreground'}`}
-                    >
-                      <Code className="h-3 w-3" /> JSON
-                    </button>
-                  </div>
+              <Stack gap={2}>
+                <Stack direction="row" justify="between" align="center">
+                  <SegmentedControl
+                    value={dataView}
+                    onChange={(v) => setDataView(v)}
+                    size="sm"
+                    options={[
+                      { value: 'table', icon: <Table style={{ width: 12, height: 12 }} />, label: 'Table' },
+                      { value: 'json',  icon: <Code  style={{ width: 12, height: 12 }} />, label: 'JSON' },
+                    ]}
+                  />
                   {canEdit && !editing && (
-                    <button
-                      onClick={() => { setEditing(true); setEditJson(JSON.stringify(fields, null, 2)); }}
-                      className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground px-2 py-1 rounded-lg hover:bg-accent transition-colors"
-                    >
-                      <Edit2 className="h-3 w-3" /> Edit
-                    </button>
+                    <Button size="sm" variant="ghost" startIcon={<Edit2 />}
+                      onClick={() => { setEditing(true); setEditJson(JSON.stringify(fields, null, 2)); }}>
+                      Edit
+                    </Button>
                   )}
-                </div>
+                </Stack>
 
                 {editing ? (
-                  <div className="space-y-2">
+                  <Stack gap={2}>
                     <Textarea
                       value={editJson}
                       onChange={e => { setEditJson(e.target.value); setJsonError(''); }}
-                      className="font-mono text-xs min-h-40 bg-muted/50"
+                      rows={8}
+                      style={{ fontFamily: 'monospace', fontSize: 12 }}
                     />
-                    {jsonError && <p className="text-xs text-destructive">{jsonError}</p>}
-                    <div className="flex gap-2">
-                      <Button size="sm" className="h-7 text-xs" onClick={handleSave}>Save</Button>
-                      <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => { setEditing(false); setJsonError(''); }}>Cancel</Button>
-                    </div>
-                  </div>
+                    {jsonError && <span style={{ fontSize: 12, color: 'var(--ledgr-destructive)' }}>{jsonError}</span>}
+                    <Stack direction="row" gap={2}>
+                      <Button size="sm" onClick={handleSave}>Save</Button>
+                      <Button size="sm" variant="outline" onClick={() => { setEditing(false); setJsonError(''); }}>Cancel</Button>
+                    </Stack>
+                  </Stack>
                 ) : dataView === 'table' ? (
-                  <div className="rounded-lg border border-border overflow-hidden">
-                    <table className="w-full text-sm">
-                      <thead>
-                        <tr className="bg-muted/50 text-left">
-                          <th className="px-3 py-2 text-xs font-semibold text-muted-foreground w-2/5">Property</th>
-                          <th className="px-3 py-2 text-xs font-semibold text-muted-foreground">Value</th>
+                  <DataTable>
+                    <thead><tr><th className="key">Property</th><th>Value</th></tr></thead>
+                    <tbody>
+                      {displayEntries.map(([k, v]) => (
+                        <tr key={k}>
+                          <td className="key">{k.replace(/_/g, ' ')}</td>
+                          <td className="val">{String(v)}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {displayEntries.map(([k, v]) => (
-                          <tr key={k} className="border-t border-border hover:bg-muted/30 transition-colors">
-                            <td className="px-3 py-2 text-muted-foreground capitalize font-medium text-xs">{k.replace(/_/g, ' ')}</td>
-                            <td className="px-3 py-2 text-sm font-medium">{String(v)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
+                      ))}
+                    </tbody>
+                  </DataTable>
                 ) : (
-                  <div className="rounded-lg border border-border overflow-hidden">
-                    <div className="flex items-center justify-between px-3 py-1.5 bg-muted/50 border-b border-border">
-                      <span className="text-[10px] font-mono text-muted-foreground">extracted_fields.json</span>
-                    </div>
-                    <pre className="text-xs p-4 overflow-auto max-h-64 font-mono text-foreground bg-card leading-relaxed">
-                      {JSON.stringify(fields, null, 2)}
-                    </pre>
-                  </div>
+                  <JsonBox>{JSON.stringify(fields, null, 2)}</JsonBox>
                 )}
-              </div>
+              </Stack>
             )}
           </Section>
-        </div>
+        </PanelBody>
       </div>
-    </div>
+    </Sheet>
   );
 }
 
-// ── Notion-style Database Table ───────────────────────────────────────────────
-function DocRow({
-  doc, clientName, onClick, onAnalyze, analyzingId, selected, onSelect,
-}: {
-  doc: Doc; clientName: string | undefined;
-  onClick: () => void; onAnalyze: (e: React.MouseEvent) => void; analyzingId: string | null;
-  selected: boolean; onSelect: (e: React.ChangeEvent<HTMLInputElement>) => void;
-}) {
-  return (
-    <tr
-      className={`group border-t border-border hover:bg-accent/40 cursor-pointer transition-colors ${selected ? 'bg-primary/5' : ''}`}
-      onClick={onClick}
-    >
-      {/* Checkbox */}
-      <td className="pl-3 pr-1 py-2.5 w-8" onClick={e => e.stopPropagation()}>
-        <input
-          type="checkbox"
-          checked={selected}
-          onChange={onSelect}
-          className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
-          title="Select for multi-doc analysis"
-        />
-      </td>
+/* ── Page ───────────────────────────────────────────────────────────── */
 
-      {/* Name */}
-      <td className="px-4 py-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <FileIcon mime={doc.mime_type} />
-          <span className="text-sm font-medium truncate max-w-48 group-hover:text-primary transition-colors">
-            {doc.filename}
-          </span>
-        </div>
-      </td>
-
-      {/* Client */}
-      <td className="px-3 py-2.5">
-        <span className="text-sm text-muted-foreground">{clientName ?? '—'}</span>
-      </td>
-
-      {/* Type */}
-      <td className="px-3 py-2.5">
-        <DocClassChip cls={doc.doc_class} />
-      </td>
-
-      {/* Size */}
-      <td className="px-3 py-2.5 text-sm text-muted-foreground tabular-nums">
-        {sizeStr(doc.size)}
-      </td>
-
-      {/* Uploaded */}
-      <td className="px-3 py-2.5 text-sm text-muted-foreground tabular-nums whitespace-nowrap">
-        {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-      </td>
-
-      {/* AI Status */}
-      <td className="px-3 py-2.5">
-        {doc.ai_analyzed_at ? (
-          <span className="flex items-center gap-1 text-xs text-success font-medium">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Analyzed
-          </span>
-        ) : analyzingId === doc.id ? (
-          <span className="flex items-center gap-1 text-xs text-primary font-medium">
-            <Sparkles className="h-3.5 w-3.5 animate-spin" /> Analyzing…
-          </span>
-        ) : (
-          <button
-            onClick={onAnalyze}
-            className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors px-2 py-0.5 rounded-md hover:bg-primary/10"
-          >
-            <Sparkles className="h-3 w-3" /> Analyze
-          </button>
-        )}
-      </td>
-    </tr>
-  );
-}
-
-// ── Main Page ────────────────────────────────────────────────────────────────
 export function DocumentsPage() {
   const [activeTab, setActiveTab] = useState<'documents' | 'collection'>('documents');
   const [selectedClient, setSelectedClient] = useState<string>('all');
   const [search, setSearch] = useState('');
+  const [fyFilter, setFyFilter] = useState<string>('all');
   const [openDoc, setOpenDoc] = useState<Doc | null>(null);
   const [deleteDoc, setDeleteDoc] = useState<Doc | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
@@ -428,7 +717,6 @@ export function DocumentsPage() {
   const queryClient = useQueryClient();
   const { role } = useAuth();
   const canDelete = role === 'owner' || role === 'maintainer';
-  const canEdit   = true;
 
   const toggleSelect = useCallback((id: string) => {
     setSelectedIds(prev => {
@@ -471,10 +759,7 @@ export function DocumentsPage() {
       try {
         await api.post(`/ai/extract-document/${newDoc.id}`);
         queryClient.invalidateQueries({ queryKey: ['documents'] });
-        // Re-open with fresh data if panel is showing this doc
-        if (openDoc?.id === newDoc.id) {
-          setOpenDoc(prev => prev ? { ...prev, ...newDoc } : null);
-        }
+        if (openDoc?.id === newDoc.id) setOpenDoc(prev => prev ? { ...prev, ...newDoc } : null);
       } catch { /* non-blocking */ }
       finally { setAnalyzingId(null); }
     },
@@ -483,8 +768,7 @@ export function DocumentsPage() {
   const extract = useMutation({
     mutationFn: async (docId: string) => {
       setAnalyzingId(docId);
-      const res = await api.post<{ doc_class: string; summary: string; fields: Record<string, unknown> }>(`/ai/extract-document/${docId}`);
-      return res;
+      return api.post<{ doc_class: string; summary: string; fields: Record<string, unknown> }>(`/ai/extract-document/${docId}`);
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['documents'] });
@@ -511,200 +795,197 @@ export function DocumentsPage() {
     },
   });
 
-  // Sync open doc with fresh data from cache
-  const freshOpenDoc = openDoc
-    ? (docs.find(d => d.id === openDoc.id) ?? openDoc)
-    : null;
+  const freshOpenDoc = openDoc ? (docs.find(d => d.id === openDoc.id) ?? openDoc) : null;
+  const filteredDocs = docs.filter(d => fyFilter === 'all' || getDocFY(d.created_at) === fyFilter);
+  const fySet = new Set(docs.map(d => getDocFY(d.created_at)));
+  const fys = ['all', ...Array.from(fySet).sort().reverse()];
 
   return (
-    <div className="page-shell">
-      {/* ── Hero header ── */}
-      <div className="brand-panel rounded-2xl p-6">
-        <span className="page-eyebrow text-[#e0c781] before:bg-[#e0c781]">Document Database</span>
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+    <Shell>
+      <Hero>
+        <HeroInner>
           <div>
-            <h1 className="text-3xl font-bold text-white flex items-center gap-2"><FileText className="h-7 w-7 text-[#e0c781]" /> Documents</h1>
-            <p className="text-sm text-[#c5d3cd] mt-1">
-              {docs.length} document{docs.length !== 1 ? 's' : ''} · PDF, images, spreadsheets, Word and more
-            </p>
+            <HeroEyebrow>Document Database</HeroEyebrow>
+            <HeroTitle>
+              <FileText />Documents
+            </HeroTitle>
+            <HeroSubtitle>{docs.length} document{docs.length !== 1 ? 's' : ''} · PDF, images, spreadsheets, Word and more</HeroSubtitle>
           </div>
-          <div className="flex gap-2 items-center">
-            {activeTab === 'documents' && (
-              <>
-                <Select value={selectedClient} onValueChange={v => v && setSelectedClient(v)}>
-                  <SelectTrigger className="w-44 bg-white/10 border-white/20 text-white text-sm h-9">
-                    <SelectValue placeholder="Select client" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Clients</SelectItem>
-                    {clients.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <input ref={fileRef} type="file" className="hidden" accept="*/*"
-                  onChange={e => { if (e.target.files?.[0]) upload.mutate(e.target.files[0]); }} />
-                <Button
-                  onClick={() => fileRef.current?.click()}
-                  disabled={selectedClient === 'all' || upload.isPending}
-                  className="bg-[#e0c781] text-[#3a2c08] hover:bg-[#c8a449] font-semibold h-9"
-                >
-                  <Upload className="h-4 w-4 mr-2" />
-                  {upload.isPending ? 'Uploading…' : 'Upload'}
-                </Button>
-              </>
+          {activeTab === 'documents' && (
+            <HeroControls>
+              <HeroSelectWrap>
+                <Select
+                  value={selectedClient}
+                  onChange={setSelectedClient}
+                  options={[{ value: 'all', label: 'All Clients' }, ...clients.map(c => ({ value: c.id, label: c.name }))]}
+                  placeholder="Select client"
+                  aria-label="Client filter"
+                />
+              </HeroSelectWrap>
+              <input ref={fileRef} type="file" style={{ display: 'none' }} accept="*/*"
+                onChange={e => { if (e.target.files?.[0]) upload.mutate(e.target.files[0]); }} />
+              <AccentButton
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={selectedClient === 'all' || upload.isPending}
+              >
+                <Upload />{upload.isPending ? 'Uploading…' : 'Upload'}
+              </AccentButton>
+            </HeroControls>
+          )}
+        </HeroInner>
+      </Hero>
+
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)} variant="underline">
+        <TabsList>
+          <TabsTrigger value="documents"><FileText style={{ width: 14, height: 14 }} />Documents</TabsTrigger>
+          <TabsTrigger value="collection">
+            <ClipboardList style={{ width: 14, height: 14 }} />Collection Tracker
+            <Badge tone="primary" size="sm">NEW</Badge>
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="collection"><CollectionTracker /></TabsContent>
+
+        <TabsContent value="documents">
+          <Stack gap={4}>
+            {upload.isError && (
+              <ErrorBanner><AlertCircle />{(upload.error as Error).message}</ErrorBanner>
             )}
-          </div>
-        </div>
-        {/* ── Tab Bar ── */}
-        <div className="flex gap-1 mt-4 -mb-6 px-1">
-          <button
-            onClick={() => setActiveTab('documents')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-colors ${
-              activeTab === 'documents'
-                ? 'bg-card text-foreground shadow-sm'
-                : 'text-white/70 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <FileText className="h-3.5 w-3.5" /> Documents
-          </button>
-          <button
-            onClick={() => setActiveTab('collection')}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-t-lg text-sm font-medium transition-colors ${
-              activeTab === 'collection'
-                ? 'bg-card text-foreground shadow-sm'
-                : 'text-white/70 hover:text-white hover:bg-white/10'
-            }`}
-          >
-            <ClipboardList className="h-3.5 w-3.5" /> Collection Tracker
-            <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-primary text-primary-foreground font-bold">NEW</span>
-          </button>
-        </div>
-      </div>
 
-      {activeTab === 'collection' ? (
-        <CollectionTracker />
-      ) : (
-      <>
-
-      {upload.isError && (
-        <div className="text-sm text-destructive bg-destructive/10 border border-destructive/20 px-3 py-2 rounded-lg flex items-center gap-2">
-          <AlertCircle className="h-4 w-4 shrink-0" />
-          {(upload.error as Error).message}
-        </div>
-      )}
-
-      {/* ── Filter bar ── */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="relative max-w-72 flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input
-            placeholder="Search by filename…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            className="pl-8 h-8 text-sm"
-          />
-        </div>
-        <span className="text-xs text-muted-foreground">{docs.length} item{docs.length !== 1 ? 's' : ''}</span>
-      </div>
-
-      {/* ── Database Table ── */}
-      {isLoading ? (
-        <div className="flex items-center gap-2 py-12 justify-center text-muted-foreground">
-          <Clock className="h-4 w-4 animate-spin" /> Loading documents…
-        </div>
-      ) : docs.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border flex flex-col items-center justify-center py-20 gap-3">
-          <FileText className="h-12 w-12 text-muted-foreground/20" />
-          <p className="text-muted-foreground font-medium">No documents yet</p>
-          <p className="text-sm text-muted-foreground">Select a client above, then upload any file.</p>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-border overflow-hidden shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-muted/60">
-                  <th className="pl-3 pr-1 py-2.5 w-8">
-                    <input
-                      type="checkbox"
-                      checked={selectedIds.size === docs.length && docs.length > 0}
-                      onChange={() => toggleSelectAll(docs.map(d => d.id))}
-                      className="h-4 w-4 rounded border-border accent-primary cursor-pointer"
-                      title="Select all"
-                    />
-                  </th>
-                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Name</th>
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Client</th>
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Type</th>
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Size</th>
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">Uploaded</th>
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide">AI Status</th>
-                </tr>
-              </thead>
-              <tbody>
-                {docs.map(doc => (
-                  <DocRow
-                    key={doc.id}
-                    doc={doc}
-                    clientName={clients.find(c => c.id === doc.client_id)?.name}
-                    onClick={() => setOpenDoc(doc)}
-                    onAnalyze={e => { e.stopPropagation(); extract.mutate(doc.id); }}
-                    analyzingId={analyzingId}
-                    selected={selectedIds.has(doc.id)}
-                    onSelect={e => { e.stopPropagation(); toggleSelect(doc.id); }}
+            <Toolbar>
+              <SearchWrap>
+                <SearchIcon aria-hidden="true" />
+                <Input
+                  placeholder="Search by filename…"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  style={{ paddingLeft: 36 }}
+                  aria-label="Search documents"
+                />
+              </SearchWrap>
+              {docs.length > 0 && (
+                <div style={{ width: 144 }}>
+                  <Select
+                    value={fyFilter}
+                    onChange={setFyFilter}
+                    options={fys.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
+                    placeholder="Financial Year"
+                    aria-label="Financial year filter"
                   />
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+                </div>
+              )}
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>
+                {filteredDocs.length} item{filteredDocs.length !== 1 ? 's' : ''}
+              </span>
+            </Toolbar>
 
-      {/* ── Document Detail Panel ── */}
-      {freshOpenDoc && (
-        <DocDetailPanel
-          doc={freshOpenDoc}
-          clients={clients}
-          canEdit={canEdit}
-          canDelete={canDelete}
-          onClose={() => setOpenDoc(null)}
-          onDelete={() => setDeleteDoc(freshOpenDoc)}
-          onExtract={() => extract.mutate(freshOpenDoc.id)}
-          onSaveFields={fields => updateFields.mutate({ docId: freshOpenDoc.id, fields })}
-          extractPending={extract.isPending && analyzingId === freshOpenDoc.id}
-        />
-      )}
+            {isLoading ? (
+              <Stack gap={2}>{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} height={48} />)}</Stack>
+            ) : docs.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon={<FileText />}
+                  title="No documents yet"
+                  description="Select a client above, then upload any file."
+                />
+              </Card>
+            ) : (
+              <TableShell>
+                <TableScroll>
+                  <StyledTable>
+                    <thead>
+                      <tr>
+                        <Th $narrow>
+                          <Checkbox
+                            checked={selectedIds.size === docs.length && docs.length > 0}
+                            onChange={() => toggleSelectAll(docs.map(d => d.id))}
+                            aria-label="Select all visible documents"
+                            size="sm"
+                          />
+                        </Th>
+                        <Th>Name</Th>
+                        <Th>Client</Th>
+                        <Th>Type</Th>
+                        <Th>Size</Th>
+                        <Th>Uploaded</Th>
+                        <Th>AI Status</Th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filteredDocs.map(doc => (
+                        <Tr key={doc.id} $selected={selectedIds.has(doc.id)} onClick={() => setOpenDoc(doc)}>
+                          <Td $narrow onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+                            <Checkbox
+                              checked={selectedIds.has(doc.id)}
+                              onChange={(e) => { e.stopPropagation(); toggleSelect(doc.id); }}
+                              aria-label={`Select ${doc.filename}`}
+                              size="sm"
+                            />
+                          </Td>
+                          <Td>
+                            <FileNameCell>
+                              <FileIcon mime={doc.mime_type} />
+                              <FileName>{doc.filename}</FileName>
+                            </FileNameCell>
+                          </Td>
+                          <Td style={{ color: 'var(--ledgr-muted)' }}>{clients.find(c => c.id === doc.client_id)?.name ?? '—'}</Td>
+                          <Td><DocClassChip cls={doc.doc_class} /></Td>
+                          <Td style={{ color: 'var(--ledgr-muted)', fontVariantNumeric: 'tabular-nums' }}>{sizeStr(doc.size)}</Td>
+                          <Td style={{ color: 'var(--ledgr-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                            {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                          </Td>
+                          <Td>
+                            {doc.ai_analyzed_at ? (
+                              <AIStatus $tone="success"><CheckCircle2 />Analyzed</AIStatus>
+                            ) : analyzingId === doc.id ? (
+                              <AIStatus $tone="primary"><Sparkles />Analyzing…</AIStatus>
+                            ) : (
+                              <AnalyzeBtn type="button" onClick={(e) => { e.stopPropagation(); extract.mutate(doc.id); }}>
+                                <Sparkles />Analyze
+                              </AnalyzeBtn>
+                            )}
+                          </Td>
+                        </Tr>
+                      ))}
+                    </tbody>
+                  </StyledTable>
+                </TableScroll>
+              </TableShell>
+            )}
 
-      {/* ── Delete confirm dialog ── */}
-      <Dialog open={!!deleteDoc} onOpenChange={() => setDeleteDoc(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-destructive">
-              <Trash2 className="h-5 w-5" /> Delete Document
-            </DialogTitle>
-            <DialogDescription>
-              Permanently delete <strong>"{deleteDoc?.filename}"</strong>? This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setDeleteDoc(null)}>Cancel</Button>
-            <Button
-              variant="destructive"
-              onClick={() => deleteDoc && deleteDocument.mutate(deleteDoc.id)}
-              disabled={deleteDocument.isPending}
-            >
-              {deleteDocument.isPending ? 'Deleting…' : 'Delete'}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
+            {freshOpenDoc && (
+              <DocDetailPanel
+                doc={freshOpenDoc}
+                clients={clients}
+                canEdit
+                canDelete={canDelete}
+                onClose={() => setOpenDoc(null)}
+                onDelete={() => setDeleteDoc(freshOpenDoc)}
+                onExtract={() => extract.mutate(freshOpenDoc.id)}
+                onSaveFields={fields => updateFields.mutate({ docId: freshOpenDoc.id, fields })}
+                extractPending={extract.isPending && analyzingId === freshOpenDoc.id}
+              />
+            )}
 
-      {/* ── Multi-doc selection toolbar + analysis panel ── */}
-      <SelectionToolbar
-        selectedDocs={docs.filter(d => selectedIds.has(d.id))}
-        onClear={() => setSelectedIds(new Set())}
-      />
-      </>
-      )}
-    </div>
+            <ConfirmDialog
+              open={!!deleteDoc}
+              onOpenChange={(o) => !o && setDeleteDoc(null)}
+              title={<span style={{ color: 'var(--ledgr-destructive)', display: 'inline-flex', alignItems: 'center', gap: 8 }}><Trash2 style={{ width: 18, height: 18 }} />Delete Document</span>}
+              description={<>Permanently delete <strong>"{deleteDoc?.filename}"</strong>? This cannot be undone.</>}
+              confirmLabel="Delete"
+              destructive
+              loading={deleteDocument.isPending}
+              onConfirm={() => deleteDoc && deleteDocument.mutate(deleteDoc.id)}
+            />
+
+            <SelectionToolbar
+              selectedDocs={docs.filter(d => selectedIds.has(d.id))}
+              onClear={() => setSelectedIds(new Set())}
+            />
+          </Stack>
+        </TabsContent>
+      </Tabs>
+    </Shell>
   );
 }

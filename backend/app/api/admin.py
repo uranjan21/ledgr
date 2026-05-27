@@ -1,11 +1,17 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
+
+# Type alias used by Staff schemas. Adding new roles requires touching this AND
+# the deps in core/deps.py — keep them in sync.
+StaffRole = Literal["owner", "maintainer", "staff"]
 
 from app.core.database import get_session
 from app.core.deps import get_firm_id, require_owner
@@ -19,15 +25,20 @@ router = APIRouter(prefix="/admin", tags=["admin"])
 
 
 class StaffUpdate(BaseModel):
+    """Mutation schema — only allow whitelisted fields, with role validated."""
+    model_config = {"extra": "forbid"}
+
     name: str | None = None
-    role: str | None = None  # owner | maintainer | staff
+    role: StaffRole | None = None
 
 
 class StaffCreate(BaseModel):
+    model_config = {"extra": "forbid"}
+
     name: str
     email: str
     password: str
-    role: str = "staff"
+    role: StaffRole = "staff"
 
 
 @router.get("/staff", dependencies=[Depends(require_owner)])

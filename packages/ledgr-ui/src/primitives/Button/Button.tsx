@@ -1,0 +1,209 @@
+import { forwardRef } from 'react';
+import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import styled, { css } from 'styled-components';
+import { focusRing } from '../../utils/focusRing';
+
+export type ButtonVariant =
+  | 'primary'
+  | 'secondary'
+  | 'outline'
+  | 'ghost'
+  | 'destructive'
+  | 'link';
+
+export type ButtonSize = 'sm' | 'md' | 'lg' | 'icon';
+
+export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  variant?: ButtonVariant;
+  size?: ButtonSize;
+  /** Show a spinner and disable interaction. */
+  loading?: boolean;
+  /** Slot before the label (e.g. <Icon />). */
+  startIcon?: ReactNode;
+  /** Slot after the label. */
+  endIcon?: ReactNode;
+  /** Stretch to fill parent width. */
+  fullWidth?: boolean;
+}
+
+/* ── Style maps ──────────────────────────────────────────────────────── */
+
+const sizeStyles = {
+  sm: css`
+    height: 32px;
+    padding: 0 ${({ theme }) => theme.spacing[3]};
+    font-size: ${({ theme }) => theme.typography.fontSize.xs};
+    gap: ${({ theme }) => theme.spacing[1]};
+    border-radius: ${({ theme }) => theme.radii.md};
+  `,
+  md: css`
+    height: 36px;
+    padding: 0 ${({ theme }) => theme.spacing[4]};
+    font-size: ${({ theme }) => theme.typography.fontSize.base};
+    gap: ${({ theme }) => theme.spacing[2]};
+    border-radius: ${({ theme }) => theme.radii.md};
+  `,
+  lg: css`
+    height: 44px;
+    padding: 0 ${({ theme }) => theme.spacing[5]};
+    font-size: ${({ theme }) => theme.typography.fontSize.md};
+    gap: ${({ theme }) => theme.spacing[2]};
+    border-radius: ${({ theme }) => theme.radii.lg};
+  `,
+  icon: css`
+    height: 36px;
+    width: 36px;
+    padding: 0;
+    border-radius: ${({ theme }) => theme.radii.md};
+  `,
+};
+
+const variantStyles = {
+  primary: css`
+    background: ${({ theme }) => theme.color.primary};
+    color: ${({ theme }) => theme.color.primaryForeground};
+    border: 1px solid ${({ theme }) => theme.color.primary};
+    &:hover:not(:disabled) {
+      background: ${({ theme }) => theme.color.primaryHover};
+      border-color: ${({ theme }) => theme.color.primaryHover};
+    }
+  `,
+  secondary: css`
+    background: ${({ theme }) => theme.color.muted};
+    color: ${({ theme }) => theme.color.foreground};
+    border: 1px solid transparent;
+    &:hover:not(:disabled) {
+      background: ${({ theme }) => theme.color.border};
+    }
+  `,
+  outline: css`
+    background: transparent;
+    color: ${({ theme }) => theme.color.foreground};
+    border: 1px solid ${({ theme }) => theme.color.border};
+    &:hover:not(:disabled) {
+      background: ${({ theme }) => theme.color.muted};
+    }
+  `,
+  ghost: css`
+    background: transparent;
+    color: ${({ theme }) => theme.color.foreground};
+    border: 1px solid transparent;
+    &:hover:not(:disabled) {
+      background: ${({ theme }) => theme.color.muted};
+    }
+  `,
+  destructive: css`
+    background: ${({ theme }) => theme.color.destructive};
+    color: ${({ theme }) => theme.color.destructiveForeground};
+    border: 1px solid ${({ theme }) => theme.color.destructive};
+    &:hover:not(:disabled) {
+      filter: brightness(0.92);
+    }
+  `,
+  link: css`
+    background: transparent;
+    color: ${({ theme }) => theme.color.primary};
+    border: 1px solid transparent;
+    padding: 0;
+    height: auto;
+    &:hover:not(:disabled) {
+      text-decoration: underline;
+      text-underline-offset: 3px;
+    }
+  `,
+};
+
+/* ── Styled element ──────────────────────────────────────────────────── */
+
+const StyledButton = styled.button<{
+  $variant: ButtonVariant;
+  $size: ButtonSize;
+  $fullWidth: boolean;
+  $loading: boolean;
+}>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  white-space: nowrap;
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.normal};
+  cursor: pointer;
+  user-select: none;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              border-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              filter ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  ${focusRing}
+  ${({ $size }) => sizeStyles[$size]}
+  ${({ $variant }) => variantStyles[$variant]}
+
+  ${({ $fullWidth }) => $fullWidth && css`width: 100%;`}
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  ${({ $loading }) => $loading && css`
+    cursor: progress;
+    pointer-events: none;
+  `}
+
+  & > svg {
+    width: 1em;
+    height: 1em;
+    flex-shrink: 0;
+  }
+`;
+
+const Spinner = styled.span`
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ledgr-spin 0.6s linear infinite;
+  @keyframes ledgr-spin {
+    to { transform: rotate(360deg); }
+  }
+`;
+
+/* ── Component ───────────────────────────────────────────────────────── */
+
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  {
+    variant = 'primary',
+    size = 'md',
+    loading = false,
+    startIcon,
+    endIcon,
+    fullWidth = false,
+    children,
+    disabled,
+    type = 'button',
+    ...rest
+  },
+  ref,
+) {
+  return (
+    <StyledButton
+      ref={ref}
+      type={type}
+      disabled={disabled || loading}
+      aria-busy={loading || undefined}
+      $variant={variant}
+      $size={size}
+      $fullWidth={fullWidth}
+      $loading={loading}
+      {...rest}
+    >
+      {loading ? <Spinner aria-hidden="true" /> : startIcon}
+      {children}
+      {!loading && endIcon}
+    </StyledButton>
+  );
+});

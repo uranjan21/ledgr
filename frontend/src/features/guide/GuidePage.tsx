@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import styled, { css } from 'styled-components';
 import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Shield, MessageSquare, Settings, Sparkles, Mail,
@@ -8,6 +9,7 @@ import {
   Brain, UserCheck, IndianRupee, ArrowRight,
   CheckCircle2, AlertTriangle, Banknote, Repeat, Send,
 } from 'lucide-react';
+import { Stack, Badge } from '@ledgr/ui';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Section {
@@ -15,7 +17,7 @@ interface Section {
   icon: React.ElementType;
   title: string;
   badge?: string;
-  badgeColor?: string;
+  badgeColor?: 'primary' | 'info' | 'success' | 'warning' | 'accent';
 }
 
 interface Step {
@@ -31,148 +33,902 @@ interface TipBlock {
 
 // ── Data ──────────────────────────────────────────────────────────────────────
 const SECTIONS: Section[] = [
-  { id: 'overview',      icon: BookOpen,        title: 'Overview' },
-  { id: 'dashboard',     icon: LayoutDashboard, title: 'Dashboard' },
-  { id: 'clients',       icon: Users,           title: 'Clients' },
-  { id: 'compliance',    icon: Calendar,        title: 'Compliance' },
-  { id: 'tasks',         icon: CheckSquare,     title: 'Tasks',         badge: 'Drag & Drop', badgeColor: 'bg-blue-100 text-blue-700' },
-  { id: 'documents',     icon: FileText,        title: 'Documents',     badge: 'AI + Tracker', badgeColor: 'bg-primary/10 text-primary' },
-  { id: 'billing',       icon: Receipt,         title: 'Billing',       badge: 'Recurring', badgeColor: 'bg-blue-100 text-blue-700' },
-  { id: 'filing',        icon: BarChart3,       title: 'Filing Hub',    badge: 'New', badgeColor: 'bg-green-100 text-green-700' },
-  { id: 'messages',      icon: Mail,            title: 'Client Messages', badge: 'AI', badgeColor: 'bg-primary/10 text-primary' },
-  { id: 'assistant',     icon: Sparkles,        title: 'AI Assistant',  badge: 'AI', badgeColor: 'bg-primary/10 text-primary' },
-  { id: 'admin',         icon: Shield,          title: 'Admin Panel',   badge: 'Owner only', badgeColor: 'bg-amber-100 text-amber-700' },
-  { id: 'settings',      icon: Settings,        title: 'Settings' },
-  { id: 'roles',         icon: UserCheck,       title: 'Roles & Permissions' },
+  { id: 'overview',   icon: BookOpen,        title: 'Overview' },
+  { id: 'dashboard',  icon: LayoutDashboard, title: 'Dashboard' },
+  { id: 'clients',    icon: Users,           title: 'Clients' },
+  { id: 'compliance', icon: Calendar,        title: 'Compliance' },
+  { id: 'tasks',      icon: CheckSquare,     title: 'Tasks',           badge: 'Drag & Drop', badgeColor: 'info' },
+  { id: 'documents',  icon: FileText,        title: 'Documents',       badge: 'AI + Tracker', badgeColor: 'primary' },
+  { id: 'billing',    icon: Receipt,         title: 'Billing',         badge: 'Recurring',   badgeColor: 'info' },
+  { id: 'filing',     icon: BarChart3,       title: 'Filing Hub',      badge: 'New',         badgeColor: 'success' },
+  { id: 'messages',   icon: Mail,            title: 'Client Messages', badge: 'AI',          badgeColor: 'primary' },
+  { id: 'assistant',  icon: Sparkles,        title: 'AI Assistant',    badge: 'AI',          badgeColor: 'primary' },
+  { id: 'admin',      icon: Shield,          title: 'Admin Panel',     badge: 'Owner only',  badgeColor: 'warning' },
+  { id: 'settings',   icon: Settings,        title: 'Settings' },
+  { id: 'roles',      icon: UserCheck,       title: 'Roles & Permissions' },
 ];
 
-// ── Sub-components ─────────────────────────────────────────────────────────────
+// ── Layout ────────────────────────────────────────────────────────────────────
+const PageShell = styled.div`
+  display: flex;
+  height: 100%;
+`;
+
+const Sidebar = styled.aside`
+  width: 224px;
+  flex-shrink: 0;
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.surface};
+  display: none;
+  flex-direction: column;
+
+  @media (min-width: 768px) {
+    display: flex;
+  }
+`;
+
+const SidebarHeader = styled.div`
+  padding: ${({ theme }) => theme.spacing[4]};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const SidebarBrand = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+
+  svg {
+    color: ${({ theme }) => theme.color.primary};
+  }
+
+  span {
+    font-weight: 600;
+    font-size: 0.875rem;
+  }
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+
+  svg {
+    position: absolute;
+    left: 10px;
+    top: 50%;
+    transform: translateY(-50%);
+    color: ${({ theme }) => theme.color.textMuted};
+    pointer-events: none;
+  }
+`;
+
+const SearchInput = styled.input`
+  width: 100%;
+  height: 28px;
+  padding: 0 8px 0 30px;
+  font-size: 0.75rem;
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.background};
+  color: ${({ theme }) => theme.color.text};
+  outline: none;
+
+  &::placeholder {
+    color: ${({ theme }) => theme.color.textMuted};
+  }
+
+  &:focus {
+    border-color: ${({ theme }) => theme.color.primary};
+    box-shadow: 0 0 0 2px ${({ theme }) => theme.color.primary}30;
+  }
+`;
+
+const SidebarNav = styled.nav`
+  flex: 1;
+  overflow-y: auto;
+  padding: ${({ theme }) => theme.spacing[2]};
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+`;
+
+const NavBtn = styled.button<{ $active: boolean }>`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  font-size: 0.875rem;
+  transition: background 150ms ease, color 150ms ease;
+
+  ${({ $active, theme }) =>
+    $active
+      ? css`
+          background: ${theme.color.primary};
+          color: #fff;
+          font-weight: 600;
+        `
+      : css`
+          background: transparent;
+          color: ${theme.color.textMuted};
+
+          &:hover {
+            background: ${theme.color.muted};
+            color: ${theme.color.text};
+          }
+        `}
+
+  svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
+
+  span {
+    flex: 1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+`;
+
+const SidebarFooter = styled.div`
+  padding: ${({ theme }) => theme.spacing[3]};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+
+  a {
+    display: flex;
+    align-items: center;
+    gap: ${({ theme }) => theme.spacing[2]};
+    font-size: 0.75rem;
+    color: ${({ theme }) => theme.color.textMuted};
+    text-decoration: none;
+    transition: color 150ms ease;
+
+    &:hover {
+      color: ${({ theme }) => theme.color.primary};
+    }
+  }
+`;
+
+const ContentMain = styled.main`
+  flex: 1;
+  overflow-y: auto;
+`;
+
+const ContentInner = styled.div`
+  max-width: 672px;
+  margin: 0 auto;
+  padding: ${({ theme }) => `${theme.spacing[8]} ${theme.spacing[6]}`};
+`;
+
+const MobileSelect = styled.select`
+  display: block;
+  width: 100%;
+  height: 36px;
+  padding: 0 ${({ theme }) => theme.spacing[3]};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.surface};
+  color: ${({ theme }) => theme.color.text};
+  font-size: 0.875rem;
+  margin-bottom: ${({ theme }) => theme.spacing[6]};
+  outline: none;
+
+  @media (min-width: 768px) {
+    display: none;
+  }
+`;
+
+// ── Section shared styles ─────────────────────────────────────────────────────
+const SectionSpace = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[6]};
+`;
+
+const SectionHead = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: ${({ theme }) => theme.spacing[5]};
+`;
+
+const SectionHeadLeft = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const IconWrap = styled.div`
+  width: 36px;
+  height: 36px;
+  border-radius: ${({ theme }) => theme.radius.xl};
+  background: ${({ theme }) => theme.color.primary}18;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  svg {
+    width: 20px;
+    height: 20px;
+    color: ${({ theme }) => theme.color.primary};
+  }
+`;
+
+const SectionTitle = styled.h2`
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.color.text};
+  margin: 0;
+`;
+
+const NavLink = styled(Link)`
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.primary};
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+`;
+
+const BodyText = styled.p`
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  line-height: 1.65;
+  margin: 0;
+`;
+
+// ── Tip ───────────────────────────────────────────────────────────────────────
+const TipWrap = styled.div<{ $type: TipBlock['type'] }>`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[2]};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid;
+  padding: 10px 12px;
+  font-size: 0.875rem;
+
+  ${({ $type, theme }) => {
+    switch ($type) {
+      case 'tip':
+        return css`
+          background: ${theme.color.success}10;
+          border-color: ${theme.color.success}40;
+          color: ${theme.color.success};
+        `;
+      case 'warning':
+        return css`
+          background: ${theme.color.warning}10;
+          border-color: ${theme.color.warning}40;
+          color: #92400e;
+        `;
+      case 'info':
+        return css`
+          background: ${theme.color.info}10;
+          border-color: ${theme.color.info}40;
+          color: ${theme.color.info};
+        `;
+    }
+  }}
+
+  svg {
+    flex-shrink: 0;
+    margin-top: 2px;
+    width: 16px;
+    height: 16px;
+  }
+`;
+
 function Tip({ type, text }: TipBlock) {
-  const styles = {
-    tip:     { bg: 'bg-green-50 border-green-200 text-green-800', icon: <CheckCircle2 className="h-4 w-4 text-green-600 shrink-0 mt-0.5" /> },
-    warning: { bg: 'bg-amber-50 border-amber-200 text-amber-800',  icon: <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" /> },
-    info:    { bg: 'bg-blue-50 border-blue-200 text-blue-800',     icon: <Sparkles className="h-4 w-4 text-blue-600 shrink-0 mt-0.5" /> },
-  }[type];
+  const icons = {
+    tip:     <CheckCircle2 />,
+    warning: <AlertTriangle />,
+    info:    <Sparkles />,
+  };
   return (
-    <div className={`flex items-start gap-2 rounded-xl border px-3 py-2.5 text-sm ${styles.bg}`}>
-      {styles.icon} <span>{text}</span>
-    </div>
+    <TipWrap $type={type}>
+      {icons[type]}
+      <span>{text}</span>
+    </TipWrap>
   );
 }
+
+// ── Steps ─────────────────────────────────────────────────────────────────────
+const StepsWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const StepRow = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const StepNum = styled.div`
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: ${({ theme }) => theme.color.primary};
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+`;
+
+const StepTitle = styled.p`
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.color.text};
+  margin: 0 0 2px;
+`;
+
+const StepDesc = styled.p`
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 0;
+`;
 
 function Steps({ steps }: { steps: Step[] }) {
   return (
-    <div className="space-y-3">
+    <StepsWrap>
       {steps.map((s) => (
-        <div key={s.num} className="flex items-start gap-3">
-          <div className="h-6 w-6 rounded-full bg-primary text-primary-foreground flex items-center justify-center text-xs font-bold shrink-0 mt-0.5">
-            {s.num}
-          </div>
+        <StepRow key={s.num}>
+          <StepNum>{s.num}</StepNum>
           <div>
-            <p className="text-sm font-semibold">{s.title}</p>
-            <p className="text-sm text-muted-foreground">{s.desc}</p>
+            <StepTitle>{s.title}</StepTitle>
+            <StepDesc>{s.desc}</StepDesc>
           </div>
-        </div>
+        </StepRow>
       ))}
-    </div>
+    </StepsWrap>
   );
 }
 
-function SectionHeading({ icon: Icon, title, link, linkLabel }: { icon: React.ElementType; title: string; link?: string; linkLabel?: string }) {
+// ── SectionHeading component ──────────────────────────────────────────────────
+function SectionHeading({ icon: Icon, title, link, linkLabel }: {
+  icon: React.ElementType;
+  title: string;
+  link?: string;
+  linkLabel?: string;
+}) {
   return (
-    <div className="flex items-center justify-between mb-5">
-      <div className="flex items-center gap-3">
-        <div className="h-9 w-9 rounded-xl bg-primary/10 flex items-center justify-center">
-          <Icon className="h-5 w-5 text-primary" />
-        </div>
-        <h2 className="text-xl font-bold">{title}</h2>
-      </div>
+    <SectionHead>
+      <SectionHeadLeft>
+        <IconWrap><Icon /></IconWrap>
+        <SectionTitle>{title}</SectionTitle>
+      </SectionHeadLeft>
       {link && (
-        <Link to={link} className="flex items-center gap-1 text-sm text-primary hover:underline">
-          {linkLabel ?? 'Open'} <ExternalLink className="h-3.5 w-3.5" />
-        </Link>
+        <NavLink to={link}>
+          {linkLabel ?? 'Open'} <ExternalLink size={14} />
+        </NavLink>
       )}
-    </div>
+    </SectionHead>
   );
 }
+
+// ── Shared grid/card patterns ─────────────────────────────────────────────────
+const FeatureGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: 640px) {
+    grid-template-columns: 1fr 1fr;
+  }
+`;
+
+const FeatureCard = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[3]};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  padding: ${({ theme }) => theme.spacing[3]};
+`;
+
+const FeatureIconWrap = styled.div`
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radius.lg};
+  background: ${({ theme }) => theme.color.primary}18;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    color: ${({ theme }) => theme.color.primary};
+  }
+`;
+
+const CardTitle = styled.p`
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.color.text};
+  margin: 0 0 2px;
+`;
+
+const CardDesc = styled.p`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 0;
+`;
+
+const InfoCard = styled.div`
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  overflow: hidden;
+`;
+
+const InfoCardHeader = styled.div`
+  padding: ${({ theme }) => `10px ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted};
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.color.textMuted};
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+`;
+
+const InfoCardRow = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `10px ${theme.spacing[4]}`};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  transition: background 150ms ease;
+
+  &:hover {
+    background: ${({ theme }) => theme.color.muted}60;
+  }
+
+  svg {
+    width: 16px;
+    height: 16px;
+    color: ${({ theme }) => theme.color.textMuted};
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+`;
+
+const GridChip = styled.div`
+  font-size: 0.75rem;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radius.lg};
+  padding: 6px 10px;
+  color: ${({ theme }) => theme.color.textMuted};
+  font-weight: 500;
+`;
+
+const ChipGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: ${({ theme }) => theme.spacing[2]};
+
+  @media (min-width: 640px) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+`;
+
+const PropertyGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+`;
+
+const PropertyCard = styled.div`
+  border-radius: ${({ theme }) => theme.radius.lg};
+  background: ${({ theme }) => theme.color.muted}60;
+  padding: ${({ theme }) => `${theme.spacing[2]} 10px`};
+`;
+
+const PropTitle = styled.p`
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.color.text};
+  margin: 0 0 2px;
+`;
+
+const PropDesc = styled.p`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 0;
+`;
+
+const CheckList = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+`;
+
+const CheckItem = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+
+  svg {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    color: ${({ theme }) => theme.color.success};
+  }
+`;
+
+// ── QuickStart banner ─────────────────────────────────────────────────────────
+const QuickStartBanner = styled.div`
+  border-radius: 16px;
+  background: #0c372e;
+  padding: ${({ theme }) => theme.spacing[5]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const QuickStartLabel = styled.p`
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #e0c781;
+  margin: 0;
+`;
+
+const QuickStartTitle = styled.p`
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: #fff;
+  margin: 0;
+`;
+
+const QuickStartStep = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+`;
+
+const QNum = styled.span`
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #e0c781;
+  color: #3a2c08;
+  font-size: 0.75rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+`;
+
+const QText = styled.p`
+  font-size: 0.875rem;
+  color: #c5d3cd;
+  margin: 0;
+  line-height: 1.5;
+`;
+
+// ── Role cards ────────────────────────────────────────────────────────────────
+const RoleCard = styled.div<{ $tone: 'gold' | 'blue' | 'gray' }>`
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid;
+  padding: ${({ theme }) => theme.spacing[4]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  ${({ $tone, theme }) => {
+    switch ($tone) {
+      case 'gold':
+        return css`
+          border-color: #e0c78166;
+          background: #e0c78108;
+        `;
+      case 'blue':
+        return css`
+          border-color: ${theme.color.info}40;
+          background: ${theme.color.info}08;
+        `;
+      case 'gray':
+        return css`
+          border-color: ${theme.color.border};
+          background: ${theme.color.muted}40;
+        `;
+    }
+  }}
+`;
+
+const RoleBadge = styled.span<{ $tone: 'gold' | 'blue' | 'gray' }>`
+  display: inline-block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+
+  ${({ $tone, theme }) => {
+    switch ($tone) {
+      case 'gold':  return css`background: #e0c781; color: #3a2c08;`;
+      case 'blue':  return css`background: ${theme.color.info}20; color: ${theme.color.info};`;
+      case 'gray':  return css`background: ${theme.color.muted}; color: ${theme.color.textMuted};`;
+    }
+  }}
+`;
+
+const PermGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: 640px) {
+    grid-template-columns: 1fr 1fr;
+  }
+`;
+
+const PermLabel = styled.p<{ $type: 'can' | 'cannot' }>`
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin: 0 0 4px;
+  color: ${({ $type, theme }) => $type === 'can' ? theme.color.success : theme.color.danger};
+`;
+
+const PermItem = styled.li`
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  list-style: none;
+  margin: 0;
+  padding: 0;
+
+  svg {
+    flex-shrink: 0;
+    width: 12px;
+    height: 12px;
+    margin-top: 2px;
+  }
+`;
+
+// ── Dashboard role blocks ─────────────────────────────────────────────────────
+const DashRoleCard = styled.div<{ $tone: 'gold' | 'blue' | 'gray' }>`
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid;
+  padding: ${({ theme }) => theme.spacing[4]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+
+  ${({ $tone, theme }) => {
+    switch ($tone) {
+      case 'gold': return css`border-color: #e0c781; background: #e0c78108;`;
+      case 'blue': return css`border-color: ${theme.color.info}40; background: ${theme.color.info}05;`;
+      case 'gray': return css`border-color: ${theme.color.border}; background: ${theme.color.muted}40;`;
+    }
+  }}
+`;
+
+const BulletItem = styled.li`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[2]};
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  list-style: none;
+  padding: 0;
+  margin: 0;
+
+  svg {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    color: ${({ theme }) => theme.color.textMuted};
+    opacity: 0.5;
+    margin-top: 2px;
+  }
+`;
+
+// ── AI suggestion pills ───────────────────────────────────────────────────────
+const SuggestionPill = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  font-size: 0.875rem;
+  background: ${({ theme }) => theme.color.muted}60;
+  border-radius: ${({ theme }) => theme.radius.lg};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  color: ${({ theme }) => theme.color.textMuted};
+
+  svg {
+    flex-shrink: 0;
+    width: 14px;
+    height: 14px;
+    color: ${({ theme }) => theme.color.textMuted};
+    opacity: 0.5;
+  }
+`;
+
+// ── Assistant open methods ────────────────────────────────────────────────────
+const AssistOpenCard = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  padding: 10px;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+
+  svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+    color: ${({ theme }) => theme.color.primary};
+  }
+`;
+
+// ── Bottom prev/next nav ──────────────────────────────────────────────────────
+const BottomNav = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: ${({ theme }) => theme.spacing[10]};
+  padding-top: ${({ theme }) => theme.spacing[6]};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+`;
+
+const PrevBtn = styled.button`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  transition: color 150ms ease;
+
+  &:hover {
+    color: ${({ theme }) => theme.color.text};
+  }
+`;
+
+const NextBtn = styled.button`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.primary};
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+
+  &:hover {
+    text-decoration: underline;
+  }
+`;
+
+const NextLink = styled(Link)`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.primary};
+  text-decoration: none;
+
+  &:hover {
+    text-decoration: underline;
+  }
+`;
+
+// ── Inline badge for NEW, AI, etc ─────────────────────────────────────────────
+const InlineBadge = styled.span`
+  font-size: 0.5625rem;
+  font-weight: 700;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: ${({ theme }) => theme.color.success}20;
+  color: ${({ theme }) => theme.color.success};
+  vertical-align: middle;
+  margin-left: 4px;
+`;
 
 // ── Section content ───────────────────────────────────────────────────────────
 function OverviewSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={BookOpen} title="Welcome to Ledgr" />
-      <p className="text-muted-foreground leading-relaxed">
+      <BodyText>
         Ledgr is a practice management workspace built exclusively for Chartered Accountants in India.
         It brings together your clients, compliance deadlines, documents, tasks, and billing into one
         place — and layers AI on top so the repetitive parts run themselves.
-      </p>
+      </BodyText>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      <FeatureGrid>
         {[
-          { icon: Users,         title: 'Client Records',      desc: 'Permanent profiles with full history' },
-          { icon: Calendar,      title: 'Compliance Calendar', desc: 'Auto-generated GST, TDS, ITR, ROC deadlines' },
-          { icon: CheckSquare,   title: 'Task Board',          desc: 'Kanban + Table view with drag-and-drop' },
-          { icon: FileText,      title: 'Document Database',   desc: 'AI classifies and extracts data from any file' },
-          { icon: Receipt,       title: 'Billing',             desc: 'Invoices with formatted digital receipts' },
-          { icon: Sparkles,      title: 'AI Assistant',        desc: 'Grounded in your firm\'s real data + CA law' },
+          { icon: Users,       title: 'Client Records',      desc: 'Permanent profiles with full history' },
+          { icon: Calendar,    title: 'Compliance Calendar', desc: 'Auto-generated GST, TDS, ITR, ROC deadlines' },
+          { icon: CheckSquare, title: 'Task Board',          desc: 'Kanban + Table view with drag-and-drop' },
+          { icon: FileText,    title: 'Document Database',   desc: 'AI classifies and extracts data from any file' },
+          { icon: Receipt,     title: 'Billing',             desc: 'Invoices with formatted digital receipts' },
+          { icon: Sparkles,    title: 'AI Assistant',        desc: "Grounded in your firm's real data + CA law" },
         ].map(({ icon: Icon, title, desc }) => (
-          <div key={title} className="flex items-start gap-3 rounded-xl border border-border p-3">
-            <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center shrink-0">
-              <Icon className="h-4 w-4 text-primary" />
-            </div>
+          <FeatureCard key={title}>
+            <FeatureIconWrap><Icon /></FeatureIconWrap>
             <div>
-              <p className="text-sm font-semibold">{title}</p>
-              <p className="text-xs text-muted-foreground">{desc}</p>
+              <CardTitle>{title}</CardTitle>
+              <CardDesc>{desc}</CardDesc>
             </div>
-          </div>
+          </FeatureCard>
         ))}
-      </div>
+      </FeatureGrid>
 
-      <div className="rounded-2xl bg-[#0c372e] p-5 space-y-3">
-        <p className="text-[#e0c781] text-xs font-bold uppercase tracking-widest">Quick start</p>
-        <p className="text-white font-semibold">New to Ledgr? Do these 4 things first:</p>
-        <div className="space-y-2">
+      <QuickStartBanner>
+        <QuickStartLabel>Quick start</QuickStartLabel>
+        <QuickStartTitle>New to Ledgr? Do these 4 things first:</QuickStartTitle>
+        <div>
           {[
             'Go to Clients → Add Client and create your first client',
             'Go to Compliance → Generate Deadlines to populate the calendar',
             'Upload a document to the Documents page and click Analyze',
             'Open the AI Assistant (bottom-right button) and ask a question',
           ].map((step, i) => (
-            <div key={i} className="flex items-start gap-2.5">
-              <span className="h-5 w-5 rounded-full bg-[#e0c781] text-[#3a2c08] text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">{i + 1}</span>
-              <p className="text-sm text-[#c5d3cd]">{step}</p>
-            </div>
+            <QuickStartStep key={i} style={{ marginBottom: i < 3 ? 8 : 0 }}>
+              <QNum>{i + 1}</QNum>
+              <QText>{step}</QText>
+            </QuickStartStep>
           ))}
         </div>
-      </div>
-    </div>
+      </QuickStartBanner>
+    </SectionSpace>
   );
 }
 
 function DashboardSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={LayoutDashboard} title="Dashboard" link="/" linkLabel="Go to Dashboard" />
-      <p className="text-muted-foreground text-sm leading-relaxed">
+      <BodyText>
         Your dashboard shows a different view depending on your role. It refreshes automatically and is the first screen you see after logging in.
-      </p>
-      <div className="space-y-4">
+      </BodyText>
+
+      <Stack gap="md">
         {[
           {
+            tone: 'gold' as const,
             role: 'Owner / CA Admin',
-            color: 'border-[#e0c781] bg-[#e0c781]/5',
-            badge: 'bg-[#e0c781] text-[#3a2c08]',
             items: [
               'Firm-wide stats: active clients, tasks done this week, monthly revenue, docs pending review',
               'AI Daily Brief — 4–6 line summary of what to focus on today, generated on demand',
-              'Today\'s compliance deadlines and a list of overdue filings',
+              "Today's compliance deadlines and a list of overdue filings",
               'At-risk clients chip (deadlines within 3 days with no progress)',
             ],
           },
           {
+            tone: 'blue' as const,
             role: 'Maintainer',
-            color: 'border-blue-200 bg-blue-50/50',
-            badge: 'bg-blue-100 text-blue-800',
             items: [
               'My open/done/overdue task counts',
               'AI focus line (one-liner from the daily brief)',
@@ -181,83 +937,88 @@ function DashboardSection() {
             ],
           },
           {
+            tone: 'gray' as const,
             role: 'Staff / Employee',
-            color: 'border-gray-200 bg-gray-50/50',
-            badge: 'bg-gray-100 text-gray-700',
             items: [
               'Personal task counters: Open, Done, Overdue',
               'My Tasks list — only tasks assigned to me',
               'Filing deadlines due today (firm-wide)',
             ],
           },
-        ].map(({ role, color, badge, items }) => (
-          <div key={role} className={`rounded-xl border p-4 space-y-2 ${color}`}>
-            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${badge}`}>{role}</span>
-            <ul className="space-y-1">
+        ].map(({ tone, role, items }) => (
+          <DashRoleCard key={role} $tone={tone}>
+            <RoleBadge $tone={tone}>{role}</RoleBadge>
+            <ul style={{ margin: 0, padding: 0 }}>
               {items.map((item) => (
-                <li key={item} className="flex items-start gap-2 text-sm text-muted-foreground">
-                  <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/50 mt-0.5 shrink-0" />
+                <BulletItem key={item}>
+                  <ChevronRight />
                   {item}
-                </li>
+                </BulletItem>
               ))}
             </ul>
-          </div>
+          </DashRoleCard>
         ))}
-      </div>
+      </Stack>
+
       <Tip type="info" text="The AI Daily Brief is generated fresh each time you click it. It reads your actual deadlines and tasks from the database — it doesn't hallucinate." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function ClientsSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Users} title="Clients" link="/clients" linkLabel="Go to Clients" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         Each client gets a permanent record that builds history over time — every filing, task, document, invoice, and note is stored here and never lost.
-      </p>
+      </BodyText>
+
       <Steps steps={[
         { num: 1, title: 'Add a client', desc: 'Click "Add Client" → fill in name, type (Individual/Pvt Ltd/LLP/…), PAN, GSTIN, email, phone.' },
         { num: 2, title: 'Set their compliance profile', desc: 'Tick which obligations apply — GST, TDS, ITR type, ROC, audit. This drives auto-generated deadlines.' },
         { num: 3, title: 'Generate deadlines', desc: 'Go to Compliance → "Generate Deadlines" (or click the button per-client). The calendar fills in automatically.' },
         { num: 4, title: 'Use the 6 tabs', desc: 'Click any client to open: History · Deadlines · Tasks · Documents · Notes · Messages.' },
       ]} />
-      <div className="rounded-xl border border-border overflow-hidden">
-        <div className="px-4 py-2.5 bg-muted/60 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Client detail tabs</div>
+
+      <InfoCard>
+        <InfoCardHeader>Client detail tabs</InfoCardHeader>
         {[
-          { icon: Clock2, name: 'History', desc: 'Append-only timeline of every action (filings, tasks, documents, invoices, notes)' },
-          { icon: Calendar, name: 'Deadlines', desc: 'All compliance events for this client with status chips and mark-as-filed button' },
-          { icon: CheckSquare, name: 'Tasks', desc: 'All tasks linked to this client' },
-          { icon: FileText, name: 'Documents', desc: 'All uploaded files with AI summaries' },
-          { icon: NotepadText, name: 'Notes', desc: 'Running free-text notes, timestamped' },
-          { icon: Mail, name: 'Messages', desc: 'Draft, review, and log client communications' },
+          { icon: CheckSquare, name: 'History',   desc: 'Append-only timeline of every action (filings, tasks, documents, invoices, notes)' },
+          { icon: Calendar,    name: 'Deadlines', desc: 'All compliance events for this client with status chips and mark-as-filed button' },
+          { icon: CheckSquare, name: 'Tasks',     desc: 'All tasks linked to this client' },
+          { icon: FileText,    name: 'Documents', desc: 'All uploaded files with AI summaries' },
+          { icon: FileText,    name: 'Notes',     desc: 'Running free-text notes, timestamped' },
+          { icon: Mail,        name: 'Messages',  desc: 'Draft, review, and log client communications' },
         ].map(({ icon: Icon, name, desc }) => (
-          <div key={name} className="flex items-start gap-3 px-4 py-2.5 border-t border-border hover:bg-accent/30 transition-colors">
-            <Icon className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
+          <InfoCardRow key={name}>
+            <Icon />
             <div>
-              <span className="text-sm font-semibold">{name}</span>
-              <span className="text-sm text-muted-foreground"> — {desc}</span>
+              <span style={{ fontSize: '0.875rem', fontWeight: 600 }}>{name}</span>
+              <span style={{ fontSize: '0.875rem', color: 'inherit', opacity: 0.7 }}> — {desc}</span>
             </div>
-          </div>
+          </InfoCardRow>
         ))}
-      </div>
+      </InfoCard>
+
       <Tip type="tip" text="Tags on clients (e.g. 'priority', 'new', 'audit') are searchable. Use them to quickly filter large client lists." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function ComplianceSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Calendar} title="Compliance Calendar" link="/compliance" linkLabel="Go to Compliance" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         The deadline engine auto-generates every statutory filing date for the current financial year based on each client's compliance profile. No manual entry needed.
-      </p>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+      </BodyText>
+
+      <ChipGrid>
         {['GSTR-1 (11th)', 'GSTR-3B (20th)', 'TDS Payment (7th)', 'TDS Returns (Quarterly)', 'Advance Tax (4 dates)', 'ITR (31 Jul / 31 Oct)', 'Tax Audit (30 Sep)', 'ROC AOC-4 / MGT-7', 'LLP Form 11 / 8', 'GSTR-9 Annual'].map((r) => (
-          <div key={r} className="text-xs bg-muted/60 rounded-lg px-2.5 py-1.5 text-muted-foreground font-medium">{r}</div>
+          <GridChip key={r}>{r}</GridChip>
         ))}
-      </div>
+      </ChipGrid>
+
       <Steps steps={[
         { num: 1, title: 'Generate deadlines', desc: 'Click "Generate Deadlines" at the top of the Compliance page. This runs for all clients at once.' },
         { num: 2, title: 'Switch views', desc: '"List" shows all events sortable by date/status. "Calendar" shows a month grid with colour-coded days.' },
@@ -265,67 +1026,70 @@ function ComplianceSection() {
         { num: 4, title: 'Mark as filed', desc: 'Click the ✓ checkmark on any event → it turns green and logs to the client timeline. You can attach a proof document.' },
         { num: 5, title: 'Edit a date', desc: 'Click any event title to edit the due date (useful when the government extends deadlines).' },
       ]} />
+
       <Tip type="warning" text="Due dates are indicative. The government frequently extends deadlines via notifications. Always verify against gst.gov.in, incometax.gov.in, and mca.gov.in before advising clients." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function TasksSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={CheckSquare} title="Tasks" link="/tasks" linkLabel="Go to Tasks" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         A Notion-style task manager with three views. Tasks can be linked to clients, projects, and multiple team members.
-      </p>
-      <div className="space-y-3">
+      </BodyText>
+
+      <Stack gap="sm">
         {[
           { icon: GripVertical, title: 'Board (Kanban)', desc: 'Drag cards between columns: To Do → In Progress → Waiting on Client → Done. Drag the grip handle on the left of each card.' },
-          { icon: Table, title: 'Table (List)', desc: 'All tasks in a sortable table. Click any row to open the detail panel. Good for a quick status sweep.' },
-          { icon: AlertTriangle, title: 'Backlog', desc: 'All overdue tasks sorted by risk. Click "AI Catch-up Plan" to get a penalty-ranked prioritised order.' },
+          { icon: Table,        title: 'Table (List)',   desc: 'All tasks in a sortable table. Click any row to open the detail panel. Good for a quick status sweep.' },
+          { icon: AlertTriangle,title: 'Backlog',        desc: 'All overdue tasks sorted by risk. Click "AI Catch-up Plan" to get a penalty-ranked prioritised order.' },
         ].map(({ icon: Icon, title, desc }) => (
-          <div key={title} className="flex items-start gap-3 rounded-xl border border-border p-3">
-            <div className="h-7 w-7 rounded-lg bg-primary/10 flex items-center justify-center shrink-0 mt-0.5">
-              <Icon className="h-3.5 w-3.5 text-primary" />
-            </div>
+          <FeatureCard key={title}>
+            <FeatureIconWrap style={{ width: 28, height: 28 }}><Icon /></FeatureIconWrap>
             <div>
-              <p className="text-sm font-semibold">{title}</p>
-              <p className="text-sm text-muted-foreground">{desc}</p>
+              <CardTitle>{title}</CardTitle>
+              <CardDesc style={{ fontSize: '0.875rem' }}>{desc}</CardDesc>
             </div>
-          </div>
+          </FeatureCard>
         ))}
-      </div>
+      </Stack>
+
       <div>
-        <p className="text-sm font-semibold mb-2">Task properties (click any task to open its detail panel)</p>
-        <div className="grid grid-cols-2 gap-1.5">
+        <CardTitle style={{ marginBottom: 8 }}>Task properties (click any task to open its detail panel)</CardTitle>
+        <PropertyGrid>
           {[
-            ['Status', 'To Do / In Progress / Waiting on Client / Done'],
-            ['Priority', 'Low / Medium / High / Urgent (colour-coded)'],
+            ['Status',    'To Do / In Progress / Waiting on Client / Done'],
+            ['Priority',  'Low / Medium / High / Urgent (colour-coded)'],
             ['Assignees', 'Multi-select — assign to multiple team members'],
-            ['Project', 'Group tasks under a project for filtered views'],
-            ['Tags', 'Comma-separated; searchable'],
+            ['Project',   'Group tasks under a project for filtered views'],
+            ['Tags',      'Comma-separated; searchable'],
             ['Checklist', 'Sub-tasks inside a task with checkboxes'],
-            ['Due Date', 'Calendar date picker'],
-            ['Billable', 'Flag for invoice generation'],
+            ['Due Date',  'Calendar date picker'],
+            ['Billable',  'Flag for invoice generation'],
           ].map(([prop, desc]) => (
-            <div key={prop} className="rounded-lg bg-muted/40 px-2.5 py-2">
-              <p className="text-xs font-semibold">{prop}</p>
-              <p className="text-xs text-muted-foreground">{desc}</p>
-            </div>
+            <PropertyCard key={prop}>
+              <PropTitle>{prop}</PropTitle>
+              <PropDesc>{desc}</PropDesc>
+            </PropertyCard>
           ))}
-        </div>
+        </PropertyGrid>
       </div>
+
       <Tip type="tip" text="Assigned tasks show up in the assignee's Staff Dashboard under 'My Tasks'. They see only their own work — not the full firm backlog." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function DocumentsSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={FileText} title="Documents" link="/documents" linkLabel="Go to Documents" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         The Documents page is a complete database of all files across all clients. Upload any format — PDF, image, Excel, Word, CSV, text. AI classifies and extracts structured data automatically.
-      </p>
+      </BodyText>
+
       <Steps steps={[
         { num: 1, title: 'Select a client from the dropdown', desc: 'The upload button is only active when a client is selected.' },
         { num: 2, title: 'Upload the file', desc: 'Drag-drop or click Upload. Supports PDF, PNG/JPG, XLSX, DOCX, CSV, TXT and more.' },
@@ -333,33 +1097,36 @@ function DocumentsSection() {
         { num: 4, title: 'Click any row to open the detail panel', desc: 'Shows: Preview → AI Summary → Extracted Data (toggle Table / JSON view).' },
         { num: 5, title: 'Edit extracted fields if needed', desc: 'Click Edit in the Extracted Data section to correct any AI mistakes. All roles can edit.' },
       ]} />
-      <div className="rounded-xl border border-border overflow-hidden">
-        <div className="px-4 py-2.5 bg-muted/60 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Document types AI recognises</div>
-        <div className="p-3 grid grid-cols-2 gap-1.5">
-          {[
-            ['GST Notice', 'Extracts GSTIN, notice type, reference no., reply deadline'],
-            ['Form 16', 'Extracts PAN, TAN, gross salary, total TDS'],
-            ['Invoice', 'Extracts vendor, GSTIN, amount, tax, date'],
-            ['Bank Statement', 'Extracts account no. (last 4), period, balances'],
-            ['ITR Acknowledgement', 'Extracts PAN, AY, return type, filing date'],
-            ['Financial Statement', 'Extracts turnover, profit, key ratios'],
-            ['PAN Card', 'Extracts PAN number, name, DOB'],
-            ['TDS Certificate', 'Extracts deductor TAN, deductee PAN, amounts'],
-          ].map(([type, fields]) => (
-            <div key={type} className="rounded-lg bg-muted/40 px-2.5 py-2">
-              <p className="text-xs font-semibold">{type}</p>
-              <p className="text-[10px] text-muted-foreground leading-tight">{fields}</p>
-            </div>
-          ))}
-        </div>
-      </div>
 
-      <div className="space-y-3">
-        <p className="text-sm font-semibold flex items-center gap-2">
-          <Brain className="h-4 w-4 text-primary" />
+      <InfoCard>
+        <InfoCardHeader>Document types AI recognises</InfoCardHeader>
+        <div style={{ padding: 12 }}>
+          <PropertyGrid>
+            {[
+              ['GST Notice',            'Extracts GSTIN, notice type, reference no., reply deadline'],
+              ['Form 16',               'Extracts PAN, TAN, gross salary, total TDS'],
+              ['Invoice',               'Extracts vendor, GSTIN, amount, tax, date'],
+              ['Bank Statement',        'Extracts account no. (last 4), period, balances'],
+              ['ITR Acknowledgement',   'Extracts PAN, AY, return type, filing date'],
+              ['Financial Statement',   'Extracts turnover, profit, key ratios'],
+              ['PAN Card',              'Extracts PAN number, name, DOB'],
+              ['TDS Certificate',       'Extracts deductor TAN, deductee PAN, amounts'],
+            ].map(([type, fields]) => (
+              <PropertyCard key={type}>
+                <PropTitle>{type}</PropTitle>
+                <PropDesc style={{ fontSize: '0.6875rem', lineHeight: 1.4 }}>{fields}</PropDesc>
+              </PropertyCard>
+            ))}
+          </PropertyGrid>
+        </div>
+      </InfoCard>
+
+      <div>
+        <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+          <Brain size={16} style={{ color: 'var(--color-primary)' }} />
           Multi-Document Consolidated Analysis
-        </p>
-        <p className="text-sm text-muted-foreground">Select multiple documents using the checkboxes, then click "Analyze Together".</p>
+        </CardTitle>
+        <BodyText style={{ marginBottom: 12 }}>Select multiple documents using the checkboxes, then click "Analyze Together".</BodyText>
         <Steps steps={[
           { num: 1, title: 'Select documents', desc: 'Tick the checkboxes on multiple rows. A floating toolbar appears at the bottom.' },
           { num: 2, title: 'Click "Analyze Together"', desc: 'The analysis workspace opens on the right.' },
@@ -367,30 +1134,39 @@ function DocumentsSection() {
           { num: 4, title: 'Generate Report', desc: 'The AI reads all documents together and returns: Summary · Consolidated Table · Checklist (available/missing fields) · Action Items · Warnings.' },
         ]} />
       </div>
-      <div className="rounded-xl border border-border p-4 space-y-2">
-        <p className="text-sm font-semibold flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-emerald-500" /> Collection Tracker <span className="text-[9px] px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 font-bold">NEW</span></p>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Track which documents have been received from each client and which are still pending. Switch to the "Collection Tracker" tab on the Documents page.
-        </p>
-        <Steps steps={[
-          { num: 1, title: 'Generate Checklist', desc: 'Click "Generate Checklist" to create a standard document requirement list for all active clients (Form 16, Bank Statement, PAN, etc.).' },
-          { num: 2, title: 'Track status per client', desc: 'Each document shows Pending, Received, Reminded, or N/A. Click the status dropdown to update.' },
-          { num: 3, title: 'Use Matrix View', desc: 'Switch to Matrix view for a bird\'s-eye overview — clients as rows, document types as columns. Click any icon to cycle its status.' },
-          { num: 4, title: 'Bulk Remind', desc: 'Click "Bulk Remind" to send reminders to all clients with pending documents at once.' },
-        ]} />
-      </div>
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CheckCircle2 size={16} style={{ color: '#10b981' }} />
+            Collection Tracker
+            <InlineBadge>NEW</InlineBadge>
+          </CardTitle>
+          <BodyText>
+            Track which documents have been received from each client and which are still pending. Switch to the "Collection Tracker" tab on the Documents page.
+          </BodyText>
+          <Steps steps={[
+            { num: 1, title: 'Generate Checklist', desc: 'Click "Generate Checklist" to create a standard document requirement list for all active clients (Form 16, Bank Statement, PAN, etc.).' },
+            { num: 2, title: 'Track status per client', desc: 'Each document shows Pending, Received, Reminded, or N/A. Click the status dropdown to update.' },
+            { num: 3, title: 'Use Matrix View', desc: "Switch to Matrix view for a bird's-eye overview — clients as rows, document types as columns. Click any icon to cycle its status." },
+            { num: 4, title: 'Bulk Remind', desc: 'Click "Bulk Remind" to send reminders to all clients with pending documents at once.' },
+          ]} />
+        </div>
+      </InfoCard>
+
       <Tip type="warning" text="AI-extracted data is advisory. Always verify figures against original documents before filing returns or advising clients." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function BillingSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Receipt} title="Billing & Invoices" link="/billing" linkLabel="Go to Billing" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         Create invoices, track payment status, and export a formatted digital receipt that looks like a real CA invoice — not a plain text document.
-      </p>
+      </BodyText>
+
       <Steps steps={[
         { num: 1, title: 'Create an invoice', desc: 'Click "New Invoice" → select client → add description, quantity, rate. GST % is calculated automatically.' },
         { num: 2, title: 'Review the total', desc: 'Subtotal, CGST (9%), SGST (9%) and grand total are shown live as you type.' },
@@ -398,32 +1174,43 @@ function BillingSection() {
         { num: 4, title: 'Print / Save as PDF', desc: 'Open an invoice → click Print / Save PDF. The browser opens a formatted receipt ready to save or print.' },
         { num: 5, title: 'Mark as Paid', desc: 'Change status to Paid and enter the payment date. The Admin payment tracker updates automatically.' },
       ]} />
-      <div className="rounded-xl border border-border p-4 space-y-2">
-        <p className="text-sm font-semibold">Invoice receipt includes</p>
-        <div className="grid grid-cols-2 gap-1 text-xs text-muted-foreground">
-          {['Firm name, CA name, ICAI membership no.', 'Firm GSTIN + address', 'Client name + GSTIN', 'Invoice number + issue/due dates', 'Line items table', 'Subtotal, CGST 9%, SGST 9%, Total', 'Paid badge with payment date', 'Ledgr branding + legal note'].map(f => (
-            <div key={f} className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-success shrink-0" />{f}</div>
-          ))}
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle>Invoice receipt includes</CardTitle>
+          <CheckList>
+            {['Firm name, CA name, ICAI membership no.', 'Firm GSTIN + address', 'Client name + GSTIN', 'Invoice number + issue/due dates', 'Line items table', 'Subtotal, CGST 9%, SGST 9%, Total', 'Paid badge with payment date', 'Ledgr branding + legal note'].map(f => (
+              <CheckItem key={f}><CheckCircle2 />{f}</CheckItem>
+            ))}
+          </CheckList>
         </div>
-      </div>
-      <div className="rounded-xl border border-border p-4 space-y-2">
-        <p className="text-sm font-semibold flex items-center gap-2"><Repeat className="h-4 w-4 text-blue-500" /> Recurring Billing</p>
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          Set up automatic recurring charges for clients on monthly, quarterly, or annual billing cycles. When a billing is due, generate an invoice with one click. Pause or resume any time.
-        </p>
-      </div>
+      </InfoCard>
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Repeat size={16} style={{ color: '#3b82f6' }} />
+            Recurring Billing
+          </CardTitle>
+          <BodyText>
+            Set up automatic recurring charges for clients on monthly, quarterly, or annual billing cycles. When a billing is due, generate an invoice with one click. Pause or resume any time.
+          </BodyText>
+        </div>
+      </InfoCard>
+
       <Tip type="tip" text="Set your firm's GSTIN and address in Settings → Firm Profile. These appear on every invoice automatically." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function FilingHubSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={BarChart3} title="GST Filing Hub" link="/filing" linkLabel="Go to Filing Hub" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         The Filing Hub is your central command for GST filing cycles. Track document collection, filing status, send bulk reminders, and monitor escalations — all in one place.
-      </p>
+      </BodyText>
+
       <Steps steps={[
         { num: 1, title: 'Generate Cycles', desc: 'Click "Generate Cycles" to create filing entries for all GST clients for the current period. Cycles are created per client per frequency (monthly/quarterly/annual).' },
         { num: 2, title: 'Track Document Status', desc: 'For each client, mark documents as Not Received, Received, or Verified. Click the doc status to change it.' },
@@ -431,34 +1218,35 @@ function FilingHubSection() {
         { num: 4, title: 'Send Bulk Reminders', desc: 'Select multiple clients with checkboxes, then click "Bulk Reminder" to send WhatsApp or email reminders to all of them at once.' },
         { num: 5, title: 'Monitor Escalations', desc: 'Clients with 2+ reminders without response are flagged for escalation. The reminder count shows in the Reminders column with a warning icon.' },
       ]} />
-      <div className="rounded-xl border border-border p-4 space-y-2">
-        <p className="text-sm font-semibold flex items-center gap-2"><Send className="h-4 w-4 text-green-500" /> Communication Tracking</p>
-        <div className="grid grid-cols-2 gap-1 text-xs text-muted-foreground">
-          {[
-            'WhatsApp and Email channels',
-            'Message history per filing cycle',
-            'Response tracking & timestamps',
-            'Auto-escalation after 2 reminders',
-            'Reminder templates (customizable)',
-            'Bulk messaging to all selected clients',
-          ].map(f => (
-            <div key={f} className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-success shrink-0" />{f}</div>
-          ))}
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <Send size={16} style={{ color: '#22c55e' }} />
+            Communication Tracking
+          </CardTitle>
+          <CheckList>
+            {['WhatsApp and Email channels', 'Message history per filing cycle', 'Response tracking & timestamps', 'Auto-escalation after 2 reminders', 'Reminder templates (customizable)', 'Bulk messaging to all selected clients'].map(f => (
+              <CheckItem key={f}><CheckCircle2 />{f}</CheckItem>
+            ))}
+          </CheckList>
         </div>
-      </div>
+      </InfoCard>
+
       <Tip type="info" text="The Filing Hub tracks documents linked to each filing cycle. Upload documents from the Documents page and they auto-link to the relevant cycle." />
       <Tip type="tip" text="Use the priority filter to focus on high-priority clients first. Clients with overdue documents are highlighted automatically." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function MessagesSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Mail} title="Client Messages" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         Draft, review, and log communications to clients. The AI writes the first draft — you review and send it via your own email / WhatsApp. Every sent message is logged in the client's timeline.
-      </p>
+      </BodyText>
+
       <Steps steps={[
         { num: 1, title: 'Open a client → Messages tab', desc: 'Found in the client detail page alongside History, Tasks, Documents, etc.' },
         { num: 2, title: 'Click "New Message"', desc: 'Choose channel (Email / WhatsApp / SMS) and message type.' },
@@ -467,91 +1255,99 @@ function MessagesSection() {
         { num: 5, title: 'See the live preview', desc: 'WhatsApp shows a green bubble. Email shows blue with subject. SMS shows char count / 160.' },
         { num: 6, title: 'Save Draft → Send manually → Mark as Sent', desc: 'Ledgr logs the communication. The AI never sends automatically.' },
       ]} />
-      <div className="grid grid-cols-2 gap-2">
+
+      <FeatureGrid>
         {[
-          { trigger: 'Work Completed', desc: 'Tell the client their filing is done' },
-          { trigger: 'Payment Reminder', desc: 'Chase an outstanding invoice' },
-          { trigger: 'Document Request', desc: 'Ask for documents needed for filing' },
-          { trigger: 'Custom', desc: 'Write your own message with AI help' },
+          { trigger: 'Work Completed',    desc: 'Tell the client their filing is done' },
+          { trigger: 'Payment Reminder',  desc: 'Chase an outstanding invoice' },
+          { trigger: 'Document Request',  desc: 'Ask for documents needed for filing' },
+          { trigger: 'Custom',            desc: 'Write your own message with AI help' },
         ].map(({ trigger, desc }) => (
-          <div key={trigger} className="rounded-xl border border-border p-3">
-            <p className="text-sm font-semibold">{trigger}</p>
-            <p className="text-xs text-muted-foreground">{desc}</p>
-          </div>
+          <FeatureCard key={trigger}>
+            <div>
+              <CardTitle>{trigger}</CardTitle>
+              <CardDesc>{desc}</CardDesc>
+            </div>
+          </FeatureCard>
         ))}
-      </div>
+      </FeatureGrid>
+
       <Tip type="warning" text="Ledgr never sends messages automatically. It only drafts them. You must copy-paste to WhatsApp or send via your email client, then click 'Mark Sent' to log it." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function AssistantSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Sparkles} title="AI Assistant" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         The AI Assistant is grounded in your firm's real data — it queries your actual clients, deadlines, and tasks before answering. It also knows Indian CA law and can answer compliance FAQs.
-      </p>
+      </BodyText>
+
       <div>
-        <p className="text-sm font-semibold mb-2">How to open it</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm text-muted-foreground">
-          <div className="rounded-xl border border-border p-2.5 flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-primary shrink-0" />
+        <CardTitle style={{ marginBottom: 8 }}>How to open it</CardTitle>
+        <FeatureGrid>
+          <AssistOpenCard>
+            <MessageSquare />
             <span>Click the dark green circle button at the bottom-right of any page</span>
-          </div>
-          <div className="rounded-xl border border-border p-2.5 flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-primary shrink-0" />
+          </AssistOpenCard>
+          <AssistOpenCard>
+            <MessageSquare />
             <span>Click "AI Assistant" in the sidebar bottom section</span>
-          </div>
-        </div>
+          </AssistOpenCard>
+        </FeatureGrid>
       </div>
 
       <div>
-        <p className="text-sm font-semibold mb-2">Try asking these questions</p>
-        <div className="space-y-1.5">
+        <CardTitle style={{ marginBottom: 8 }}>Try asking these questions</CardTitle>
+        <Stack gap="xs">
           {[
             'Which clients have GST due in the next 7 days?',
             'Summarize everything pending for Sharma Traders',
             'What is the late fee for GSTR-3B under GST Act?',
             'What is Section 234E of Income Tax Act?',
-            'Draft a reminder for clients who haven\'t sent documents',
-            'What\'s my backlog risk this week?',
+            "Draft a reminder for clients who haven't sent documents",
+            "What's my backlog risk this week?",
             'Which clients have outstanding invoices?',
             'What are the TDS deduction limits under Section 194C?',
           ].map((q) => (
-            <div key={q} className="flex items-center gap-2 text-sm bg-muted/40 rounded-lg px-3 py-2 text-muted-foreground">
-              <ChevronRight className="h-3.5 w-3.5 shrink-0" /> {q}
-            </div>
+            <SuggestionPill key={q}>
+              <ChevronRight /> {q}
+            </SuggestionPill>
           ))}
-        </div>
+        </Stack>
       </div>
 
       <div>
-        <p className="text-sm font-semibold mb-2">Resizing the panel</p>
-        <p className="text-sm text-muted-foreground">Drag the thin left edge of the assistant panel to resize it from 320px to 720px. Width is saved automatically.</p>
+        <CardTitle style={{ marginBottom: 8 }}>Resizing the panel</CardTitle>
+        <BodyText>Drag the thin left edge of the assistant panel to resize it from 320px to 720px. Width is saved automatically.</BodyText>
       </div>
 
       <div>
-        <p className="text-sm font-semibold mb-2">Upload a document from chat</p>
-        <p className="text-sm text-muted-foreground">Click the paperclip icon in the chat footer to upload a file. The AI will suggest which client it belongs to. Then go to Documents to assign and analyze it properly.</p>
+        <CardTitle style={{ marginBottom: 8 }}>Upload a document from chat</CardTitle>
+        <BodyText>Click the paperclip icon in the chat footer to upload a file. The AI will suggest which client it belongs to. Then go to Documents to assign and analyze it properly.</BodyText>
       </div>
 
       <Tip type="info" text="The AI copilot is read-only — it never creates, deletes, or modifies data from the chat window. All writes require you to confirm in the main UI." />
       <Tip type="warning" text="Always verify statutory rates, dates, and legal advice against official CBDT / GST / MCA portals before filing or advising clients. AI responses are advisory." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function AdminSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Shield} title="Admin Panel" link="/admin" linkLabel="Go to Admin" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
+      <BodyText>
         Accessible only to <strong>Owners</strong>. Manage your team, track employee performance, and get a real-time view of outstanding payments across all clients.
-      </p>
-      <div className="space-y-4">
+      </BodyText>
+
+      <Stack gap="md">
         <div>
-          <p className="text-sm font-semibold mb-2 flex items-center gap-2"><Users className="h-4 w-4" /> Team Management</p>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+            <Users size={16} /> Team Management
+          </CardTitle>
           <Steps steps={[
             { num: 1, title: 'Add a team member', desc: 'Click "Add Member" → enter name, email, password, role (Staff / Maintainer / Owner).' },
             { num: 2, title: 'Edit role or name', desc: 'Click the pencil icon on any team member card.' },
@@ -559,25 +1355,36 @@ function AdminSection() {
             { num: 4, title: 'Remove a member', desc: 'Click the trash icon → confirm. Their data (tasks, documents) is preserved but they lose login access.' },
           ]} />
         </div>
+
         <div>
-          <p className="text-sm font-semibold mb-2 flex items-center gap-2"><Banknote className="h-4 w-4" /> Salary Management</p>
-          <p className="text-sm text-muted-foreground">The Salary tab lets you add salary records per employee per month. Track gross salary, deductions, net pay, and payment status (Pending / Paid / On Hold). Use the dropdown menu on each record to change status. Filter by month or status, and search by employee name.</p>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <Banknote size={16} /> Salary Management
+          </CardTitle>
+          <BodyText>
+            The Salary tab lets you add salary records per employee per month. Track gross salary, deductions, net pay, and payment status (Pending / Paid / On Hold). Use the dropdown menu on each record to change status. Filter by month or status, and search by employee name.
+          </BodyText>
         </div>
+
         <div>
-          <p className="text-sm font-semibold mb-2 flex items-center gap-2"><IndianRupee className="h-4 w-4" /> Payment Tracker</p>
-          <p className="text-sm text-muted-foreground">The Payments tab shows every client with: total billed, total collected, outstanding amount, and collection rate (progress bar). Sorted by highest outstanding first.</p>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+            <IndianRupee size={16} /> Payment Tracker
+          </CardTitle>
+          <BodyText>
+            The Payments tab shows every client with: total billed, total collected, outstanding amount, and collection rate (progress bar). Sorted by highest outstanding first.
+          </BodyText>
         </div>
-      </div>
+      </Stack>
+
       <Tip type="tip" text="From Settings → Team, clicking any team member row (owner only) takes you to their employee profile — same as Admin → Team." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function SettingsSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={Settings} title="Settings" link="/settings" linkLabel="Go to Settings" />
-      <div className="space-y-4">
+      <Stack gap="md">
         {[
           {
             tab: 'Firm Profile',
@@ -597,35 +1404,34 @@ function SettingsSection() {
           },
         ].map(({ tab, items }) => (
           <div key={tab}>
-            <p className="text-sm font-semibold mb-1.5">{tab} tab</p>
-            <ul className="space-y-1">
+            <CardTitle style={{ marginBottom: 6 }}>{tab} tab</CardTitle>
+            <ul style={{ margin: 0, padding: 0 }}>
               {items.map((item) => (
-                <li key={item} className="flex items-start gap-2 text-sm text-muted-foreground">
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 mt-0.5" /> {item}
-                </li>
+                <BulletItem key={item}>
+                  <ChevronRight />
+                  {item}
+                </BulletItem>
               ))}
             </ul>
           </div>
         ))}
-      </div>
+      </Stack>
+
       <Tip type="warning" text="Permanent deletion is irreversible. Always use Export Data first to download a JSON backup of the client's records." />
-    </div>
+    </SectionSpace>
   );
 }
 
 function RolesSection() {
   return (
-    <div className="space-y-6">
+    <SectionSpace>
       <SectionHeading icon={UserCheck} title="Roles & Permissions" />
-      <p className="text-sm text-muted-foreground leading-relaxed">
-        Ledgr has a 3-tier role hierarchy. Your role is set by the firm Owner and shown in the header and sidebar.
-      </p>
-      <div className="space-y-3">
+
+      <Stack gap="sm">
         {[
           {
+            tone: 'gold' as const,
             role: 'Owner',
-            color: 'bg-[#e0c781] text-[#3a2c08]',
-            border: 'border-[#e0c781]/40',
             can: [
               'All pages and features',
               'Admin panel (team management, payment tracker)',
@@ -633,79 +1439,73 @@ function RolesSection() {
               'View audit log',
               'Assign roles to team members',
             ],
-            cannot: [],
+            cannot: [] as string[],
           },
           {
+            tone: 'blue' as const,
             role: 'Maintainer',
-            color: 'bg-blue-100 text-blue-800',
-            border: 'border-blue-200',
             can: [
               'All client, compliance, task, document and billing pages',
               'Delete documents (not just view)',
               'Firm-wide backlog view on dashboard',
             ],
-            cannot: [
-              'Admin panel',
-              'Hard-delete clients',
-              'Audit log',
-            ],
+            cannot: ['Admin panel', 'Hard-delete clients', 'Audit log'],
           },
           {
+            tone: 'gray' as const,
             role: 'Staff',
-            color: 'bg-gray-100 text-gray-700',
-            border: 'border-gray-200',
             can: [
               'View all clients, compliance, documents, billing',
               'Create and update tasks',
               'Edit AI-extracted document fields',
               'Staff-only dashboard (own tasks only)',
             ],
-            cannot: [
-              'Delete documents',
-              'Admin panel',
-              'Hard-delete clients',
-              'Audit log',
-            ],
+            cannot: ['Delete documents', 'Admin panel', 'Hard-delete clients', 'Audit log'],
           },
-        ].map(({ role, color, border, can, cannot }) => (
-          <div key={role} className={`rounded-xl border p-4 space-y-3 ${border}`}>
-            <span className={`text-xs font-bold px-2 py-0.5 rounded-full ${color}`}>{role}</span>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        ].map(({ tone, role, can, cannot }) => (
+          <RoleCard key={role} $tone={tone}>
+            <RoleBadge $tone={tone}>{role}</RoleBadge>
+            <PermGrid>
               {can.length > 0 && (
                 <div>
-                  <p className="text-xs font-semibold text-success mb-1">Can do</p>
-                  <ul className="space-y-0.5">
-                    {can.map((c) => <li key={c} className="flex items-start gap-1.5 text-xs text-muted-foreground"><CheckCircle2 className="h-3 w-3 text-success shrink-0 mt-0.5" />{c}</li>)}
+                  <PermLabel $type="can">Can do</PermLabel>
+                  <ul style={{ margin: 0, padding: 0 }}>
+                    {can.map((c) => (
+                      <PermItem key={c}>
+                        <CheckCircle2 style={{ color: 'currentColor' }} />
+                        {c}
+                      </PermItem>
+                    ))}
                   </ul>
                 </div>
               )}
               {cannot.length > 0 && (
                 <div>
-                  <p className="text-xs font-semibold text-destructive mb-1">Cannot do</p>
-                  <ul className="space-y-0.5">
-                    {cannot.map((c) => <li key={c} className="flex items-start gap-1.5 text-xs text-muted-foreground"><Lock className="h-3 w-3 text-destructive shrink-0 mt-0.5" />{c}</li>)}
+                  <PermLabel $type="cannot">Cannot do</PermLabel>
+                  <ul style={{ margin: 0, padding: 0 }}>
+                    {cannot.map((c) => (
+                      <PermItem key={c}>
+                        <Lock style={{ color: 'currentColor' }} />
+                        {c}
+                      </PermItem>
+                    ))}
                   </ul>
                 </div>
               )}
-            </div>
-          </div>
+            </PermGrid>
+          </RoleCard>
         ))}
-      </div>
+      </Stack>
+
       <Tip type="tip" text="Only the firm Owner can change roles. Go to Admin → Team → edit a member to reassign their role." />
-    </div>
+    </SectionSpace>
   );
 }
-
-// Placeholder imports for icons used but not imported above
-const Clock2 = Clock2Placeholder;
-const NotepadText = NotepadTextPlaceholder;
-function Clock2Placeholder({ className }: { className?: string }) { return <CheckSquare className={className} />; }
-function NotepadTextPlaceholder({ className }: { className?: string }) { return <FileText className={className} />; }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
 export function GuidePage() {
   const [active, setActive] = useState('overview');
-  const [search, setSearch] = useState('');
+  const [search, setSearch]  = useState('');
 
   const filtered = SECTIONS.filter(s =>
     !search || s.title.toLowerCase().includes(search.toLowerCase())
@@ -728,95 +1528,84 @@ export function GuidePage() {
   };
 
   return (
-    <div className="flex h-full">
+    <PageShell>
       {/* ── Left nav ── */}
-      <aside className="w-56 shrink-0 border-r border-border bg-card/50 flex flex-col hidden md:flex">
-        <div className="p-4 border-b border-border">
-          <div className="flex items-center gap-2 mb-3">
-            <BookOpen className="h-4 w-4 text-primary" />
-            <span className="font-semibold text-sm">User Guide</span>
-          </div>
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-            <input
+      <Sidebar>
+        <SidebarHeader>
+          <SidebarBrand>
+            <BookOpen size={16} />
+            <span>User Guide</span>
+          </SidebarBrand>
+          <SearchWrap>
+            <Search size={14} />
+            <SearchInput
               type="text"
               placeholder="Search…"
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="w-full h-7 pl-7 pr-2 text-xs rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-1 focus:ring-ring"
             />
-          </div>
-        </div>
-        <nav className="flex-1 overflow-y-auto p-2 space-y-0.5">
+          </SearchWrap>
+        </SidebarHeader>
+
+        <SidebarNav>
           {filtered.map(({ id, icon: Icon, title, badge, badgeColor }) => (
-            <button
+            <NavBtn
               key={id}
+              $active={active === id}
               onClick={() => { setActive(id); setSearch(''); }}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left text-sm transition-colors ${
-                active === id
-                  ? 'bg-primary text-primary-foreground font-semibold'
-                  : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-              }`}
             >
-              <Icon className="h-4 w-4 shrink-0" />
-              <span className="flex-1 truncate">{title}</span>
+              <Icon />
+              <span>{title}</span>
               {badge && active !== id && (
-                <span className={`text-[9px] font-bold px-1 py-0.5 rounded ${badgeColor}`}>{badge}</span>
+                <Badge tone={badgeColor ?? 'neutral'} size="sm">{badge}</Badge>
               )}
-            </button>
+            </NavBtn>
           ))}
-        </nav>
-        <div className="p-3 border-t border-border">
-          <Link to="/support" className="flex items-center gap-2 text-xs text-muted-foreground hover:text-primary transition-colors">
-            <Bell className="h-3.5 w-3.5" /> Raise a support ticket
+        </SidebarNav>
+
+        <SidebarFooter>
+          <Link to="/support">
+            <Bell size={14} /> Raise a support ticket
           </Link>
-        </div>
-      </aside>
+        </SidebarFooter>
+      </Sidebar>
 
       {/* ── Content ── */}
-      <main className="flex-1 overflow-y-auto">
-        <div className="max-w-2xl mx-auto px-6 py-8">
+      <ContentMain>
+        <ContentInner>
           {/* Mobile section selector */}
-          <div className="md:hidden mb-6">
-            <select
-              value={active}
-              onChange={e => setActive(e.target.value)}
-              className="w-full h-9 px-3 rounded-xl border border-border bg-card text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
-            >
-              {SECTIONS.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-            </select>
-          </div>
+          <MobileSelect value={active} onChange={e => setActive(e.target.value)}>
+            {SECTIONS.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
+          </MobileSelect>
 
-          {CONTENT[active] ?? <p className="text-muted-foreground">Select a section from the menu.</p>}
+          {CONTENT[active] ?? <BodyText>Select a section from the menu.</BodyText>}
 
           {/* Bottom navigation */}
-          <div className="flex items-center justify-between mt-10 pt-6 border-t border-border">
+          <BottomNav>
             {(() => {
-              const idx = SECTIONS.findIndex(s => s.id === active);
+              const idx  = SECTIONS.findIndex(s => s.id === active);
               const prev = SECTIONS[idx - 1];
               const next = SECTIONS[idx + 1];
               return (
                 <>
                   {prev ? (
-                    <button onClick={() => setActive(prev.id)} className="flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground transition-colors">
-                      ← {prev.title}
-                    </button>
+                    <PrevBtn onClick={() => setActive(prev.id)}>← {prev.title}</PrevBtn>
                   ) : <div />}
                   {next ? (
-                    <button onClick={() => setActive(next.id)} className="flex items-center gap-1.5 text-sm text-primary hover:underline">
-                      {next.title} <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+                    <NextBtn onClick={() => setActive(next.id)}>
+                      {next.title} <ArrowRight size={14} />
+                    </NextBtn>
                   ) : (
-                    <Link to="/support" className="flex items-center gap-1.5 text-sm text-primary hover:underline">
-                      Get help <ArrowRight className="h-3.5 w-3.5" />
-                    </Link>
+                    <NextLink to="/support">
+                      Get help <ArrowRight size={14} />
+                    </NextLink>
                   )}
                 </>
               );
             })()}
-          </div>
-        </div>
-      </main>
-    </div>
+          </BottomNav>
+        </ContentInner>
+      </ContentMain>
+    </PageShell>
   );
 }

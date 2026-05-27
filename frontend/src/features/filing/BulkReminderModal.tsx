@@ -1,8 +1,6 @@
 import { useState } from 'react';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Textarea } from '@/components/ui/textarea';
+import styled from 'styled-components';
+import { Dialog, Button, Select, Stack } from '@ledgr/ui';
 import type { GSTFilingCycle, ReminderTemplate } from '@/types';
 
 interface BulkReminderModalProps {
@@ -14,6 +12,72 @@ interface BulkReminderModalProps {
   isLoading?: boolean;
 }
 
+// ── Styles ────────────────────────────────────────────────────────────────────
+const Label = styled.label`
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.color.text};
+  display: block;
+  margin-bottom: ${({ theme }) => theme.spacing[2]};
+`;
+
+const StyledTextarea = styled.textarea`
+  width: 100%;
+  min-height: 96px;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.background};
+  color: ${({ theme }) => theme.color.text};
+  font-size: 0.875rem;
+  font-family: inherit;
+  line-height: 1.5;
+  resize: vertical;
+  outline: none;
+  box-sizing: border-box;
+
+  &::placeholder {
+    color: ${({ theme }) => theme.color.textMuted};
+  }
+
+  &:focus {
+    border-color: ${({ theme }) => theme.color.primary};
+    box-shadow: 0 0 0 2px ${({ theme }) => theme.color.primary}30;
+  }
+`;
+
+const Preview = styled.div`
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: ${({ theme }) => theme.radius.lg};
+  padding: ${({ theme }) => theme.spacing[3]};
+`;
+
+const PreviewLabel = styled.p`
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #15803d;
+  margin: 0 0 ${({ theme }) => theme.spacing[2]};
+`;
+
+const PreviewBody = styled.div`
+  background: #fff;
+  border-radius: ${({ theme }) => theme.radius.md};
+  padding: ${({ theme }) => theme.spacing[3]};
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.text};
+  white-space: pre-wrap;
+`;
+
+const SummaryBanner = styled.div`
+  background: ${({ theme }) => theme.color.info}10;
+  border-radius: ${({ theme }) => theme.radius.md};
+  padding: ${({ theme }) => theme.spacing[3]};
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.info};
+`;
+
+// ── Component ─────────────────────────────────────────────────────────────────
 export function BulkReminderModal({
   isOpen,
   onClose,
@@ -29,8 +93,8 @@ export function BulkReminderModal({
   const preview = template && cycles[0]
     ? template.body_template
         .replace('{client_name}', cycles[0]?.client_name || 'Client Name')
-        .replace('{period}', cycles[0]?.period || 'Jan 2026')
-        .replace('{frequency}', cycles[0]?.frequency || 'Monthly')
+        .replace('{period}',      cycles[0]?.period      || 'Jan 2026')
+        .replace('{frequency}',   cycles[0]?.frequency   || 'Monthly')
         .replace('{return_type}', cycles[0]?.return_type || 'GST Return')
     : '';
 
@@ -41,71 +105,49 @@ export function BulkReminderModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Send Bulk Reminders</DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          {/* Template Selection */}
-          <div>
-            <label className="text-sm font-semibold block mb-2">Select Template</label>
-            <Select value={selectedTemplate} onValueChange={setSelectedTemplate}>
-              <SelectTrigger>
-                <SelectValue placeholder="Choose a template..." />
-              </SelectTrigger>
-              <SelectContent>
-                {templates.map(t => (
-                  <SelectItem key={t.id} value={t.id}>
-                    {t.name} ({t.channel})
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {/* Custom Message Override */}
-          <div>
-            <label className="text-sm font-semibold block mb-2">Or Customize Message</label>
-            <Textarea
-              value={customMessage}
-              onChange={(e) => setCustomMessage(e.target.value)}
-              placeholder="Leave empty to use template. Supports {client_name}, {period}, {frequency}, {return_type}"
-              className="min-h-24"
-            />
-          </div>
-
-          {/* Preview */}
-          {preview && (
-            <div className="bg-green-50 border border-green-200 rounded-lg p-3">
-              <p className="text-xs text-green-700 font-semibold mb-2">Preview (WhatsApp)</p>
-              <div className="bg-white rounded p-3 text-sm text-gray-800 whitespace-pre-wrap">
-                {preview}
-              </div>
-            </div>
-          )}
-
-          {/* Summary */}
-          <div className="bg-blue-50 p-3 rounded">
-            <p className="text-sm text-blue-700">
-              Will send to <strong>{cycles.length}</strong> {cycles.length === 1 ? 'client' : 'clients'}
-            </p>
-          </div>
-
-          {/* Actions */}
-          <div className="flex gap-3 justify-end">
-            <Button variant="outline" onClick={onClose} disabled={isLoading}>Cancel</Button>
-            <Button
-              onClick={handleSend}
-              disabled={!selectedTemplate && !customMessage || isLoading}
-              loading={isLoading}
-            >
-              Send to {cycles.length} Clients
-            </Button>
-          </div>
+    <Dialog open={isOpen} onClose={onClose} title="Send Bulk Reminders" size="lg">
+      <Stack gap="md">
+        <div>
+          <Label>Select Template</Label>
+          <Select
+            value={selectedTemplate}
+            onChange={setSelectedTemplate}
+            placeholder="Choose a template…"
+            options={templates.map(t => ({ value: t.id, label: `${t.name} (${t.channel})` }))}
+          />
         </div>
-      </DialogContent>
+
+        <div>
+          <Label>Or Customize Message</Label>
+          <StyledTextarea
+            value={customMessage}
+            onChange={(e) => setCustomMessage(e.target.value)}
+            placeholder="Leave empty to use template. Supports {client_name}, {period}, {frequency}, {return_type}"
+          />
+        </div>
+
+        {preview && (
+          <Preview>
+            <PreviewLabel>Preview (WhatsApp)</PreviewLabel>
+            <PreviewBody>{preview}</PreviewBody>
+          </Preview>
+        )}
+
+        <SummaryBanner>
+          Will send to <strong>{cycles.length}</strong> {cycles.length === 1 ? 'client' : 'clients'}
+        </SummaryBanner>
+
+        <Stack direction="row" gap="sm" justify="flex-end">
+          <Button variant="outline" onClick={onClose} disabled={isLoading}>Cancel</Button>
+          <Button
+            onClick={handleSend}
+            disabled={(!selectedTemplate && !customMessage) || isLoading}
+            loading={isLoading}
+          >
+            Send to {cycles.length} Clients
+          </Button>
+        </Stack>
+      </Stack>
     </Dialog>
   );
 }

@@ -1,14 +1,29 @@
+/**
+ * SupportPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
+ */
 import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useMutation } from '@tanstack/react-query';
+import styled from 'styled-components';
+import {
+  Button,
+  Input,
+  Label,
+  Textarea,
+  Card,
+  CardHeader,
+  CardTitle,
+  Select,
+  PageHeader,
+  Badge,
+  StatusBadge,
+  Stack,
+  EmptyState,
+} from '@ledgr/ui';
+import { HelpCircle, MessageSquare, CheckCircle2, AlertTriangle, Plus, ChevronDown, ChevronRight } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { HelpCircle, MessageSquare, CheckCircle2, Clock, AlertTriangle, Plus, ChevronDown, ChevronRight } from 'lucide-react';
 
 const ticketSchema = z.object({
   subject: z.string().min(5, 'Subject must be at least 5 characters').max(200),
@@ -19,87 +34,269 @@ const ticketSchema = z.object({
 type TicketForm = z.infer<typeof ticketSchema>;
 
 const CATEGORIES = [
-  { value: 'billing', label: '💳 Billing & Invoicing' },
-  { value: 'technical', label: '🔧 Technical Issue' },
-  { value: 'data', label: '📊 Data & Documents' },
-  { value: 'compliance', label: '📋 Compliance Calendar' },
-  { value: 'feature', label: '💡 Feature Request' },
-  { value: 'other', label: '❓ Other' },
-];
-const PRIORITIES = [
-  { value: 'low', label: 'Low — general question', color: 'bg-gray-100 text-gray-700' },
-  { value: 'medium', label: 'Medium — impacting workflow', color: 'bg-blue-100 text-blue-700' },
-  { value: 'high', label: 'High — blocking work', color: 'bg-orange-100 text-orange-700' },
-  { value: 'critical', label: 'Critical — data loss / security', color: 'bg-red-100 text-red-700' },
+  { value: 'billing',    label: 'Billing & Invoicing' },
+  { value: 'technical',  label: 'Technical Issue' },
+  { value: 'data',       label: 'Data & Documents' },
+  { value: 'compliance', label: 'Compliance Calendar' },
+  { value: 'feature',    label: 'Feature Request' },
+  { value: 'other',      label: 'Other' },
 ];
 
-const STATUS_META: Record<string, { icon: React.ElementType; color: string; label: string }> = {
-  open:        { icon: Clock,          color: 'bg-blue-100 text-blue-700',   label: 'Open' },
-  in_progress: { icon: MessageSquare,  color: 'bg-yellow-100 text-yellow-700', label: 'In Progress' },
-  resolved:    { icon: CheckCircle2,   color: 'bg-green-100 text-green-700', label: 'Resolved' },
-  closed:      { icon: CheckCircle2,   color: 'bg-gray-100 text-gray-600',   label: 'Closed' },
-};
+const PRIORITIES = [
+  { value: 'low',      label: 'Low — general question',         tone: 'neutral'     as const },
+  { value: 'medium',   label: 'Medium — impacting workflow',    tone: 'info'        as const },
+  { value: 'high',     label: 'High — blocking work',           tone: 'warning'     as const },
+  { value: 'critical', label: 'Critical — data loss / security', tone: 'destructive' as const },
+];
 
 const FAQ = [
-  {
-    q: 'How do I add a new client?',
-    a: 'Go to Clients → Add Client, fill in the client\'s details including PAN, GSTIN, and compliance profile. Deadlines are auto-generated from the compliance profile.',
-  },
-  {
-    q: 'Why is the AI analysis not working for my document?',
-    a: 'Make sure the document is in a supported format (PDF, image, Word, Excel). Large scanned PDFs may need the document re-uploaded. Ensure your Anthropic API key is configured in settings.',
-  },
-  {
-    q: 'How do I change a team member\'s role?',
-    a: 'Go to Admin → Team, click on the team member\'s card and click the edit icon. Only firm owners can change roles.',
-  },
-  {
-    q: 'Where are my documents stored?',
-    a: 'Documents are stored locally on the server in the `storage/` folder when running locally, and in Supabase Storage when deployed. All files are scoped to your firm — no other firm can access them.',
-  },
-  {
-    q: 'How do I export a client\'s data before deleting them?',
-    a: 'Settings → Data Management → select the client → Export Data. This downloads a JSON file with all client records, documents metadata, tasks, invoices and timeline.',
-  },
+  { q: 'How do I add a new client?', a: 'Go to Clients → Add Client, fill in the client\'s details including PAN, GSTIN, and compliance profile. Deadlines are auto-generated from the compliance profile.' },
+  { q: 'Why is the AI analysis not working for my document?', a: 'Make sure the document is in a supported format (PDF, image, Word, Excel). Large scanned PDFs may need the document re-uploaded. Ensure your Anthropic API key is configured in settings.' },
+  { q: 'How do I change a team member\'s role?', a: 'Go to Admin → Team, click on the team member\'s card and click the edit icon. Only firm owners can change roles.' },
+  { q: 'Where are my documents stored?', a: 'Documents are stored locally on the server in the `storage/` folder when running locally, and in Supabase Storage when deployed. All files are scoped to your firm — no other firm can access them.' },
+  { q: 'How do I export a client\'s data before deleting them?', a: 'Settings → Data Management → select the client → Export Data. This downloads a JSON file with all client records, documents metadata, tasks, invoices and timeline.' },
 ];
+
+/* ── Styled atoms ────────────────────────────────────────────────────── */
+
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
+
+const Hero = styled.div`
+  background: linear-gradient(135deg, ${({ theme }) => theme.palette.teal[800]} 0%, ${({ theme }) => theme.palette.teal[700]} 100%);
+  color: ${({ theme }) => theme.color.primaryForeground};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  padding: ${({ theme }) => theme.spacing[6]};
+  position: relative;
+  overflow: hidden;
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 60% 40% at 90% 10%, rgba(200, 164, 73, 0.2), transparent);
+    pointer-events: none;
+  }
+`;
+
+const HeroInner = styled.div`
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+`;
+
+const HeroEyebrow = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing[2]};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.color.accent};
+`;
+
+const HeroTitle = styled.h1`
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize['3xl']};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  margin: 0;
+`;
+
+const HeroSubtitle = styled.p`
+  margin: ${({ theme }) => theme.spacing[1]} 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.palette.teal[100]};
+`;
+
+const AccentButton = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  background: ${({ theme }) => theme.color.accent};
+  color: ${({ theme }) => theme.palette.gold[900]};
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  & svg { width: 16px; height: 16px; }
+  &:hover { background: ${({ theme }) => theme.palette.gold[400]}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.primaryForeground}; outline-offset: 2px; }
+`;
+
+const ContactGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+`;
+
+const ContactIcon = styled.div<{ $tone: 'primary' | 'warning' | 'destructive' }>`
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: ${({ theme }) => theme.radii.md};
+  margin-bottom: ${({ theme }) => theme.spacing[2]};
+  color: ${({ theme, $tone }) => ({
+    primary:     theme.color.primary,
+    warning:     theme.color.warning,
+    destructive: theme.color.destructive,
+  }[$tone])};
+  background: ${({ theme, $tone }) => ({
+    primary:     theme.color.primary + '15',
+    warning:     theme.color.warning + '20',
+    destructive: theme.color.destructive + '15',
+  }[$tone])};
+  & svg { width: 16px; height: 16px; }
+`;
+
+const InlineLink = styled.button`
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.primary};
+  background: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+
+  &:hover { text-decoration: underline; }
+  &:disabled { color: ${({ theme }) => theme.color.mutedForeground}; cursor: not-allowed; opacity: 0.6; }
+`;
+
+const InlineAnchor = styled.a`
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.primary};
+  text-decoration: none;
+  &:hover { text-decoration: underline; }
+`;
+
+const FaqRow = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+`;
+
+const FaqQ = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.card};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  color: ${({ theme }) => theme.color.foreground};
+  text-align: left;
+  border: none;
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.muted}; }
+  & svg { width: 16px; height: 16px; color: ${({ theme }) => theme.color.mutedForeground}; flex-shrink: 0; }
+`;
+
+const FaqA = styled.div`
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '60'};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  line-height: ${({ theme }) => theme.typography.lineHeight.relaxed};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+`;
+
+const FormGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+`;
+
+const FieldErrorText = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.destructive};
+`;
+
+const TicketRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[2]} 0`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+
+  &:last-child { border-bottom: none; }
+`;
+
+const SuccessBox = styled.div`
+  text-align: center;
+  padding: ${({ theme }) => `${theme.spacing[8]} 0`};
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  & svg { width: 40px; height: 40px; color: ${({ theme }) => theme.color.success}; }
+`;
+
+const SectionTitle = styled.h2`
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.lg};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  color: ${({ theme }) => theme.color.foreground};
+  margin: 0 0 ${({ theme }) => theme.spacing[3]};
+`;
+
+/* ── FAQ Item ───────────────────────────────────────────────────────── */
 
 function FaqItem({ q, a }: { q: string; a: string }) {
   const [open, setOpen] = useState(false);
   return (
-    <div className="border border-border rounded-xl overflow-hidden">
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3.5 bg-card hover:bg-accent/40 transition-colors text-left"
-      >
-        <span className="text-sm font-semibold">{q}</span>
-        {open ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" /> : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
-      </button>
-      {open && (
-        <div className="px-4 py-3 bg-muted/30 text-sm text-muted-foreground leading-relaxed border-t border-border">
-          {a}
-        </div>
-      )}
-    </div>
+    <FaqRow>
+      <FaqQ onClick={() => setOpen(o => !o)} aria-expanded={open}>
+        <span>{q}</span>
+        {open ? <ChevronDown aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+      </FaqQ>
+      {open && <FaqA>{a}</FaqA>}
+    </FaqRow>
   );
 }
+
+/* ── Page ───────────────────────────────────────────────────────────── */
 
 export function SupportPage() {
   const { name, email } = useAuth();
   const [showForm, setShowForm] = useState(false);
   const [submitted, setSubmitted] = useState(false);
 
-  const { register, handleSubmit, formState: { errors, isSubmitting }, reset, setValue } = useForm<TicketForm>({
+  const { register, handleSubmit, formState: { errors, isSubmitting }, reset, setValue, watch } = useForm<TicketForm>({
     resolver: zodResolver(ticketSchema),
     defaultValues: { priority: 'medium', category: 'technical' },
   });
 
-  const inputCls = (hasErr: boolean) =>
-    `w-full px-3 py-2 rounded-xl border text-sm bg-card text-foreground placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 transition-all ${hasErr ? 'border-destructive focus:ring-destructive/30' : 'border-border focus:ring-ring/30'}`;
-
   const submitTicket = useMutation({
     mutationFn: (data: TicketForm) => {
-      // In production this POSTs to /api/support/tickets
-      // For now we simulate and store in localStorage
       const tickets = JSON.parse(localStorage.getItem('support_tickets') || '[]');
       tickets.unshift({
         id: `TKT-${Date.now()}`,
@@ -121,138 +318,156 @@ export function SupportPage() {
   }> = JSON.parse(localStorage.getItem('support_tickets') || '[]');
 
   return (
-    <div className="page-shell">
-      {/* Hero */}
-      <div className="brand-panel rounded-2xl p-6">
-        <span className="page-eyebrow text-[#e0c781] before:bg-[#e0c781]">Help Center</span>
-        <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
+    <Shell>
+      <Hero>
+        <HeroInner>
           <div>
-            <h1 className="text-3xl font-bold text-white">Support</h1>
-            <p className="text-sm text-[#c5d3cd] mt-1">Browse FAQs or raise a ticket — we typically respond within 4 business hours</p>
+            <HeroEyebrow>Help Center</HeroEyebrow>
+            <HeroTitle>Support</HeroTitle>
+            <HeroSubtitle>Browse FAQs or raise a ticket — we typically respond within 4 business hours</HeroSubtitle>
           </div>
-          <Button
-            onClick={() => { setShowForm(true); setSubmitted(false); }}
-            className="bg-[#e0c781] text-[#3a2c08] hover:bg-[#c8a449] font-semibold w-fit"
-          >
-            <Plus className="h-4 w-4 mr-2" /> New Ticket
-          </Button>
-        </div>
-      </div>
+          <AccentButton type="button" onClick={() => { setShowForm(true); setSubmitted(false); }}>
+            <Plus />New Ticket
+          </AccentButton>
+        </HeroInner>
+      </Hero>
 
-      {/* Contact cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {[
-          { icon: MessageSquare, title: 'Live Chat', desc: 'Mon–Fri, 9AM–6PM IST', action: 'Start Chat', color: 'text-primary', soon: true },
-          { icon: HelpCircle, title: 'Email Support', desc: 'support@ledgr.io', action: 'Send Email', color: 'text-warning', soon: false, href: 'mailto:support@ledgr.io' },
-          { icon: AlertTriangle, title: 'Emergency', desc: 'Data loss / security issues', action: 'Mark Critical', color: 'text-destructive', soon: false, onClick: () => setShowForm(true) },
-        ].map(({ icon: Icon, title, desc, action, color, soon, href, onClick }) => (
-          <Card key={title} className="hover:shadow-md transition-shadow">
-            <CardContent className="pt-5">
-              <Icon className={`h-6 w-6 ${color} mb-3`} />
-              <p className="font-semibold text-sm">{title}</p>
-              <p className="text-xs text-muted-foreground mt-1 mb-3">{desc}</p>
-              {href ? (
-                <a href={href} className="text-xs text-primary hover:underline">{action} →</a>
-              ) : (
-                <button onClick={onClick} disabled={soon} className="text-xs text-primary hover:underline disabled:opacity-40">
-                  {action} {soon ? '(coming soon)' : '→'}
-                </button>
-              )}
-            </CardContent>
-          </Card>
-        ))}
-      </div>
+      <ContactGrid>
+        <Card>
+          <ContactIcon $tone="primary"><MessageSquare /></ContactIcon>
+          <strong style={{ fontSize: 14 }}>Live Chat</strong>
+          <p style={{ fontSize: 12, margin: '4px 0 12px', color: 'var(--ledgr-muted, #6b7280)' }}>Mon–Fri, 9AM–6PM IST</p>
+          <InlineLink disabled>Start Chat (coming soon)</InlineLink>
+        </Card>
+        <Card>
+          <ContactIcon $tone="warning"><HelpCircle /></ContactIcon>
+          <strong style={{ fontSize: 14 }}>Email Support</strong>
+          <p style={{ fontSize: 12, margin: '4px 0 12px', color: 'var(--ledgr-muted, #6b7280)' }}>support@ledgr.io</p>
+          <InlineAnchor href="mailto:support@ledgr.io">Send Email →</InlineAnchor>
+        </Card>
+        <Card>
+          <ContactIcon $tone="destructive"><AlertTriangle /></ContactIcon>
+          <strong style={{ fontSize: 14 }}>Emergency</strong>
+          <p style={{ fontSize: 12, margin: '4px 0 12px', color: 'var(--ledgr-muted, #6b7280)' }}>Data loss / security issues</p>
+          <InlineLink onClick={() => setShowForm(true)}>Mark Critical →</InlineLink>
+        </Card>
+      </ContactGrid>
 
-      {/* Ticket form */}
       {showForm && (
-        <Card className="border-primary/20">
+        <Card>
           <CardHeader>
-            <CardTitle className="flex items-center gap-2">
-              <MessageSquare className="h-5 w-5 text-primary" /> Raise a Support Ticket
+            <CardTitle>
+              <Stack direction="row" align="center" gap={2}>
+                <MessageSquare style={{ width: 20, height: 20 }} />
+                Raise a Support Ticket
+              </Stack>
             </CardTitle>
           </CardHeader>
-          <CardContent>
-            {submitted ? (
-              <div className="text-center py-8 space-y-3">
-                <CheckCircle2 className="h-12 w-12 text-success mx-auto" />
-                <p className="font-semibold">Ticket submitted successfully!</p>
-                <p className="text-sm text-muted-foreground">Our team will respond to your email within 4 business hours.</p>
-                <Button variant="outline" onClick={() => setSubmitted(false)}>Submit another</Button>
-              </div>
-            ) : (
-              <form onSubmit={handleSubmit(d => submitTicket.mutate(d))} className="space-y-4 max-w-2xl">
-                <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-medium">Category <span className="text-destructive">*</span></label>
-                    <Select defaultValue="technical" onValueChange={v => v && setValue('category', v as TicketForm['category'])}>
-                      <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                      <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
-                    </Select>
-                    {errors.category && <p className="text-xs text-destructive">{errors.category.message}</p>}
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-sm font-medium">Priority <span className="text-destructive">*</span></label>
-                    <Select defaultValue="medium" onValueChange={v => v && setValue('priority', v as TicketForm['priority'])}>
-                      <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                      <SelectContent>{PRIORITIES.map(p => <SelectItem key={p.value} value={p.value}>{p.label}</SelectItem>)}</SelectContent>
-                    </Select>
-                    {errors.priority && <p className="text-xs text-destructive">{errors.priority.message}</p>}
-                  </div>
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Subject <span className="text-destructive">*</span></label>
-                  <input {...register('subject')} placeholder="Brief description of the issue" className={inputCls(!!errors.subject)} />
-                  {errors.subject && <p className="text-xs text-destructive">{errors.subject.message}</p>}
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-sm font-medium">Description <span className="text-destructive">*</span></label>
-                  <Textarea {...register('description')} placeholder="Describe the issue in detail. Include steps to reproduce if applicable." className="min-h-28" />
-                  {errors.description && <p className="text-xs text-destructive">{errors.description.message}</p>}
-                </div>
-                <div className="flex gap-2">
-                  <Button type="submit" disabled={isSubmitting}>{isSubmitting ? 'Submitting…' : 'Submit Ticket'}</Button>
+          {submitted ? (
+            <SuccessBox>
+              <CheckCircle2 />
+              <strong>Ticket submitted successfully!</strong>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted, #6b7280)' }}>Our team will respond to your email within 4 business hours.</p>
+              <Button variant="outline" onClick={() => setSubmitted(false)}>Submit another</Button>
+            </SuccessBox>
+          ) : (
+            <form onSubmit={handleSubmit(d => submitTicket.mutate(d))}>
+              <Stack gap={4}>
+                <FormGrid>
+                  <Stack gap={1}>
+                    <Label htmlFor="ticket-category" required>Category</Label>
+                    <Select
+                      value={watch('category')}
+                      onChange={(v) => setValue('category', v as TicketForm['category'])}
+                      options={CATEGORIES}
+                      aria-label="Category"
+                      id="ticket-category"
+                    />
+                    {errors.category && <FieldErrorText>{errors.category.message}</FieldErrorText>}
+                  </Stack>
+                  <Stack gap={1}>
+                    <Label htmlFor="ticket-priority" required>Priority</Label>
+                    <Select
+                      value={watch('priority')}
+                      onChange={(v) => setValue('priority', v as TicketForm['priority'])}
+                      options={PRIORITIES.map(p => ({ value: p.value, label: p.label }))}
+                      aria-label="Priority"
+                      id="ticket-priority"
+                    />
+                    {errors.priority && <FieldErrorText>{errors.priority.message}</FieldErrorText>}
+                  </Stack>
+                </FormGrid>
+
+                <Stack gap={1}>
+                  <Label htmlFor="ticket-subject" required>Subject</Label>
+                  <Input
+                    id="ticket-subject"
+                    placeholder="Brief description of the issue"
+                    invalid={!!errors.subject}
+                    {...register('subject')}
+                  />
+                  {errors.subject && <FieldErrorText>{errors.subject.message}</FieldErrorText>}
+                </Stack>
+
+                <Stack gap={1}>
+                  <Label htmlFor="ticket-description" required>Description</Label>
+                  <Textarea
+                    id="ticket-description"
+                    placeholder="Describe the issue in detail. Include steps to reproduce if applicable."
+                    invalid={!!errors.description}
+                    rows={6}
+                    {...register('description')}
+                  />
+                  {errors.description && <FieldErrorText>{errors.description.message}</FieldErrorText>}
+                </Stack>
+
+                <Stack direction="row" gap={2}>
+                  <Button type="submit" loading={isSubmitting}>Submit Ticket</Button>
                   <Button type="button" variant="outline" onClick={() => setShowForm(false)}>Cancel</Button>
-                </div>
-              </form>
-            )}
-          </CardContent>
+                </Stack>
+              </Stack>
+            </form>
+          )}
         </Card>
       )}
 
-      {/* My tickets */}
       {tickets.length > 0 && (
         <Card>
           <CardHeader><CardTitle>My Tickets ({tickets.length})</CardTitle></CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {tickets.map(t => {
-                const meta = STATUS_META[t.status] || STATUS_META.open;
-                const pMeta = PRIORITIES.find(p => p.value === t.priority);
-                return (
-                  <div key={t.id} className="flex items-center justify-between py-2.5 border-b border-border last:border-0">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium truncate">{t.subject}</p>
-                      <p className="text-xs text-muted-foreground">{t.id} · {new Date(t.created_at).toLocaleDateString('en-IN')}</p>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0 ml-3">
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${pMeta?.color || 'bg-gray-100 text-gray-700'}`}>{t.priority}</span>
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${meta.color}`}>{meta.label}</span>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
+          {tickets.map(t => {
+            const pMeta = PRIORITIES.find(p => p.value === t.priority);
+            return (
+              <TicketRow key={t.id}>
+                <div style={{ minWidth: 0 }}>
+                  <p style={{ margin: 0, fontSize: 14, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{t.subject}</p>
+                  <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted, #6b7280)' }}>{t.id} · {new Date(t.created_at).toLocaleDateString('en-IN')}</p>
+                </div>
+                <Stack direction="row" align="center" gap={2}>
+                  <Badge tone={pMeta?.tone ?? 'neutral'} size="sm">{t.priority}</Badge>
+                  <StatusBadge status={t.status} size="sm" />
+                </Stack>
+              </TicketRow>
+            );
+          })}
         </Card>
       )}
 
-      {/* FAQ */}
+      {tickets.length === 0 && !showForm && (
+        <Card>
+          <EmptyState
+            icon={<MessageSquare />}
+            title="No tickets yet"
+            description="Open a ticket above when you need help — your team will see all open tickets here."
+          />
+        </Card>
+      )}
+
       <div>
-        <h2 className="text-lg font-bold mb-4">Frequently Asked Questions</h2>
-        <div className="space-y-2">
+        <SectionTitle>Frequently Asked Questions</SectionTitle>
+        <Stack gap={2}>
           {FAQ.map(item => <FaqItem key={item.q} {...item} />)}
-        </div>
+        </Stack>
       </div>
-    </div>
+    </Shell>
   );
 }

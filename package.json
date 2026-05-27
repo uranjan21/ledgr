@@ -1,0 +1,15 @@
+{
+  "name": "ca-desk",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "frontend",
+    "packages/*"
+  ],
+  "scripts": {
+    "build:ui": "npm run build --workspace @ledgr/ui",
+    "dev:ui": "npm run dev --workspace @ledgr/ui",
+    "build:frontend": "npm run build --workspace frontend",
+    "dev:frontend": "npm run dev --workspace frontend"
+  }
+}

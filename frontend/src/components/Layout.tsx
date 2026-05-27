@@ -1,26 +1,32 @@
+/**
+ * Layout — fully migrated to @ledgr/ui.
+ * No Tailwind, no shadcn. Sidebar / Header / Breadcrumbs / MobileBottomNav
+ * built on @ledgr/ui primitives + styled-components for brand-panel chrome.
+ */
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import styled, { css } from 'styled-components';
 import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown,
-  Menu, MessageSquare, Shield, Search, BookOpen, BarChart3,
+  Menu, MessageSquare, Shield, Search, BookOpen, BarChart3, BarChart2,
   Bell, X, ArrowLeft, Home,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import { Sheet, SheetContent } from '@/components/ui/sheet';
+  Avatar,
+  Sheet,
+  Tooltip,
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator,
+  Badge,
+} from '@ledgr/ui';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
 
-interface NavCategory {
-  label: string;
-  items: NavItem[];
-}
+/* ── Types & data ───────────────────────────────────────────────────── */
+
 interface NavItem {
   to: string;
   icon: React.ElementType;
@@ -28,179 +34,766 @@ interface NavItem {
   tooltip: string;
   ownerOnly?: boolean;
 }
+interface NavCategory { label: string; items: NavItem[]; }
 
 const NAV_CATEGORIES: NavCategory[] = [
-  {
-    label: 'Overview',
-    items: [
-      { to: '/', icon: LayoutDashboard, label: 'Dashboard', tooltip: 'Practice overview & daily brief' },
-    ],
-  },
-  {
-    label: 'Client Management',
-    items: [
-      { to: '/clients', icon: Users, label: 'Clients', tooltip: 'Manage client records & contacts' },
-      { to: '/tasks', icon: CheckSquare, label: 'Tasks', tooltip: 'Track & assign work items' },
-      { to: '/documents', icon: FileText, label: 'Documents', tooltip: 'Upload, analyze & manage docs' },
-    ],
-  },
-  {
-    label: 'Compliance & Filing',
-    items: [
-      { to: '/compliance', icon: Calendar, label: 'Compliance', tooltip: 'Track deadlines & events' },
-      { to: '/filing', icon: BarChart3, label: 'Filing Hub', tooltip: 'GST filing, reminders & collection' },
-    ],
-  },
-  {
-    label: 'Finance',
-    items: [
-      { to: '/billing', icon: Receipt, label: 'Billing', tooltip: 'Invoices & recurring billing' },
-    ],
-  },
-  {
-    label: 'Administration',
-    items: [
-      { to: '/admin', icon: Shield, label: 'Admin', tooltip: 'Team, salary & payments', ownerOnly: true },
-      { to: '/settings', icon: Settings, label: 'Settings', tooltip: 'Firm profile & audit settings' },
-    ],
-  },
-  {
-    label: 'Help',
-    items: [
-      { to: '/guide', icon: BookOpen, label: 'Guide', tooltip: 'Learn how to use Ledgr' },
-    ],
-  },
+  { label: 'Overview', items: [
+    { to: '/', icon: LayoutDashboard, label: 'Dashboard', tooltip: 'Practice overview & daily brief' },
+  ]},
+  { label: 'Client Management', items: [
+    { to: '/clients',   icon: Users,       label: 'Clients',   tooltip: 'Manage client records & contacts' },
+    { to: '/tasks',     icon: CheckSquare, label: 'Tasks',     tooltip: 'Track & assign work items' },
+    { to: '/documents', icon: FileText,    label: 'Documents', tooltip: 'Upload, analyze & manage docs' },
+  ]},
+  { label: 'Compliance & Filing', items: [
+    { to: '/compliance', icon: Calendar,   label: 'Compliance', tooltip: 'Track deadlines & events' },
+    { to: '/filing',     icon: BarChart3,  label: 'Filing Hub', tooltip: 'GST filing, reminders & collection' },
+  ]},
+  { label: 'Finance', items: [
+    { to: '/billing', icon: Receipt,  label: 'Billing', tooltip: 'Invoices & recurring billing' },
+    { to: '/reports', icon: BarChart2, label: 'Reports', tooltip: 'Compliance, client & billing analytics' },
+  ]},
+  { label: 'Administration', items: [
+    { to: '/admin',    icon: Shield,   label: 'Admin',    tooltip: 'Team, salary & payments', ownerOnly: true },
+    { to: '/settings', icon: Settings, label: 'Settings', tooltip: 'Firm profile & audit settings' },
+  ]},
+  { label: 'Help', items: [
+    { to: '/guide', icon: BookOpen, label: 'Guide', tooltip: 'Learn how to use Ledgr' },
+  ]},
 ];
 
 const BREADCRUMB_MAP: Record<string, { label: string; icon: React.ElementType }> = {
-  '/': { label: 'Dashboard', icon: LayoutDashboard },
-  '/clients': { label: 'Clients', icon: Users },
+  '/':           { label: 'Dashboard',  icon: LayoutDashboard },
+  '/clients':    { label: 'Clients',    icon: Users },
   '/compliance': { label: 'Compliance', icon: Calendar },
-  '/tasks': { label: 'Tasks', icon: CheckSquare },
-  '/documents': { label: 'Documents', icon: FileText },
-  '/billing': { label: 'Billing', icon: Receipt },
-  '/filing': { label: 'Filing Hub', icon: BarChart3 },
-  '/admin': { label: 'Admin', icon: Shield },
-  '/settings': { label: 'Settings', icon: Settings },
-  '/support': { label: 'Support', icon: MessageSquare },
-  '/guide': { label: 'Guide', icon: BookOpen },
+  '/tasks':      { label: 'Tasks',      icon: CheckSquare },
+  '/documents':  { label: 'Documents',  icon: FileText },
+  '/billing':    { label: 'Billing',    icon: Receipt },
+  '/filing':     { label: 'Filing Hub', icon: BarChart3 },
+  '/reports':    { label: 'Reports',    icon: BarChart2 },
+  '/admin':      { label: 'Admin',      icon: Shield },
+  '/settings':   { label: 'Settings',   icon: Settings },
+  '/support':    { label: 'Support',    icon: MessageSquare },
+  '/guide':      { label: 'Guide',      icon: BookOpen },
 };
 
-const ROLE_COLORS: Record<string, string> = {
-  owner: 'bg-[#e0c781] text-[#3a2c08]',
-  maintainer: 'bg-blue-200 text-blue-900',
-  staff: 'bg-gray-200 text-gray-700',
+const ROLE_TONES: Record<string, 'accent' | 'info' | 'neutral'> = {
+  owner:      'accent',
+  maintainer: 'info',
+  staff:      'neutral',
 };
+
+const MOBILE_NAV = [
+  { to: '/',           icon: LayoutDashboard, label: 'Home' },
+  { to: '/clients',    icon: Users,           label: 'Clients' },
+  { to: '/tasks',      icon: CheckSquare,     label: 'Tasks' },
+  { to: '/compliance', icon: Calendar,        label: 'Deadlines' },
+  { to: '/billing',    icon: Receipt,         label: 'Billing' },
+];
+
+/* ── Styled atoms ───────────────────────────────────────────────────── */
+
+const Shell = styled.div`
+  display: flex;
+  height: 100vh;
+  background: ${({ theme }) => theme.color.background};
+  overflow: hidden;
+`;
+
+const DesktopAside = styled.aside<{ $collapsed: boolean }>`
+  display: none;
+  position: relative;
+  flex-shrink: 0;
+  width: ${({ $collapsed }) => ($collapsed ? '64px' : '224px')};
+  background: ${({ theme }) => theme.palette.teal[800]};
+  border-right: 1px solid ${({ theme }) => theme.palette.teal[900]};
+  transition: width ${({ theme }) => theme.motion.duration.normal} ${({ theme }) => theme.motion.easing.standard};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 11rem;
+    background: radial-gradient(circle at 80% 0%, rgba(200, 164, 73, 0.18), transparent 55%);
+    pointer-events: none;
+  }
+`;
+
+const CollapseTab = styled.button`
+  position: absolute;
+  top: 5rem;
+  right: -12px;
+  z-index: 10;
+  width: 24px;
+  height: 24px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.palette.teal[800]};
+  border: 1px solid ${({ theme }) => theme.palette.teal[900]};
+  color: ${({ theme }) => theme.palette.teal[100]};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: ${({ theme }) => theme.shadow.md};
+  cursor: pointer;
+  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { color: ${({ theme }) => theme.color.primaryForeground}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.accent}; outline-offset: 2px; }
+  & svg { width: 12px; height: 12px; }
+`;
+
+const SidebarInner = styled.div`
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  z-index: 1;
+`;
+
+const Brand = styled.div<{ $collapsed: boolean }>`
+  padding: ${({ theme }) => theme.spacing[4]};
+  border-bottom: 1px solid ${({ theme }) => theme.palette.teal[900]};
+  ${({ $collapsed }) => $collapsed && css`display: flex; flex-direction: column; align-items: center;`}
+`;
+
+const BrandRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+`;
+
+const LogoBadge = styled.div`
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme }) => theme.palette.teal[900]};
+  color: ${({ theme }) => theme.color.accent};
+  display: grid;
+  place-items: center;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  box-shadow: ${({ theme }) => theme.shadow.lg};
+  border: 1px solid ${({ theme }) => theme.color.accent + '33'};
+`;
+
+const BrandName = styled.h1`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.md};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  line-height: 1.2;
+`;
+
+const BrandTag = styled.p`
+  margin: 0;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  color: ${({ theme }) => theme.palette.teal[100]};
+`;
+
+const NavList = styled.nav`
+  flex: 1;
+  padding: ${({ theme }) => theme.spacing[2]};
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[1]};
+  scrollbar-width: thin;
+`;
+
+const CategoryHeader = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: ${({ theme }) => `6px ${theme.spacing[3]}`};
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.palette.teal[200] + '99'};
+  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { color: ${({ theme }) => theme.palette.teal[100]}; }
+  & svg { width: 12px; height: 12px; transition: transform ${({ theme }) => theme.motion.duration.normal} ${({ theme }) => theme.motion.easing.standard}; }
+`;
+
+const CategoryDivider = styled.div`
+  height: 1px;
+  margin: ${({ theme }) => `${theme.spacing[1]} ${theme.spacing[3]}`};
+  background: ${({ theme }) => theme.palette.teal[900]};
+`;
+
+const NavItems = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+`;
+
+const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radii.md};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  text-decoration: none;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  ${({ $collapsed }) => $collapsed && css`justify-content: center;`}
+
+  ${({ $active, theme }) => $active
+    ? css`
+        background: ${theme.color.accent};
+        color: ${theme.palette.gold[900]};
+        box-shadow: ${theme.shadow.sm};
+      `
+    : css`
+        color: ${theme.palette.teal[100]};
+        &:hover { background: rgba(255, 255, 255, 0.08); color: ${theme.color.primaryForeground}; }
+      `}
+
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.accent}; outline-offset: -2px; }
+  & svg { width: 16px; height: 16px; flex-shrink: 0; }
+`;
+
+const UserBlock = styled.div<{ $collapsed: boolean }>`
+  padding: ${({ theme }) => theme.spacing[2]};
+  border-top: 1px solid ${({ theme }) => theme.palette.teal[900]};
+`;
+
+const UserRow = styled.div<{ $collapsed: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme, $collapsed }) => $collapsed ? '0' : `6px ${theme.spacing[2]}`};
+  ${({ $collapsed }) => $collapsed && css`justify-content: center;`}
+`;
+
+const UserMeta = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const UserName = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const SignOutBtn = styled.button`
+  padding: 4px;
+  background: transparent;
+  border: none;
+  color: ${({ theme }) => theme.palette.teal[100]};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  cursor: pointer;
+  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { color: ${({ theme }) => theme.color.accent}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.accent}; outline-offset: 2px; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+const MainCol = styled.div`
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+`;
+
+const Header = styled.header`
+  flex-shrink: 0;
+  z-index: 30;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.card + 'CC'};
+  backdrop-filter: blur(8px);
+`;
+
+const HeaderInner = styled.div`
+  height: 56px;
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: 0 ${({ theme }) => theme.spacing[4]};
+`;
+
+const IconBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  background: transparent;
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.md};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.muted}; color: ${({ theme }) => theme.color.foreground}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+  & svg { width: 16px; height: 16px; }
+`;
+
+const HamburgerBtn = styled(IconBtn)`
+  padding: 8px;
+  margin-left: -8px;
+  & svg { width: 20px; height: 20px; }
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    display: none;
+  }
+`;
+
+const HiddenOnMobile = styled.div<{ $maxWidth?: string }>`
+  display: none;
+  ${({ $maxWidth }) => $maxWidth && css`flex: 1; min-width: 0; max-width: ${$maxWidth};`}
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    min-width: 0;
+  }
+`;
+
+const HiddenBelowSm = styled.div`
+  display: none;
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    display: block;
+    flex: 1;
+  }
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    flex: 0 0 auto;
+  }
+`;
+
+const RightCluster = styled.div`
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+`;
+
+const NotificationBtn = styled(IconBtn)`
+  position: relative;
+`;
+
+const NotificationDot = styled.span`
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  background: ${({ theme }) => theme.color.destructive};
+  border-radius: 50%;
+  border: 2px solid ${({ theme }) => theme.color.card};
+`;
+
+const UserMenuTrigger = styled.button`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: 4px ${({ theme }) => theme.spacing[2]};
+  background: transparent;
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.md};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.muted}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+`;
+
+const UserMenuMeta = styled.div`
+  display: none;
+  text-align: left;
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    display: block;
+  }
+`;
+
+const UserMenuName = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.foreground};
+  line-height: 1.2;
+`;
+const UserMenuRole = styled.p`
+  margin: 0;
+  font-size: 10px;
+  text-transform: capitalize;
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const Content = styled.main`
+  flex: 1;
+  overflow: auto;
+  padding-bottom: 56px;
+  outline: none;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    padding-bottom: 0;
+  }
+`;
+
+const BottomNav = styled.nav`
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  z-index: 50;
+  height: 56px;
+  background: ${({ theme }) => theme.color.card + 'F2'};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: space-around;
+  padding: 0 4px;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    display: none;
+  }
+`;
+
+const BottomNavItem = styled(Link)<{ $active: boolean }>`
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  text-decoration: none;
+  color: ${({ theme, $active }) => ($active ? theme.color.primary : theme.color.mutedForeground)};
+  font-size: 9px;
+  font-weight: ${({ theme, $active }) =>
+    $active ? theme.typography.fontWeight.semibold : theme.typography.fontWeight.medium};
+
+  & svg { width: 20px; height: 20px; stroke-width: ${({ $active }) => ($active ? 2.5 : 2)}; }
+`;
+
+const ActiveIndicator = styled.span`
+  position: absolute;
+  bottom: 0;
+  width: 24px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: ${({ theme }) => theme.color.primary};
+`;
+
+const FloatingBtn = styled.button`
+  position: fixed;
+  right: ${({ theme }) => theme.spacing[4]};
+  bottom: 80px;
+  z-index: 40;
+  width: 48px;
+  height: 48px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.color.primary};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  border: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8px 32px -8px ${({ theme }) => theme.color.primary + 'B3'};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              transform ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.primaryHover}; transform: scale(1.05); }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.accent}; outline-offset: 2px; }
+  & svg { width: 20px; height: 20px; }
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    bottom: ${({ theme }) => theme.spacing[6]};
+    right: ${({ theme }) => theme.spacing[6]};
+  }
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+  flex: 1;
+  max-width: 28rem;
+`;
+
+const SearchInputBox = styled.div`
+  position: relative;
+`;
+
+const SearchIcon = styled(Search)`
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  pointer-events: none;
+`;
+
+const SearchClearBtn = styled.button`
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  background: transparent;
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  cursor: pointer;
+  &:hover { color: ${({ theme }) => theme.color.foreground}; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+const SearchNativeInput = styled.input`
+  width: 100%;
+  height: 36px;
+  padding: 0 32px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme }) => theme.color.input};
+  background: ${({ theme }) => theme.color.background};
+  color: ${({ theme }) => theme.color.foreground};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  outline: none;
+  transition: border-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &::placeholder { color: ${({ theme }) => theme.color.mutedForeground}; }
+  &:focus-visible {
+    border-color: ${({ theme }) => theme.color.ring};
+    box-shadow: 0 0 0 3px ${({ theme }) => theme.color.ring + '33'};
+  }
+`;
+
+const SearchDropdown = styled.div`
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.xl};
+  z-index: 50;
+  overflow: hidden;
+`;
+
+const SearchEmpty = styled.div`
+  padding: ${({ theme }) => `${theme.spacing[5]} ${theme.spacing[4]}`};
+  text-align: center;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  & svg { width: 20px; height: 20px; margin: 0 auto ${({ theme }) => theme.spacing[2]}; opacity: 0.3; }
+`;
+
+const SearchResultBtn = styled.button`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  width: 100%;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  background: transparent;
+  border: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.muted}; }
+  & svg { width: 16px; height: 16px; flex-shrink: 0; }
+`;
+
+const SearchResultMeta = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const SearchResultTitle = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const SearchResultSubtitle = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const SearchResultType = styled.span`
+  font-size: 10px;
+  text-transform: uppercase;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.mutedForeground + '99'};
+  flex-shrink: 0;
+`;
+
+const BreadcrumbsBar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+`;
+
+const CrumbCurrent = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.foreground};
+  & svg { width: 14px; height: 14px; }
+`;
+
+const CrumbLink = styled(Link)`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  text-decoration: none;
+  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { color: ${({ theme }) => theme.color.foreground}; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+const CrumbSeparator = styled(ChevronRight)`
+  width: 12px;
+  height: 12px;
+  color: ${({ theme }) => theme.color.mutedForeground + '80'};
+`;
+
+const CrumbIconLink = styled(Link)`
+  color: ${({ theme }) => theme.color.mutedForeground};
+  display: inline-flex;
+  align-items: center;
+  &:hover { color: ${({ theme }) => theme.color.foreground}; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+/* ── Sub-components ─────────────────────────────────────────────────── */
 
 function NavLink({ to, icon: Icon, label, tooltip, collapsed }: NavItem & { collapsed: boolean }) {
   const location = useLocation();
   const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
 
-  return (
-    <Link
-      to={to}
-      title={collapsed ? `${label} — ${tooltip}` : tooltip}
-      className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all duration-150 group ${collapsed ? 'justify-center' : ''} ${
-        active
-          ? 'bg-[#c8a449] text-[#3a2c08] shadow-md'
-          : 'text-[#c5d3cd] hover:bg-white/10 hover:text-white'
-      }`}
-    >
-      <Icon className="h-4 w-4 shrink-0" />
+  const anchor = (
+    <NavAnchor to={to} $active={active} $collapsed={collapsed}>
+      <Icon />
       {!collapsed && <span>{label}</span>}
-    </Link>
+    </NavAnchor>
   );
+
+  if (collapsed) {
+    return (
+      <Tooltip content={`${label} — ${tooltip}`} side="right">
+        {anchor}
+      </Tooltip>
+    );
+  }
+  return anchor;
 }
 
 function SidebarContent({ collapsed }: { collapsed: boolean }) {
   const { name, role, logout } = useAuth();
   const navigate = useNavigate();
-  const initials = name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'CA';
   const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
-
-  const toggleSection = (label: string) => {
+  const toggle = (label: string) =>
     setCollapsedSections(prev => ({ ...prev, [label]: !prev[label] }));
-  };
 
   return (
-    <div className="flex flex-col h-full">
-      {/* Brand */}
-      <div className={`p-4 border-b border-sidebar-border ${collapsed ? 'items-center flex flex-col' : ''}`}>
-        <div className="flex items-center gap-3">
-          <div className="grid h-9 w-9 shrink-0 place-items-center rounded-[10px] bg-[#0c372e] text-[#e0c781] font-serif font-bold text-sm shadow-lg ring-1 ring-[#e0c781]/20">
-            L
-          </div>
+    <SidebarInner>
+      <Brand $collapsed={collapsed}>
+        <BrandRow>
+          <LogoBadge>L</LogoBadge>
           {!collapsed && (
-            <div className="overflow-hidden">
-              <h1 className="text-base font-bold text-white leading-tight">Ledgr</h1>
-              <p className="text-[10px] text-[#c5d3cd] tracking-wide uppercase">Practice Management</p>
+            <div style={{ overflow: 'hidden' }}>
+              <BrandName>Ledgr</BrandName>
+              <BrandTag>Practice Management</BrandTag>
             </div>
           )}
-        </div>
-      </div>
+        </BrandRow>
+      </Brand>
 
-      {/* Nav Categories */}
-      <nav className="flex-1 p-2 space-y-1 overflow-y-auto">
+      <NavList>
         {NAV_CATEGORIES.map(cat => {
-          const filteredItems = cat.items.filter(item => !item.ownerOnly || role === 'owner');
-          if (filteredItems.length === 0) return null;
-
-          const isCollapsedSection = collapsedSections[cat.label] ?? false;
-
+          const filtered = cat.items.filter(item => !item.ownerOnly || role === 'owner');
+          if (filtered.length === 0) return null;
+          const sectionCollapsed = collapsedSections[cat.label] ?? false;
           return (
             <div key={cat.label}>
               {!collapsed && (
-                <button
-                  onClick={() => toggleSection(cat.label)}
-                  className="flex items-center justify-between w-full px-3 py-1.5 text-[10px] font-semibold text-[#c5d3cd]/60 uppercase tracking-wider hover:text-[#c5d3cd] transition-colors"
-                >
+                <CategoryHeader type="button" onClick={() => toggle(cat.label)} aria-expanded={!sectionCollapsed}>
                   <span>{cat.label}</span>
-                  <ChevronDown className={`h-3 w-3 transition-transform duration-200 ${isCollapsedSection ? '-rotate-90' : ''}`} />
-                </button>
+                  <ChevronDown style={{ transform: sectionCollapsed ? 'rotate(-90deg)' : 'none' }} />
+                </CategoryHeader>
               )}
-              {collapsed && <div className="my-1 mx-3 h-px bg-sidebar-border" />}
-              {!isCollapsedSection && (
-                <div className="space-y-0.5">
-                  {filteredItems.map(item => (
-                    <NavLink key={item.to} {...item} collapsed={collapsed} />
-                  ))}
-                </div>
+              {collapsed && <CategoryDivider />}
+              {!sectionCollapsed && (
+                <NavItems>
+                  {filtered.map(item => <NavLink key={item.to} {...item} collapsed={collapsed} />)}
+                </NavItems>
               )}
             </div>
           );
         })}
-      </nav>
+      </NavList>
 
-      {/* User Section */}
-      <div className="p-2 border-t border-sidebar-border">
-        <div className={`flex items-center ${collapsed ? 'justify-center' : 'gap-2 px-2 py-1.5'}`}>
-          <Avatar className="h-7 w-7 shrink-0">
-            <AvatarFallback className="text-xs bg-[#3d7a5f] text-white">{initials}</AvatarFallback>
-          </Avatar>
+      <UserBlock $collapsed={collapsed}>
+        <UserRow $collapsed={collapsed}>
+          <Avatar name={name || ''} size="sm" />
           {!collapsed && (
-            <div className="flex-1 overflow-hidden">
-              <p className="text-xs text-white font-medium truncate">{name}</p>
-              <span className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${ROLE_COLORS[role || 'staff'] || ROLE_COLORS.staff}`}>
-                {role}
-              </span>
-            </div>
+            <>
+              <UserMeta>
+                <UserName>{name}</UserName>
+                <Badge tone={ROLE_TONES[role || 'staff'] ?? 'neutral'} size="sm">{role}</Badge>
+              </UserMeta>
+              <Tooltip content="Sign out" side="right">
+                <SignOutBtn type="button" onClick={() => { logout(); navigate('/login'); }} aria-label="Sign out">
+                  <LogOut />
+                </SignOutBtn>
+              </Tooltip>
+            </>
           )}
-          {!collapsed && (
-            <button
-              onClick={() => { logout(); navigate('/login'); }}
-              title="Sign out"
-              className="text-[#c5d3cd] hover:text-[#e0c781] p-1"
-            >
-              <LogOut className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
+        </UserRow>
+      </UserBlock>
+    </SidebarInner>
   );
 }
 
-// ── Global Search ────────────────────────────────────────────────────────────
+/* ── Global Search ──────────────────────────────────────────────────── */
+
 interface SearchResult {
   type: 'client' | 'task' | 'document';
   id: string;
@@ -215,27 +808,30 @@ function GlobalSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
 
+  const enabled = focused || query.length >= 2;
   const { data: clients = [] } = useQuery<Array<{ id: string; name: string; email: string; phone: string }>>({
     queryKey: ['clients'],
     queryFn: () => api.get('/clients'),
     staleTime: 60_000,
+    enabled,
   });
-  const { data: tasks = [] } = useQuery<Array<{ id: string; title: string; status: string; assignee_name: string | null }>>({
+  const { data: tasks = [] } = useQuery<Array<{ id: string; title: string; status: string }>>({
     queryKey: ['tasks'],
     queryFn: () => api.get('/tasks'),
     staleTime: 60_000,
+    enabled,
   });
   const { data: documents = [] } = useQuery<Array<{ id: string; filename: string; client_name: string }>>({
     queryKey: ['documents'],
     queryFn: () => api.get('/documents'),
     staleTime: 60_000,
+    enabled,
   });
 
   const results: SearchResult[] = useMemo(() => {
     if (!query.trim() || query.length < 2) return [];
     const q = query.toLowerCase();
     const out: SearchResult[] = [];
-
     clients.forEach(c => {
       if (c.name.toLowerCase().includes(q) || c.email?.toLowerCase().includes(q) || c.phone?.includes(q)) {
         out.push({ type: 'client', id: c.id, title: c.name, subtitle: c.email || c.phone || '', url: `/clients/${c.id}` });
@@ -251,7 +847,6 @@ function GlobalSearch() {
         out.push({ type: 'document', id: d.id, title: d.filename, subtitle: d.client_name || '', url: '/documents' });
       }
     });
-
     return out.slice(0, 8);
   }, [query, clients, tasks, documents]);
 
@@ -278,69 +873,61 @@ function GlobalSearch() {
     return () => window.removeEventListener('keydown', handler);
   }, []);
 
-  const TYPE_ICONS: Record<string, React.ElementType> = {
-    client: Users, task: CheckSquare, document: FileText,
-  };
-  const TYPE_COLORS: Record<string, string> = {
-    client: 'text-blue-500', task: 'text-amber-500', document: 'text-green-500',
-  };
+  const TYPE_ICONS: Record<string, React.ElementType> = { client: Users, task: CheckSquare, document: FileText };
 
   return (
-    <div className="relative flex-1 max-w-md">
-      <div className="relative">
-        <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-        <input
+    <SearchWrap>
+      <SearchInputBox>
+        <SearchIcon aria-hidden="true" />
+        <SearchNativeInput
           ref={inputRef}
           type="text"
           value={query}
           onChange={e => setQuery(e.target.value)}
           onFocus={() => setFocused(true)}
           onBlur={() => setTimeout(() => setFocused(false), 200)}
-          placeholder="Search clients, tasks, docs...  ⌘K"
-          className="w-full h-8 pl-8 pr-8 text-sm rounded-lg border border-border bg-background text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-ring transition-all"
+          aria-label="Search clients, tasks, and documents"
+          placeholder="Search clients, tasks, docs…  ⌘K"
         />
         {query && (
-          <button onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-            <X className="h-3.5 w-3.5" />
-          </button>
+          <SearchClearBtn onClick={() => setQuery('')} aria-label="Clear search">
+            <X />
+          </SearchClearBtn>
         )}
-      </div>
+      </SearchInputBox>
 
       {showDropdown && (
-        <div className="absolute top-full left-0 right-0 mt-1 bg-card border border-border rounded-xl shadow-xl z-50 overflow-hidden">
+        <SearchDropdown>
           {results.length === 0 ? (
-            <div className="px-4 py-6 text-center text-sm text-muted-foreground">
-              <Search className="h-5 w-5 mx-auto mb-2 opacity-30" />
+            <SearchEmpty>
+              <Search />
               No results for "{query}"
-            </div>
+            </SearchEmpty>
           ) : (
-            <div className="py-1">
+            <div style={{ padding: 4 }}>
               {results.map(r => {
                 const Icon = TYPE_ICONS[r.type];
                 return (
-                  <button
-                    key={`${r.type}-${r.id}`}
-                    onMouseDown={() => handleSelect(r)}
-                    className="w-full flex items-center gap-3 px-3 py-2.5 text-left hover:bg-accent/50 transition-colors"
-                  >
-                    <Icon className={`h-4 w-4 shrink-0 ${TYPE_COLORS[r.type]}`} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm font-medium truncate">{r.title}</p>
-                      <p className="text-xs text-muted-foreground truncate">{r.subtitle}</p>
-                    </div>
-                    <span className="text-[10px] text-muted-foreground/60 uppercase font-medium shrink-0">{r.type}</span>
-                  </button>
+                  <SearchResultBtn key={`${r.type}-${r.id}`} onMouseDown={() => handleSelect(r)}>
+                    <Icon />
+                    <SearchResultMeta>
+                      <SearchResultTitle>{r.title}</SearchResultTitle>
+                      <SearchResultSubtitle>{r.subtitle}</SearchResultSubtitle>
+                    </SearchResultMeta>
+                    <SearchResultType>{r.type}</SearchResultType>
+                  </SearchResultBtn>
                 );
               })}
             </div>
           )}
-        </div>
+        </SearchDropdown>
       )}
-    </div>
+    </SearchWrap>
   );
 }
 
-// ── Breadcrumbs ──────────────────────────────────────────────────────────────
+/* ── Breadcrumbs ────────────────────────────────────────────────────── */
+
 function Breadcrumbs() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -348,24 +935,16 @@ function Breadcrumbs() {
   const crumbs = useMemo(() => {
     const path = location.pathname;
     if (path === '/') return [];
-
     const segments = path.split('/').filter(Boolean);
     const result: Array<{ label: string; href: string; icon?: React.ElementType }> = [];
-
     let currentPath = '';
     for (let i = 0; i < segments.length; i++) {
       currentPath += '/' + segments[i];
       const mapped = BREADCRUMB_MAP[currentPath];
-
-      if (mapped) {
-        result.push({ label: mapped.label, href: currentPath, icon: mapped.icon });
-      } else if (segments[i - 1] === 'clients') {
-        result.push({ label: 'Client Details', href: currentPath });
-      } else if (segments[i - 1] === 'staff') {
-        result.push({ label: 'Employee', href: currentPath });
-      }
+      if (mapped) result.push({ label: mapped.label, href: currentPath, icon: mapped.icon });
+      else if (segments[i - 1] === 'clients') result.push({ label: 'Client Details', href: currentPath });
+      else if (segments[i - 1] === 'staff') result.push({ label: 'Employee', href: currentPath });
     }
-
     return result;
   }, [location.pathname]);
 
@@ -374,122 +953,120 @@ function Breadcrumbs() {
   const canGoBack = location.pathname !== '/';
 
   return (
-    <div className="flex items-center gap-1.5 text-sm">
+    <BreadcrumbsBar>
       {canGoBack && (
-        <button
-          onClick={() => navigate(-1)}
-          title="Go back"
-          className="flex items-center gap-1 text-muted-foreground hover:text-foreground px-1.5 py-0.5 rounded-md hover:bg-accent transition-colors mr-1"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-        </button>
+        <Tooltip content="Go back">
+          <IconBtn type="button" onClick={() => navigate(-1)} aria-label="Go back">
+            <ArrowLeft />
+          </IconBtn>
+        </Tooltip>
       )}
-      <Link to="/" className="text-muted-foreground hover:text-foreground transition-colors" title="Go to Dashboard">
-        <Home className="h-3.5 w-3.5" />
-      </Link>
-      {crumbs.map((crumb, i) => (
-        <div key={crumb.href} className="flex items-center gap-1.5">
-          <ChevronRight className="h-3 w-3 text-muted-foreground/50" />
-          {i === crumbs.length - 1 ? (
-            <span className="font-medium text-foreground flex items-center gap-1.5">
-              {crumb.icon && <crumb.icon className="h-3.5 w-3.5" />}
-              {crumb.label}
-            </span>
-          ) : (
-            <Link to={crumb.href} className="text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5">
-              {crumb.icon && <crumb.icon className="h-3.5 w-3.5" />}
-              {crumb.label}
-            </Link>
-          )}
-        </div>
-      ))}
-    </div>
+      <Tooltip content="Go to Dashboard">
+        <CrumbIconLink to="/" aria-label="Dashboard"><Home /></CrumbIconLink>
+      </Tooltip>
+      {crumbs.map((crumb, i) => {
+        const isLast = i === crumbs.length - 1;
+        const CrumbIcon = crumb.icon;
+        return (
+          <div key={crumb.href} style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <CrumbSeparator />
+            {isLast ? (
+              <CrumbCurrent>{CrumbIcon && <CrumbIcon />}{crumb.label}</CrumbCurrent>
+            ) : (
+              <CrumbLink to={crumb.href}>{CrumbIcon && <CrumbIcon />}{crumb.label}</CrumbLink>
+            )}
+          </div>
+        );
+      })}
+    </BreadcrumbsBar>
   );
 }
 
-// ── Header ───────────────────────────────────────────────────────────────────
-function Header({ onMobileMenuClick }: { onMobileMenuClick: () => void }) {
+/* ── Header ─────────────────────────────────────────────────────────── */
+
+function HeaderBar({ onMobileMenuClick }: { onMobileMenuClick: () => void }) {
   const { name, role, logout } = useAuth();
   const navigate = useNavigate();
-  const initials = name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'CA';
 
   return (
-    <header className="border-b border-border bg-card/80 backdrop-blur-sm shrink-0 z-30">
-      <div className="h-14 flex items-center px-4 gap-3">
-        <button onClick={onMobileMenuClick} className="md:hidden text-muted-foreground hover:text-foreground">
-          <Menu className="h-5 w-5" />
-        </button>
+    <Header>
+      <HeaderInner>
+        <HamburgerBtn type="button" onClick={onMobileMenuClick} aria-label="Open navigation menu">
+          <Menu />
+        </HamburgerBtn>
 
-        {/* Breadcrumbs */}
-        <div className="hidden md:flex items-center flex-1 min-w-0">
+        <HiddenOnMobile>
           <Breadcrumbs />
-        </div>
+        </HiddenOnMobile>
 
-        {/* Search */}
-        <div className="hidden sm:block flex-1 md:flex-none">
+        <HiddenBelowSm>
           <GlobalSearch />
-        </div>
+        </HiddenBelowSm>
 
-        {/* Quick Actions */}
-        <div className="ml-auto flex items-center gap-1">
-          <button className="sm:hidden text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-accent transition-colors" title="Search">
-            <Search className="h-4 w-4" />
-          </button>
+        <RightCluster>
+          <Tooltip content="Notifications">
+            <NotificationBtn type="button" aria-label="Notifications">
+              <Bell />
+              <NotificationDot aria-hidden="true" />
+            </NotificationBtn>
+          </Tooltip>
 
-          <button
-            className="relative text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-accent transition-colors"
-            title="Notifications"
-          >
-            <Bell className="h-4 w-4" />
-            <span className="absolute top-1 right-1 h-2 w-2 bg-red-500 rounded-full ring-2 ring-card" />
-          </button>
-
-          {/* User avatar + dropdown */}
           <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-accent transition-colors">
-                <Avatar className="h-7 w-7">
-                  <AvatarFallback className="text-xs bg-[#3d7a5f] text-white">{initials}</AvatarFallback>
-                </Avatar>
-                <div className="hidden sm:block text-left">
-                  <p className="text-xs font-medium text-foreground leading-tight">{name}</p>
-                  <p className="text-[10px] text-muted-foreground capitalize">{role}</p>
-                </div>
-              </button>
+            <DropdownMenuTrigger>
+              <UserMenuTrigger type="button" aria-label="User menu">
+                <Avatar name={name || ''} size="sm" />
+                <UserMenuMeta>
+                  <UserMenuName>{name}</UserMenuName>
+                  <UserMenuRole>{role}</UserMenuRole>
+                </UserMenuMeta>
+              </UserMenuTrigger>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuLabel className="font-normal">
-                <p className="font-semibold">{name}</p>
-                <p className="text-xs text-muted-foreground capitalize">{role}</p>
+            <DropdownMenuContent align="end">
+              <DropdownMenuLabel>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '4px 8px', textTransform: 'none', letterSpacing: 'normal' }}>
+                  <strong style={{ fontSize: 13 }}>{name}</strong>
+                  <span style={{ fontSize: 11, textTransform: 'capitalize', color: 'inherit' }}>{role}</span>
+                </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => navigate('/settings')}>
-                <Settings className="h-4 w-4 mr-2" /> Settings
-              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate('/settings')}><Settings />Settings</DropdownMenuItem>
               {role === 'owner' && (
-                <DropdownMenuItem onClick={() => navigate('/admin')}>
-                  <Shield className="h-4 w-4 mr-2" /> Admin Panel
-                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => navigate('/admin')}><Shield />Admin Panel</DropdownMenuItem>
               )}
-              <DropdownMenuItem onClick={() => navigate('/guide')}>
-                <BookOpen className="h-4 w-4 mr-2" /> Guide
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => navigate('/support')}>
-                <MessageSquare className="h-4 w-4 mr-2" /> Support
-              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate('/guide')}><BookOpen />Guide</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate('/support')}><MessageSquare />Support</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onClick={() => { logout(); navigate('/login'); }} className="text-destructive">
-                <LogOut className="h-4 w-4 mr-2" /> Sign Out
-              </DropdownMenuItem>
+              <DropdownMenuItem destructive onSelect={() => { logout(); navigate('/login'); }}><LogOut />Sign Out</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </div>
-      </div>
-    </header>
+        </RightCluster>
+      </HeaderInner>
+    </Header>
   );
 }
 
-// ── Layout ───────────────────────────────────────────────────────────────────
+/* ── Mobile bottom nav ──────────────────────────────────────────────── */
+
+function MobileBottomNav() {
+  const location = useLocation();
+  return (
+    <BottomNav aria-label="Primary mobile navigation">
+      {MOBILE_NAV.map(({ to, icon: Icon, label }) => {
+        const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+        return (
+          <BottomNavItem key={to} to={to} $active={active} aria-current={active ? 'page' : undefined}>
+            <Icon />
+            <span>{label}</span>
+            {active && <ActiveIndicator aria-hidden="true" />}
+          </BottomNavItem>
+        );
+      })}
+    </BottomNav>
+  );
+}
+
+/* ── Layout ─────────────────────────────────────────────────────────── */
+
 export function Layout() {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem('sidebar-collapsed') === 'true');
   const [assistantOpen, setAssistantOpen] = useState(false);
@@ -502,49 +1079,39 @@ export function Layout() {
 
   useEffect(() => { setMobileOpen(false); }, [location.pathname]);
 
-  const sidebarWidth = collapsed ? 'w-16' : 'w-56';
-
   return (
-    <div className="flex h-screen bg-background overflow-hidden">
-      {/* Desktop Sidebar */}
-      <aside className={`hidden md:flex flex-col ${sidebarWidth} transition-all duration-200 bg-sidebar border-r border-sidebar-border relative shrink-0`}>
-        <div className="absolute inset-x-0 top-0 h-44 bg-[radial-gradient(circle_at_80%_0%,rgba(200,164,73,.18),transparent_55%)] pointer-events-none" />
+    <Shell>
+      <DesktopAside $collapsed={collapsed}>
         <SidebarContent collapsed={collapsed} />
-        <button
-          onClick={() => setCollapsed(c => !c)}
-          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="absolute -right-3 top-20 z-10 h-6 w-6 rounded-full bg-sidebar border border-sidebar-border flex items-center justify-center text-[#c5d3cd] hover:text-white shadow-md transition-colors"
-        >
-          {collapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronLeft className="h-3 w-3" />}
-        </button>
-      </aside>
+        <Tooltip content={collapsed ? 'Expand sidebar' : 'Collapse sidebar'} side="right">
+          <CollapseTab type="button" onClick={() => setCollapsed(c => !c)} aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}>
+            {collapsed ? <ChevronRight /> : <ChevronLeft />}
+          </CollapseTab>
+        </Tooltip>
+      </DesktopAside>
 
-      {/* Mobile Sidebar */}
-      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-        <SheetContent side="left" className="w-64 p-0 bg-sidebar border-sidebar-border">
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen} side="left" size="256px" hideCloseButton>
+        <div style={{ background: 'var(--ledgr-sidebar-bg, #0c372e)', margin: '-20px -24px', padding: '0', height: 'calc(100vh)' }}>
           <SidebarContent collapsed={false} />
-        </SheetContent>
+        </div>
       </Sheet>
 
-      {/* Main Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        <Header onMobileMenuClick={() => setMobileOpen(true)} />
-        <main className="flex-1 overflow-auto">
+      <MainCol>
+        <HeaderBar onMobileMenuClick={() => setMobileOpen(true)} />
+        <Content id="main-content" tabIndex={-1}>
           <Outlet />
-        </main>
-      </div>
+        </Content>
+      </MainCol>
 
-      {/* Floating AI Chat Button */}
-      <button
-        onClick={() => setAssistantOpen(true)}
-        title="AI Assistant"
-        className="fixed bottom-6 right-6 z-40 h-13 w-13 rounded-full bg-[#114b3f] text-white shadow-[0_8px_32px_-8px_rgba(17,75,63,0.7)] flex items-center justify-center hover:bg-[#0c372e] transition-all duration-200 hover:scale-105"
-        aria-label="Open AI Assistant"
-      >
-        <MessageSquare className="h-5 w-5" />
-      </button>
+      <MobileBottomNav />
+
+      <Tooltip content="AI Assistant" side="left">
+        <FloatingBtn type="button" onClick={() => setAssistantOpen(true)} aria-label="Open AI Assistant">
+          <MessageSquare />
+        </FloatingBtn>
+      </Tooltip>
 
       {assistantOpen && <AssistantPanel onClose={() => setAssistantOpen(false)} />}
-    </div>
+    </Shell>
   );
 }

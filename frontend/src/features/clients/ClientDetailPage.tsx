@@ -1,24 +1,231 @@
+/**
+ * ClientDetailPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
+ */
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import styled from 'styled-components';
+import {
+  Card, CardHeader, CardTitle,
+  Badge, StatusBadge, Button, Input, Label, Select,
+  Tabs, TabsList, TabsTrigger, TabsContent,
+  Dialog, Tooltip, EmptyState, Skeleton, Stack, StatCard,
+} from '@ledgr/ui';
+import {
+  Calendar as CalendarIcon, ListChecks, Receipt as ReceiptIcon, StickyNote, History,
+  AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin,
+  FileText, Clock, Trash2, IndianRupee, CheckCircle2, Activity,
+  TrendingUp, TrendingDown, Minus, Link as LinkIcon,
+} from 'lucide-react';
 import { api } from '@/api/client';
-import type { Client, ComplianceEvent, Task, Document as Doc, Note, TimelineEntry } from '@/types';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import type { Client, ComplianceEvent, Task, Document as Doc, Note, TimelineEntry, Invoice } from '@/types';
 import { useAuth } from '@/lib/auth';
-import { AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin, FileText, Clock, Trash2 } from 'lucide-react';
 import { ClientMessaging } from '@/features/communications/ClientMessaging';
+
+/* ── Constants ──────────────────────────────────────────────────────── */
 
 const CLIENT_TYPES: Record<string, string> = {
   individual: 'Individual', proprietorship: 'Proprietorship', partnership: 'Partnership',
   llp: 'LLP', pvt_ltd: 'Pvt Ltd', trust: 'Trust',
 };
+
+/* ── Layout ─────────────────────────────────────────────────────────── */
+
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
+
+const Header = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[4]};
+  flex-wrap: wrap;
+`;
+
+const HeaderIcon = styled.div`
+  width: 56px;
+  height: 56px;
+  border-radius: ${({ theme }) => theme.radii.xl};
+  background: ${({ theme }) => theme.color.primary + '15'};
+  color: ${({ theme }) => theme.color.primary};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  & svg { width: 28px; height: 28px; }
+`;
+
+const HeaderMain = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const Title = styled.h1`
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  margin: 0;
+`;
+
+const Subtitle = styled.p`
+  margin: 4px 0 0;
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const HealthChip = styled.span<{ $tone: 'success' | 'primary' | 'warning' | 'destructive' }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  padding: 4px 10px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme, $tone }) => ({
+    success:     theme.color.success + '15',
+    primary:     theme.color.primary + '15',
+    warning:     theme.color.warning + '20',
+    destructive: theme.color.destructive + '15',
+  }[$tone])};
+  color: ${({ theme, $tone }) => ({
+    success:     theme.color.success,
+    primary:     theme.color.primary,
+    warning:     theme.color.warning,
+    destructive: theme.color.destructive,
+  }[$tone])};
+  & svg { width: 12px; height: 12px; }
+  & .denom { font-weight: 400; opacity: 0.7; }
+`;
+
+const TwoCol = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-template-columns: 1fr 1fr;
+  }
+`;
+
+const FullSpan = styled.div`
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-column: 1 / -1;
+  }
+`;
+
+const InfoRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  & svg { width: 14px; height: 14px; color: ${({ theme }) => theme.color.mutedForeground}; }
+`;
+
+const InfoLabel = styled.span`
+  width: 80px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const Mono = styled.span`
+  font-family: ${({ theme }) => theme.typography.fontFamily.mono};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+`;
+
+const RowItem = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[2]} 0`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  gap: ${({ theme }) => theme.spacing[2]};
+
+  &:last-child { border-bottom: none; }
+`;
+
+const RowMeta = styled.div`
+  min-width: 0;
+  flex: 1;
+`;
+
+const RowTitle = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const RowSub = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const BarTrack = styled.div`
+  height: 8px;
+  width: 100%;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radii.full};
+  overflow: hidden;
+`;
+
+const BarFill = styled.div<{ $pct: number; $tone: 'success' | 'primary' | 'warning' | 'destructive' }>`
+  height: 100%;
+  width: ${({ $pct }) => $pct}%;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme, $tone }) => ({
+    success:     theme.color.success,
+    primary:     theme.color.primary,
+    warning:     theme.color.warning,
+    destructive: theme.color.destructive,
+  }[$tone])};
+  transition: width ${({ theme }) => theme.motion.duration.slow} ${({ theme }) => theme.motion.easing.standard};
+`;
+
+const FactorGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: ${({ theme }) => theme.spacing[2]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+`;
+
+const FactorCell = styled.div<{ $bad: boolean }>`
+  border: 1px solid ${({ theme, $bad }) => $bad ? theme.color.destructive + '33' : theme.color.border};
+  background: ${({ theme, $bad }) => $bad ? theme.color.destructive + '0A' : theme.color.muted + '30'};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+`;
+
+const Disclaimer = styled.p`
+  margin: 0;
+  text-align: center;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const FormGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+`;
+
+const FormFull = styled.div`
+  grid-column: 1 / -1;
+`;
+
+/* ── Page ───────────────────────────────────────────────────────────── */
 
 export function ClientDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -28,6 +235,8 @@ export function ClientDetailPage() {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteConfirm, setDeleteConfirm] = useState('');
+  const [portalCopied, setPortalCopied] = useState(false);
+
   const { data: client, isLoading } = useQuery<Client>({
     queryKey: ['client', id],
     queryFn: () => api.get(`/clients/${id}`),
@@ -57,186 +266,354 @@ export function ClientDetailPage() {
     queryFn: () => api.get(`/timeline?client_id=${id}`),
     enabled: !!id,
   });
+  const { data: invoices = [] } = useQuery<Invoice[]>({
+    queryKey: ['invoices', id],
+    queryFn: () => api.get(`/invoices?client_id=${id}`),
+    enabled: !!id,
+  });
 
-  if (isLoading) return <div className="p-8 text-muted-foreground">Loading client...</div>;
-  if (!client) return <div className="p-8 text-muted-foreground">Client not found</div>;
+  if (isLoading) {
+    return <Shell><Skeleton height={200} /></Shell>;
+  }
+  if (!client) {
+    return (
+      <Shell>
+        <EmptyState icon={<AlertTriangle />} title="Client not found" description="This client may have been deleted." />
+      </Shell>
+    );
+  }
+
+  /* ── Health Score ─────────────────────────────────────────────────── */
+  const overdueEvents = events.filter(e => e.status === 'overdue').length;
+  const overdueTasks = tasks.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'done').length;
+  const unpaidInvoices = invoices.filter(i => i.status !== 'paid' && i.due_on && new Date(i.due_on) < new Date()).length;
+
+  let healthScore = 100;
+  healthScore -= Math.min(overdueEvents * 8, 40);
+  healthScore -= Math.min(overdueTasks * 5, 25);
+  healthScore -= Math.min(unpaidInvoices * 10, 20);
+  if (docs.length === 0) healthScore -= 5;
+  if (timeline.length > 2) healthScore = Math.min(100, healthScore + 5);
+  healthScore = Math.max(0, healthScore);
+
+  const healthCfg =
+    healthScore >= 80 ? { label: 'Excellent',       tone: 'success'     as const, Icon: TrendingUp }   :
+    healthScore >= 60 ? { label: 'Good',            tone: 'primary'     as const, Icon: Minus }        :
+    healthScore >= 40 ? { label: 'Needs Attention', tone: 'warning'     as const, Icon: TrendingDown } :
+                        { label: 'At Risk',         tone: 'destructive' as const, Icon: TrendingDown };
+
+  const portalLink = `${window.location.origin}/portal/${client.id}`;
+  const copyPortalLink = () => {
+    navigator.clipboard.writeText(portalLink).then(() => {
+      setPortalCopied(true);
+      setTimeout(() => setPortalCopied(false), 2000);
+    });
+  };
 
   return (
-    <div className="p-8 space-y-6">
-      <div className="flex items-start gap-4">
-        <div className="h-14 w-14 rounded-xl bg-primary/10 flex items-center justify-center">
-          {client.client_type === 'individual' ? <UserIcon className="h-7 w-7 text-primary" /> : <Building2 className="h-7 w-7 text-primary" />}
-        </div>
-        <div className="flex-1">
-          <div className="flex items-center gap-3">
-            <h1 className="text-2xl font-bold">{client.name}</h1>
-            <Badge variant={client.status === 'active' ? 'default' : 'secondary'}>{client.status}</Badge>
-          </div>
-          <p className="text-muted-foreground">{CLIENT_TYPES[client.client_type]}</p>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => setEditOpen(true)}>
-            <Edit className="h-4 w-4 mr-2" /> Edit
-          </Button>
-          {role === 'owner' && (
-            <Button variant="destructive" onClick={() => setDeleteOpen(true)}>
-              <Trash2 className="h-4 w-4 mr-2" /> Delete
+    <Shell>
+      <Header>
+        <HeaderIcon>{client.client_type === 'individual' ? <UserIcon /> : <Building2 />}</HeaderIcon>
+        <HeaderMain>
+          <Stack direction="row" align="center" gap={3} wrap>
+            <Title>{client.name}</Title>
+            <Badge tone={client.status === 'active' ? 'success' : 'neutral'}>{client.status}</Badge>
+            <HealthChip $tone={healthCfg.tone}>
+              <healthCfg.Icon />
+              Health {healthScore}<span className="denom">/ 100</span>
+            </HealthChip>
+          </Stack>
+          <Subtitle>{CLIENT_TYPES[client.client_type]}</Subtitle>
+        </HeaderMain>
+        <Stack direction="row" gap={2} wrap>
+          <Tooltip content="Copy client portal link">
+            <Button variant="outline" size="sm" onClick={copyPortalLink} startIcon={portalCopied ? <CheckCircle2 /> : <LinkIcon />}>
+              <span style={{ display: 'inline-block' }}>{portalCopied ? 'Copied!' : 'Portal Link'}</span>
             </Button>
+          </Tooltip>
+          <Button variant="outline" startIcon={<Edit />} onClick={() => setEditOpen(true)}>Edit</Button>
+          {role === 'owner' && (
+            <Button variant="destructive" startIcon={<Trash2 />} onClick={() => setDeleteOpen(true)}>Delete</Button>
           )}
-        </div>
-      </div>
+        </Stack>
+      </Header>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card>
-          <CardContent className="pt-6 space-y-3 text-sm">
-            {client.pan && <div className="flex items-center gap-2"><span className="text-muted-foreground w-16">PAN</span><span className="font-mono">{client.pan}</span></div>}
-            {client.gstin && <div className="flex items-center gap-2"><span className="text-muted-foreground w-16">GSTIN</span><span className="font-mono">{client.gstin}</span></div>}
-            {client.cin && <div className="flex items-center gap-2"><span className="text-muted-foreground w-16">CIN</span><span className="font-mono">{client.cin}</span></div>}
-            {client.email && <div className="flex items-center gap-2"><Mail className="h-3.5 w-3.5 text-muted-foreground" />{client.email}</div>}
-            {client.phone && <div className="flex items-center gap-2"><Phone className="h-3.5 w-3.5 text-muted-foreground" />{client.phone}</div>}
-            {client.address && <div className="flex items-center gap-2"><MapPin className="h-3.5 w-3.5 text-muted-foreground" />{client.address}</div>}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle className="text-sm">Compliance Profile</CardTitle></CardHeader>
-          <CardContent>
-            {client.compliance_profile ? (
-              <div className="flex flex-wrap gap-2">
-                {client.compliance_profile.gst_applicable && <Badge variant="outline">GST ({client.compliance_profile.gst_scheme})</Badge>}
-                {client.compliance_profile.tds_applicable && <Badge variant="outline">TDS</Badge>}
-                {client.compliance_profile.itr_type && <Badge variant="outline">{client.compliance_profile.itr_type}</Badge>}
-                {client.compliance_profile.roc_applicable && <Badge variant="outline">ROC</Badge>}
-                {client.compliance_profile.audit_applicable && <Badge variant="outline">Audit</Badge>}
-              </div>
-            ) : <p className="text-sm text-muted-foreground">No compliance profile set</p>}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader><CardTitle className="text-sm">Quick Stats</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <div className="flex justify-between"><span className="text-muted-foreground">Upcoming deadlines</span><span className="font-medium">{events.filter(e => e.status !== 'filed').length}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Open tasks</span><span className="font-medium">{tasks.filter(t => t.status !== 'done').length}</span></div>
-            <div className="flex justify-between"><span className="text-muted-foreground">Documents</span><span className="font-medium">{docs.length}</span></div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <Tabs defaultValue="timeline" className="space-y-4">
-        <TabsList className="flex-wrap h-auto">
-          <TabsTrigger value="timeline">History</TabsTrigger>
-          <TabsTrigger value="deadlines">Deadlines ({events.length})</TabsTrigger>
-          <TabsTrigger value="tasks">Tasks ({tasks.length})</TabsTrigger>
-          <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
-          <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
-          <TabsTrigger value="messages" className="flex items-center gap-1">
-            <Mail className="h-3.5 w-3.5" /> Messages
+      <Tabs defaultValue="overview" variant="underline">
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="compliance">
+            Compliance
+            {events.filter(e => e.status !== 'filed').length > 0 && (
+              <Badge tone="warning" size="sm">{events.filter(e => e.status !== 'filed').length}</Badge>
+            )}
           </TabsTrigger>
+          <TabsTrigger value="tasks">Tasks ({tasks.filter(t => t.status !== 'done').length})</TabsTrigger>
+          <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
+          <TabsTrigger value="billing">
+            Billing
+            {invoices.filter(i => i.status !== 'paid').length > 0 && (
+              <Badge tone="warning" size="sm">{invoices.filter(i => i.status !== 'paid').length}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="communication"><Mail style={{ width: 14, height: 14 }} />Messages</TabsTrigger>
+          <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
+          <TabsTrigger value="activity"><Activity style={{ width: 14, height: 14 }} />Activity</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="timeline">
-          <Card>
-            <CardContent className="pt-6">
-              {timeline.length === 0 ? <p className="text-sm text-muted-foreground">No history yet.</p> : (
-                <div className="space-y-3">
-                  {timeline.map((t) => (
-                    <div key={t.id} className="flex items-start gap-3 py-2 border-b border-border last:border-0">
-                      <Clock className="h-4 w-4 text-muted-foreground mt-0.5 shrink-0" />
-                      <div>
-                        <p className="text-sm">{t.summary}</p>
-                        <p className="text-xs text-muted-foreground">{new Date(t.created_at).toLocaleString()} — {t.entry_type}</p>
-                      </div>
-                    </div>
-                  ))}
-                </div>
+        {/* ── Overview ── */}
+        <TabsContent value="overview">
+          <TwoCol>
+            <Card>
+              <CardHeader><CardTitle style={{ fontSize: 14 }}>Contact Information</CardTitle></CardHeader>
+              <Stack gap={3}>
+                {client.pan && <InfoRow><InfoLabel>PAN</InfoLabel><Mono>{client.pan}</Mono></InfoRow>}
+                {client.gstin && <InfoRow><InfoLabel>GSTIN</InfoLabel><Mono>{client.gstin}</Mono></InfoRow>}
+                {client.cin && <InfoRow><InfoLabel>CIN</InfoLabel><Mono>{client.cin}</Mono></InfoRow>}
+                {(client.mobile || client.phone) && (
+                  <InfoRow>
+                    <Phone />
+                    <span>{client.mobile || client.phone}</span>
+                    {client.mobile && <Badge tone="success" size="sm">WhatsApp</Badge>}
+                  </InfoRow>
+                )}
+                {client.email && <InfoRow><Mail /><span>{client.email}</span></InfoRow>}
+                {client.address && <InfoRow style={{ alignItems: 'flex-start' }}><MapPin /><span>{client.address}</span></InfoRow>}
+              </Stack>
+            </Card>
+
+            <Card>
+              <CardHeader><CardTitle style={{ fontSize: 14 }}>Compliance Profile</CardTitle></CardHeader>
+              {client.compliance_profile ? (
+                <Stack gap={3}>
+                  <Stack direction="row" gap={1} wrap>
+                    {client.compliance_profile.gst_applicable && (
+                      <Badge tone="neutral" outline size="sm">
+                        GST {client.gst_frequency ? `· ${client.gst_frequency}` : ''}
+                        {client.compliance_profile.gst_scheme ? ` · ${client.compliance_profile.gst_scheme}` : ''}
+                      </Badge>
+                    )}
+                    {client.compliance_profile.tds_applicable && <Badge tone="neutral" outline size="sm">TDS</Badge>}
+                    {client.compliance_profile.itr_type && <Badge tone="neutral" outline size="sm">{client.compliance_profile.itr_type}</Badge>}
+                    {client.compliance_profile.roc_applicable && <Badge tone="neutral" outline size="sm">ROC / MCA</Badge>}
+                    {client.compliance_profile.audit_applicable && <Badge tone="neutral" outline size="sm">Audit</Badge>}
+                  </Stack>
+                  {client.compliance_profile.notes && (
+                    <RowSub style={{ borderTop: '1px solid var(--ledgr-border)', paddingTop: 8 }}>
+                      {client.compliance_profile.notes}
+                    </RowSub>
+                  )}
+                </Stack>
+              ) : (
+                <RowSub>No compliance profile set. Edit client to configure.</RowSub>
               )}
-            </CardContent>
-          </Card>
+            </Card>
+
+            <FullSpan>
+              <Card>
+                <CardHeader><CardTitle style={{ fontSize: 14 }}>At a Glance</CardTitle></CardHeader>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
+                  <StatCard label="Open Tasks"       value={tasks.filter(t => t.status !== 'done').length} tone="warning" />
+                  <StatCard label="Overdue Filings"  value={events.filter(e => e.status === 'overdue').length} tone="destructive" />
+                  <StatCard label="Documents"        value={docs.length} tone="primary" />
+                  <StatCard label="Unpaid Invoices"  value={invoices.filter(i => i.status !== 'paid').length} tone="warning" />
+                </div>
+              </Card>
+            </FullSpan>
+
+            <FullSpan>
+              <Card>
+                <CardHeader>
+                  <CardTitle style={{ fontSize: 14, display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Client Health Score</span>
+                    <span style={{ fontSize: 18, color: `var(--ledgr-${healthCfg.tone})` }}>
+                      {healthScore}<span style={{ fontSize: 11, fontWeight: 400, color: 'var(--ledgr-muted)' }}>/100</span>
+                    </span>
+                  </CardTitle>
+                </CardHeader>
+                <Stack gap={3}>
+                  <BarTrack><BarFill $pct={healthScore} $tone={healthCfg.tone} /></BarTrack>
+                  <FactorGrid>
+                    {[
+                      { label: 'Overdue Filings',  value: overdueEvents,  bad: overdueEvents > 0,  impact: `-${Math.min(overdueEvents * 8, 40)}` },
+                      { label: 'Overdue Tasks',    value: overdueTasks,   bad: overdueTasks > 0,   impact: `-${Math.min(overdueTasks * 5, 25)}` },
+                      { label: 'Unpaid Invoices',  value: unpaidInvoices, bad: unpaidInvoices > 0, impact: `-${Math.min(unpaidInvoices * 10, 20)}` },
+                      { label: 'Documents on File', value: docs.length,    bad: docs.length === 0,  impact: docs.length > 0 ? '+0' : '-5' },
+                    ].map(f => (
+                      <FactorCell key={f.label} $bad={f.bad}>
+                        <RowSub>{f.label}</RowSub>
+                        <strong style={{ fontSize: 14, color: f.bad ? 'var(--ledgr-destructive)' : 'var(--ledgr-success)' }}>{f.value}</strong>
+                        {f.bad && f.value > 0 && <p style={{ margin: 0, fontSize: 10, color: 'var(--ledgr-destructive)' }}>{f.impact} pts</p>}
+                      </FactorCell>
+                    ))}
+                  </FactorGrid>
+                  <strong style={{ fontSize: 13, color: `var(--ledgr-${healthCfg.tone})` }}>{healthCfg.label}</strong>
+                </Stack>
+              </Card>
+            </FullSpan>
+
+            {timeline.length > 0 && (
+              <FullSpan>
+                <Card>
+                  <CardHeader><CardTitle style={{ fontSize: 14 }}>Recent Activity</CardTitle></CardHeader>
+                  <Stack gap={2}>
+                    {timeline.slice(0, 4).map(t => (
+                      <Stack key={t.id} direction="row" align="start" gap={3}>
+                        <Clock style={{ width: 14, height: 14, color: 'var(--ledgr-muted)', marginTop: 4, flexShrink: 0 }} />
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <RowTitle style={{ fontWeight: 400 }}>{t.summary}</RowTitle>
+                          <RowSub>{new Date(t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</RowSub>
+                        </div>
+                      </Stack>
+                    ))}
+                  </Stack>
+                </Card>
+              </FullSpan>
+            )}
+          </TwoCol>
         </TabsContent>
 
-        <TabsContent value="deadlines">
+        <TabsContent value="compliance">
           <Card>
-            <CardContent className="pt-6">
-              <div className="space-y-2">
+            {events.length === 0 ? (
+              <EmptyState icon={<CalendarIcon />} title="No compliance events" description="Generate deadlines from the Compliance page to populate this client's calendar." />
+            ) : (
+              <Stack gap={0}>
                 {events.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                    <div>
-                      <p className="text-sm font-medium">{e.title}</p>
-                      <p className="text-xs text-muted-foreground">Due: {e.due_date}</p>
-                    </div>
-                    <Badge variant={e.status === 'filed' ? 'default' : e.status === 'overdue' ? 'destructive' : 'secondary'}>{e.status}</Badge>
-                  </div>
+                  <RowItem key={e.id}>
+                    <RowMeta>
+                      <RowTitle>{e.title}</RowTitle>
+                      <RowSub>Due: {e.due_date}{e.filed_on ? ` · Filed: ${e.filed_on}` : ''}</RowSub>
+                    </RowMeta>
+                    <StatusBadge status={e.status} size="sm" />
+                  </RowItem>
                 ))}
-              </div>
-            </CardContent>
+              </Stack>
+            )}
           </Card>
         </TabsContent>
 
         <TabsContent value="tasks">
           <Card>
-            <CardContent className="pt-6">
-              <div className="space-y-2">
+            {tasks.length === 0 ? (
+              <EmptyState icon={<ListChecks />} title="No tasks linked" description="Tasks created for this client will show up here." />
+            ) : (
+              <Stack gap={0}>
                 {tasks.map((t) => (
-                  <div key={t.id} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                    <div>
-                      <p className="text-sm font-medium">{t.title}</p>
-                      <p className="text-xs text-muted-foreground">{t.due_date ? `Due: ${t.due_date}` : 'No due date'} — {t.priority}</p>
-                    </div>
-                    <Badge variant={t.status === 'done' ? 'default' : 'secondary'}>{t.status}</Badge>
-                  </div>
+                  <RowItem key={t.id}>
+                    <RowMeta>
+                      <RowTitle>{t.title}</RowTitle>
+                      <RowSub>
+                        {t.due_date ? `Due: ${t.due_date}` : 'No due date'} · {t.priority}
+                      </RowSub>
+                    </RowMeta>
+                    <StatusBadge status={t.status} size="sm" />
+                  </RowItem>
                 ))}
-              </div>
-            </CardContent>
+              </Stack>
+            )}
           </Card>
         </TabsContent>
 
         <TabsContent value="documents">
           <Card>
-            <CardContent className="pt-6">
-              {docs.length === 0 ? <p className="text-sm text-muted-foreground">No documents uploaded.</p> : (
-                <div className="space-y-2">
-                  {docs.map((d) => (
-                    <div key={d.id} className="flex items-center justify-between py-2 border-b border-border last:border-0">
-                      <div className="flex items-center gap-2">
-                        <FileText className="h-4 w-4 text-muted-foreground" />
-                        <div>
-                          <p className="text-sm font-medium">{d.filename}</p>
-                          <p className="text-xs text-muted-foreground">{d.doc_class || 'Unclassified'} — {d.ai_summary?.slice(0, 80) || 'No summary'}</p>
-                        </div>
-                      </div>
-                      <span className="text-xs text-muted-foreground">{new Date(d.created_at).toLocaleDateString()}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
+            {docs.length === 0 ? (
+              <EmptyState icon={<FileText />} title="No documents yet" description="Upload from the Documents page; files tagged to this client will appear here." />
+            ) : (
+              <Stack gap={0}>
+                {docs.map((d) => (
+                  <RowItem key={d.id}>
+                    <Stack direction="row" align="center" gap={2} style={{ flex: 1, minWidth: 0 }}>
+                      <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted)', flexShrink: 0 }} />
+                      <RowMeta>
+                        <RowTitle>{d.filename}</RowTitle>
+                        <RowSub>{d.doc_class ? d.doc_class.replace(/_/g, ' ') : 'Unclassified'}</RowSub>
+                      </RowMeta>
+                    </Stack>
+                    <Stack direction="row" align="center" gap={2}>
+                      {d.ai_analyzed_at && <Badge tone="success" size="sm">AI</Badge>}
+                      <RowSub>{new Date(d.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</RowSub>
+                    </Stack>
+                  </RowItem>
+                ))}
+              </Stack>
+            )}
           </Card>
+        </TabsContent>
+
+        <TabsContent value="billing">
+          <Card>
+            {invoices.length === 0 ? (
+              <EmptyState icon={<ReceiptIcon />} title="No invoices yet" description="Invoices raised against this client will appear here." />
+            ) : (
+              <Stack gap={0}>
+                {invoices.map((inv) => (
+                  <RowItem key={inv.id}>
+                    <RowMeta>
+                      <Stack direction="row" align="center" gap={2}>
+                        <IndianRupee style={{ width: 14, height: 14, color: 'var(--ledgr-muted)' }} />
+                        <RowTitle>Invoice #{inv.number}</RowTitle>
+                      </Stack>
+                      <RowSub>
+                        ₹{inv.total.toLocaleString()} · {inv.issued_on ? `Issued: ${inv.issued_on}` : 'Draft'}
+                        {inv.due_on ? ` · Due: ${inv.due_on}` : ''}
+                      </RowSub>
+                    </RowMeta>
+                    <StatusBadge status={inv.status} size="sm" />
+                  </RowItem>
+                ))}
+                <div style={{ paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <Stack direction="row" justify="between"><RowSub>Total invoiced</RowSub><strong>₹{invoices.reduce((s, i) => s + i.total, 0).toLocaleString()}</strong></Stack>
+                  <Stack direction="row" justify="between"><RowSub>Collected</RowSub><strong style={{ color: 'var(--ledgr-success)' }}>₹{invoices.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0).toLocaleString()}</strong></Stack>
+                  <Stack direction="row" justify="between"><RowSub>Outstanding</RowSub><strong style={{ color: 'var(--ledgr-warning)' }}>₹{invoices.filter(i => i.status !== 'paid').reduce((s, i) => s + i.total, 0).toLocaleString()}</strong></Stack>
+                </div>
+              </Stack>
+            )}
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="communication">
+          <ClientMessaging clientId={client.id} clientName={client.name} />
         </TabsContent>
 
         <TabsContent value="notes">
           <Card>
-            <CardContent className="pt-6">
-              {notes.length === 0 ? <p className="text-sm text-muted-foreground">No notes yet.</p> : (
-                <div className="space-y-3">
-                  {notes.map((n) => (
-                    <div key={n.id} className="py-2 border-b border-border last:border-0">
-                      <p className="text-sm whitespace-pre-wrap">{n.body}</p>
-                      <p className="text-xs text-muted-foreground mt-1">{new Date(n.created_at).toLocaleString()}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
+            {notes.length === 0 ? (
+              <EmptyState icon={<StickyNote />} title="No notes yet" description="Use notes to capture conversations, decisions, or internal context for this client." />
+            ) : (
+              <Stack gap={3}>
+                {notes.map((n) => (
+                  <div key={n.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--ledgr-border)' }}>
+                    <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap' }}>{n.body}</p>
+                    <RowSub style={{ marginTop: 4 }}>{new Date(n.created_at).toLocaleString()}</RowSub>
+                  </div>
+                ))}
+              </Stack>
+            )}
           </Card>
         </TabsContent>
 
-        <TabsContent value="messages">
-          <ClientMessaging clientId={client.id} clientName={client.name} />
+        <TabsContent value="activity">
+          <Card>
+            {timeline.length === 0 ? (
+              <EmptyState icon={<History />} title="No activity yet" description="Status changes, uploads, and communications will appear here as a timeline." />
+            ) : (
+              <Stack gap={3}>
+                {timeline.map((t) => (
+                  <Stack key={t.id} direction="row" align="start" gap={3} style={{ padding: '8px 0', borderBottom: '1px solid var(--ledgr-border)' }}>
+                    <Clock style={{ width: 16, height: 16, color: 'var(--ledgr-muted)', marginTop: 2, flexShrink: 0 }} />
+                    <div>
+                      <p style={{ margin: 0, fontSize: 14 }}>{t.summary}</p>
+                      <RowSub>{new Date(t.created_at).toLocaleString('en-IN')} · {t.entry_type}</RowSub>
+                    </div>
+                  </Stack>
+                ))}
+              </Stack>
+            )}
+          </Card>
         </TabsContent>
       </Tabs>
 
-      <p className="text-xs text-muted-foreground text-center">
-        Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals.
-      </p>
+      <Disclaimer>Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals.</Disclaimer>
 
       <EditClientDialog client={client} open={editOpen} onClose={() => setEditOpen(false)} />
       <DeleteClientDialog
@@ -250,9 +627,11 @@ export function ClientDetailPage() {
           navigate('/clients');
         }}
       />
-    </div>
+    </Shell>
   );
 }
+
+/* ── Edit Client Dialog ─────────────────────────────────────────────── */
 
 function EditClientDialog({ client, open, onClose }: { client: Client; open: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -302,68 +681,48 @@ function EditClientDialog({ client, open, onClose }: { client: Client; open: boo
   });
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Edit Client Details</DialogTitle>
-          <DialogDescription>Update the permanent client profile. History and linked work are preserved.</DialogDescription>
-        </DialogHeader>
-        <form onSubmit={(e) => { e.preventDefault(); update.mutate(); }} className="space-y-4">
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2 col-span-2">
-              <Label>Name</Label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required />
-            </div>
-            <div className="space-y-2">
+    <Dialog open={open} onOpenChange={onClose} title="Edit Client Details" description="Update the permanent client profile. History and linked work are preserved." size="md">
+      <form onSubmit={(e) => { e.preventDefault(); update.mutate(); }}>
+        <Stack gap={4}>
+          <FormGrid>
+            <FormFull><Stack gap={1}><Label>Name</Label><Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required /></Stack></FormFull>
+            <Stack gap={1}>
               <Label>Type</Label>
-              <Select value={form.client_type} onValueChange={(v) => v && setForm({ ...form, client_type: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>{Object.entries(CLIENT_TYPES).map(([k, v]) => <SelectItem key={k} value={k}>{v}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
+              <Select value={form.client_type} onChange={(v) => setForm({ ...form, client_type: v })} options={Object.entries(CLIENT_TYPES).map(([k, v]) => ({ value: k, label: v }))} />
+            </Stack>
+            <Stack gap={1}>
               <Label>Status</Label>
-              <Select value={form.status} onValueChange={(v) => v && setForm({ ...form, status: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="active">Active</SelectItem>
-                  <SelectItem value="dormant">Dormant</SelectItem>
-                  <SelectItem value="offboarded">Offboarded</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2"><Label>PAN</Label><Input value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value })} maxLength={10} /></div>
-            <div className="space-y-2"><Label>GSTIN</Label><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} maxLength={15} /></div>
-            <div className="space-y-2"><Label>CIN/LLPIN</Label><Input value={form.cin} onChange={(e) => setForm({ ...form, cin: e.target.value })} /></div>
-            <div className="space-y-2"><Label>Phone</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></div>
-            <div className="space-y-2 col-span-2"><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></div>
-            <div className="space-y-2 col-span-2"><Label>Address</Label><Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></div>
-          </div>
-          {update.isError && <p className="text-sm text-destructive">{update.error instanceof Error ? update.error.message : 'Could not update client'}</p>}
-          <div className="flex justify-end gap-2">
+              <Select value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={[
+                { value: 'active', label: 'Active' },
+                { value: 'dormant', label: 'Dormant' },
+                { value: 'offboarded', label: 'Offboarded' },
+              ]} />
+            </Stack>
+            <Stack gap={1}><Label>PAN</Label><Input value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value })} maxLength={10} /></Stack>
+            <Stack gap={1}><Label>GSTIN</Label><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} maxLength={15} /></Stack>
+            <Stack gap={1}><Label>CIN/LLPIN</Label><Input value={form.cin} onChange={(e) => setForm({ ...form, cin: e.target.value })} /></Stack>
+            <Stack gap={1}><Label>Phone</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Stack>
+            <FormFull><Stack gap={1}><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Stack></FormFull>
+            <FormFull><Stack gap={1}><Label>Address</Label><Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Stack></FormFull>
+          </FormGrid>
+          {update.isError && <RowSub style={{ color: 'var(--ledgr-destructive)' }}>{update.error instanceof Error ? update.error.message : 'Could not update client'}</RowSub>}
+          <Stack direction="row" justify="end" gap={2}>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={update.isPending}>{update.isPending ? 'Saving...' : 'Save Changes'}</Button>
-          </div>
-        </form>
-      </DialogContent>
+            <Button type="submit" loading={update.isPending}>Save Changes</Button>
+          </Stack>
+        </Stack>
+      </form>
     </Dialog>
   );
 }
 
+/* ── Delete Client Dialog ───────────────────────────────────────────── */
+
 function DeleteClientDialog({
-  client,
-  open,
-  confirm,
-  onConfirmChange,
-  onClose,
-  onDeleted,
+  client, open, confirm, onConfirmChange, onClose, onDeleted,
 }: {
-  client: Client;
-  open: boolean;
-  confirm: string;
-  onConfirmChange: (value: string) => void;
-  onClose: () => void;
-  onDeleted: () => void;
+  client: Client; open: boolean; confirm: string;
+  onConfirmChange: (value: string) => void; onClose: () => void; onDeleted: () => void;
 }) {
   const hardDelete = useMutation({
     mutationFn: () => api.post(`/settings/clients/${client.id}/delete`, { client_name_confirm: confirm }),
@@ -371,34 +730,31 @@ function DeleteClientDialog({
   });
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 text-destructive">
-            <AlertTriangle className="h-5 w-5" /> Permanently Delete Client
-          </DialogTitle>
-          <DialogDescription>
-            This permanently deletes all records for {client.name}: documents, tasks, deadlines, invoices, notes, and history. This cannot be undone.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label>Type the client name to confirm: <strong>{client.name}</strong></Label>
-            <Input value={confirm} onChange={(e) => onConfirmChange(e.target.value)} />
-          </div>
-          {hardDelete.isError && <p className="text-sm text-destructive">{hardDelete.error instanceof Error ? hardDelete.error.message : 'Could not delete client'}</p>}
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button
-              variant="destructive"
-              disabled={confirm.toLowerCase() !== client.name.toLowerCase() || hardDelete.isPending}
-              onClick={() => hardDelete.mutate()}
-            >
-              {hardDelete.isPending ? 'Deleting...' : 'Permanently Delete'}
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
+    <Dialog
+      open={open}
+      onOpenChange={onClose}
+      title={<span style={{ color: 'var(--ledgr-destructive)', display: 'inline-flex', alignItems: 'center', gap: 8 }}><AlertTriangle style={{ width: 18, height: 18 }} />Permanently Delete Client</span>}
+      description={`This permanently deletes all records for ${client.name}: documents, tasks, deadlines, invoices, notes, and history. This cannot be undone.`}
+      size="md"
+    >
+      <Stack gap={4}>
+        <Stack gap={1}>
+          <Label>Type the client name to confirm: <strong>{client.name}</strong></Label>
+          <Input value={confirm} onChange={(e) => onConfirmChange(e.target.value)} />
+        </Stack>
+        {hardDelete.isError && <RowSub style={{ color: 'var(--ledgr-destructive)' }}>{hardDelete.error instanceof Error ? hardDelete.error.message : 'Could not delete client'}</RowSub>}
+        <Stack direction="row" justify="end" gap={2}>
+          <Button variant="outline" onClick={onClose}>Cancel</Button>
+          <Button
+            variant="destructive"
+            disabled={confirm.toLowerCase() !== client.name.toLowerCase()}
+            loading={hardDelete.isPending}
+            onClick={() => hardDelete.mutate()}
+          >
+            Permanently Delete
+          </Button>
+        </Stack>
+      </Stack>
     </Dialog>
   );
 }

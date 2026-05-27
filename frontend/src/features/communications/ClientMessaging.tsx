@@ -1,21 +1,15 @@
 /**
- * ClientMessaging — draft, review, and log client communications.
- * Can be embedded in the ClientDetailPage or used standalone.
+ * ClientMessaging — fully migrated to @ledgr/ui.
  */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/api/client';
-import { Button } from '@/components/ui/button';
-import { Textarea } from '@/components/ui/textarea';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
+import styled, { css } from 'styled-components';
+import { Button, Input, Label, Textarea, Dialog, Select, Badge, EmptyState, Stack } from '@ledgr/ui';
 import {
   Mail, MessageSquare, Smartphone, Sparkles, Send, Edit2,
   CheckCircle2, Plus, Copy, Check,
 } from 'lucide-react';
+import { api } from '@/api/client';
 
 interface ClientMessage {
   id: string; client_id: string; client_name: string | null;
@@ -25,24 +19,132 @@ interface ClientMessage {
 }
 
 const TRIGGERS = [
-  { value: 'work_done',         label: '✅ Work Completed',       desc: 'Notify client their filing/work is done' },
-  { value: 'payment_reminder',  label: '💳 Payment Reminder',     desc: 'Chase outstanding invoice or fees' },
-  { value: 'doc_request',       label: '📎 Document Request',     desc: 'Ask client to share required documents' },
-  { value: 'custom',            label: '✉️ Custom Message',       desc: 'Write your own message' },
+  { value: 'work_done',         label: 'Work Completed' },
+  { value: 'payment_reminder',  label: 'Payment Reminder' },
+  { value: 'doc_request',       label: 'Document Request' },
+  { value: 'custom',            label: 'Custom Message' },
 ];
+
 const CHANNELS = [
-  { value: 'email',    label: 'Email',    icon: Mail },
-  { value: 'whatsapp', label: 'WhatsApp', icon: MessageSquare },
-  { value: 'sms',      label: 'SMS',      icon: Smartphone },
+  { value: 'email',    label: 'Email',    Icon: Mail },
+  { value: 'whatsapp', label: 'WhatsApp', Icon: MessageSquare },
+  { value: 'sms',      label: 'SMS',      Icon: Smartphone },
 ];
-const CHANNEL_COLORS: Record<string, string> = {
-  email: 'bg-blue-100 text-blue-700', whatsapp: 'bg-green-100 text-green-700', sms: 'bg-purple-100 text-purple-700',
-};
-const STATUS_COLORS: Record<string, string> = {
-  draft: 'bg-gray-100 text-gray-600', sent: 'bg-green-100 text-green-700',
+
+const CHANNEL_TONE: Record<string, 'info' | 'success' | 'primary'> = {
+  email: 'info', whatsapp: 'success', sms: 'primary',
 };
 
-// ── Single message card ───────────────────────────────────────────────────────
+/* ── Styled ─────────────────────────────────────────────────────────── */
+
+const MsgCard = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing[4]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+  transition: box-shadow ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { box-shadow: ${({ theme }) => theme.shadow.xs}; }
+`;
+
+const MsgBody = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: pre-wrap;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+`;
+
+const ContextNote = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-style: italic;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  background: ${({ theme }) => theme.color.muted + '60'};
+  padding: 4px 8px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+`;
+
+const SmallBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  padding: 4px 10px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  background: transparent;
+  color: ${({ theme }) => theme.color.foreground};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.muted}; }
+  & svg { width: 12px; height: 12px; }
+  & .check { color: ${({ theme }) => theme.color.success}; }
+`;
+
+const PrimaryBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  padding: 4px 10px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: none;
+  background: ${({ theme }) => theme.color.primary};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.primaryHover}; }
+  & svg { width: 12px; height: 12px; }
+`;
+
+const PreviewBox = styled.div<{ $channel: string }>`
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing[3]};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  ${({ theme, $channel }) => $channel === 'email' ? css`
+    background: ${theme.color.info + '0F'};
+    border: 1px solid ${theme.color.info + '33'};
+  ` : $channel === 'whatsapp' ? css`
+    background: #dcf8c6;
+    border: 1px solid #b6e092;
+  ` : css`
+    background: ${theme.color.muted};
+    border: 1px solid ${theme.color.border};
+  `}
+
+  & .subject { font-weight: 600; margin: 0 0 8px; font-size: 12px; }
+  & .body { white-space: pre-wrap; line-height: 1.6; margin: 0; }
+  & .time { text-align: right; font-size: 10px; margin: 4px 0 0; color: ${({ theme }) => theme.color.mutedForeground}; }
+`;
+
+const WarnNote = styled.div`
+  background: ${({ theme }) => theme.color.warning + '15'};
+  border: 1px solid ${({ theme }) => theme.color.warning + '40'};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.warning};
+`;
+
+const SectionHeading = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+/* ── MessageCard ────────────────────────────────────────────────────── */
+
 function MessageCard({ msg, onMarkSent, onEdit }: {
   msg: ClientMessage;
   onMarkSent: (id: string) => void;
@@ -55,71 +157,58 @@ function MessageCard({ msg, onMarkSent, onEdit }: {
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
   };
-  const Ch = CHANNELS.find(c => c.value === msg.channel)?.icon || Mail;
+  const Ch = CHANNELS.find(c => c.value === msg.channel)?.Icon || Mail;
   const triggerLabel = TRIGGERS.find(t => t.value === msg.trigger)?.label || msg.trigger;
 
   return (
-    <div className="border border-border rounded-xl p-4 space-y-3 hover:shadow-sm transition-shadow">
-      <div className="flex items-start justify-between gap-2">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className={`flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full ${CHANNEL_COLORS[msg.channel]}`}>
-            <Ch className="h-3 w-3" /> {msg.channel.charAt(0).toUpperCase() + msg.channel.slice(1)}
-          </span>
-          <span className="text-xs text-muted-foreground">{triggerLabel}</span>
+    <MsgCard>
+      <Stack direction="row" justify="between" align="start" gap={2}>
+        <Stack direction="row" align="center" gap={2} wrap>
+          <Badge tone={CHANNEL_TONE[msg.channel] ?? 'neutral'} size="sm">
+            <Ch style={{ width: 12, height: 12 }} />
+            {msg.channel.charAt(0).toUpperCase() + msg.channel.slice(1)}
+          </Badge>
+          <span style={{ fontSize: 12, color: 'var(--ledgr-muted, #6b7280)' }}>{triggerLabel}</span>
           {msg.ai_generated && (
-            <span className="flex items-center gap-1 text-xs text-primary bg-primary/10 px-1.5 py-0.5 rounded-full">
-              <Sparkles className="h-2.5 w-2.5" /> AI Draft
-            </span>
+            <Badge tone="primary" size="sm">
+              <Sparkles style={{ width: 10, height: 10 }} />AI Draft
+            </Badge>
           )}
-        </div>
-        <span className={`text-xs px-2 py-0.5 rounded-full font-medium shrink-0 ${STATUS_COLORS[msg.status]}`}>
-          {msg.status === 'sent' ? <span className="flex items-center gap-1"><CheckCircle2 className="h-3 w-3" /> Sent</span> : 'Draft'}
-        </span>
-      </div>
+        </Stack>
+        <Badge tone={msg.status === 'sent' ? 'success' : 'neutral'} size="sm">
+          {msg.status === 'sent' ? <><CheckCircle2 style={{ width: 12, height: 12 }} />Sent</> : 'Draft'}
+        </Badge>
+      </Stack>
 
-      {msg.subject && (
-        <p className="text-sm font-semibold text-foreground">{msg.subject}</p>
-      )}
+      {msg.subject && <strong style={{ fontSize: 14 }}>{msg.subject}</strong>}
 
-      <p className="text-sm text-muted-foreground whitespace-pre-wrap leading-relaxed line-clamp-4">
-        {msg.body}
-      </p>
+      <MsgBody>{msg.body}</MsgBody>
 
-      {msg.context_note && (
-        <p className="text-xs text-muted-foreground italic bg-muted/40 px-2 py-1 rounded">
-          Context: {msg.context_note}
-        </p>
-      )}
+      {msg.context_note && <ContextNote>Context: {msg.context_note}</ContextNote>}
 
-      <div className="flex items-center justify-between">
-        <span className="text-xs text-muted-foreground">
+      <Stack direction="row" justify="between" align="center">
+        <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>
           {new Date(msg.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
           {msg.sent_at && ` · Sent ${new Date(msg.sent_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}
         </span>
-        <div className="flex gap-1.5">
-          <button onClick={copy} className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-border hover:bg-accent transition-colors">
-            {copied ? <><Check className="h-3 w-3 text-success" /> Copied</> : <><Copy className="h-3 w-3" /> Copy</>}
-          </button>
+        <Stack direction="row" gap={1}>
+          <SmallBtn type="button" onClick={copy}>
+            {copied ? <><Check className="check" />Copied</> : <><Copy />Copy</>}
+          </SmallBtn>
           {msg.status === 'draft' && (
             <>
-              <button onClick={() => onEdit(msg)} className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg border border-border hover:bg-accent transition-colors">
-                <Edit2 className="h-3 w-3" /> Edit
-              </button>
-              <button
-                onClick={() => onMarkSent(msg.id)}
-                className="flex items-center gap-1 text-xs px-2 py-1 rounded-lg bg-primary text-primary-foreground hover:opacity-90 transition-opacity"
-              >
-                <Send className="h-3 w-3" /> Mark Sent
-              </button>
+              <SmallBtn type="button" onClick={() => onEdit(msg)}><Edit2 />Edit</SmallBtn>
+              <PrimaryBtn type="button" onClick={() => onMarkSent(msg.id)}><Send />Mark Sent</PrimaryBtn>
             </>
           )}
-        </div>
-      </div>
-    </div>
+        </Stack>
+      </Stack>
+    </MsgCard>
   );
 }
 
-// ── Compose / Edit dialog ─────────────────────────────────────────────────────
+/* ── ComposeDialog ──────────────────────────────────────────────────── */
+
 interface ComposeDialogProps {
   clientId: string;
   clientName: string;
@@ -156,130 +245,123 @@ function ComposeDialog({ clientId, clientName, editMsg, onClose }: ComposeDialog
     onError: () => setDrafting(false),
   });
 
-  const handleAIDraft = () => {
-    setDrafting(true);
-    aiDraft.mutate();
-  };
+  const handleAIDraft = () => { setDrafting(true); aiDraft.mutate(); };
 
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Mail className="h-5 w-5 text-primary" />
-            {isEdit ? 'Edit Message' : `New Message — ${clientName}`}
-          </DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          {!isEdit && (
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <Label className="text-xs">Channel</Label>
-                <Select value={channel} onValueChange={v => v && setChannel(v)}>
-                  <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {CHANNELS.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Message Type</Label>
-                <Select value={trigger} onValueChange={v => v && setTrigger(v)}>
-                  <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {TRIGGERS.map(t => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          )}
-
-          {!isEdit && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Context for AI (optional)</Label>
-              <Input
-                value={context}
-                onChange={e => setContext(e.target.value)}
-                placeholder="e.g. GSTR-3B for April filed, tax ₹12,400 paid · or: Invoice #INV-2026-003 ₹17,700 due"
-                className="text-sm h-9"
+    <Dialog
+      open
+      onOpenChange={onClose}
+      title={<Stack direction="row" align="center" gap={2}><Mail style={{ width: 18, height: 18, color: 'var(--ledgr-primary)' }} />{isEdit ? 'Edit Message' : `New Message — ${clientName}`}</Stack>}
+      size="lg"
+    >
+      <Stack gap={4}>
+        {!isEdit && (
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+            <Stack gap={1}>
+              <Label style={{ fontSize: 11 }}>Channel</Label>
+              <Select
+                value={channel}
+                onChange={setChannel}
+                options={CHANNELS.map(c => ({ value: c.value, label: c.label }))}
               />
-            </div>
-          )}
+            </Stack>
+            <Stack gap={1}>
+              <Label style={{ fontSize: 11 }}>Message Type</Label>
+              <Select
+                value={trigger}
+                onChange={setTrigger}
+                options={TRIGGERS}
+              />
+            </Stack>
+          </div>
+        )}
 
-          {channel === 'email' && (
-            <div className="space-y-1.5">
-              <Label className="text-xs">Subject</Label>
-              <Input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Email subject" className="text-sm h-9" />
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label className="text-xs">Message Body</Label>
-              {!isEdit && (
-                <button
-                  type="button"
-                  onClick={handleAIDraft}
-                  disabled={drafting || aiDraft.isPending}
-                  className="flex items-center gap-1 text-xs text-primary hover:underline disabled:opacity-50"
-                >
-                  <Sparkles className={`h-3 w-3 ${drafting ? 'animate-spin' : ''}`} />
-                  {drafting ? 'AI drafting…' : 'AI Draft'}
-                </button>
-              )}
-            </div>
-            <Textarea
-              value={body}
-              onChange={e => setBody(e.target.value)}
-              placeholder="Write your message here, or click AI Draft to generate one…"
-              className="min-h-36 text-sm"
+        {!isEdit && (
+          <Stack gap={1}>
+            <Label style={{ fontSize: 11 }}>Context for AI (optional)</Label>
+            <Input
+              value={context}
+              onChange={e => setContext(e.target.value)}
+              placeholder="e.g. GSTR-3B for April filed, tax ₹12,400 paid · or: Invoice #INV-2026-003 ₹17,700 due"
             />
-            <p className="text-xs text-muted-foreground">
+          </Stack>
+        )}
+
+        {channel === 'email' && (
+          <Stack gap={1}>
+            <Label style={{ fontSize: 11 }}>Subject</Label>
+            <Input value={subject} onChange={e => setSubject(e.target.value)} placeholder="Email subject" />
+          </Stack>
+        )}
+
+        <Stack gap={1}>
+          <Stack direction="row" justify="between" align="center">
+            <Label style={{ fontSize: 11 }}>Message Body</Label>
+            {!isEdit && (
+              <button
+                type="button"
+                onClick={handleAIDraft}
+                disabled={drafting || aiDraft.isPending}
+                style={{
+                  display: 'inline-flex', alignItems: 'center', gap: 4,
+                  fontSize: 12, color: 'var(--ledgr-primary)',
+                  background: 'transparent', border: 'none', cursor: 'pointer',
+                  textDecoration: drafting || aiDraft.isPending ? 'none' : 'none',
+                  opacity: drafting || aiDraft.isPending ? 0.5 : 1,
+                }}
+              >
+                <Sparkles style={{ width: 12, height: 12, animation: drafting ? 'ledgr-spin 0.6s linear infinite' : 'none' }} />
+                {drafting ? 'AI drafting…' : 'AI Draft'}
+              </button>
+            )}
+          </Stack>
+          <Textarea
+            value={body}
+            onChange={e => setBody(e.target.value)}
+            placeholder="Write your message here, or click AI Draft to generate one…"
+            rows={6}
+          />
+          {(channel === 'whatsapp' || channel === 'sms') && (
+            <p style={{ margin: 0, fontSize: 11, color: channel === 'sms' && body.length > 160 ? 'var(--ledgr-destructive)' : 'var(--ledgr-muted)' }}>
               {channel === 'whatsapp' && `${body.length} chars`}
               {channel === 'sms' && `${body.length}/160 chars`}
             </p>
-          </div>
-
-          {/* Live preview */}
-          {body.trim() && (
-            <div className="space-y-1.5">
-              <Label className="text-xs flex items-center gap-1 text-muted-foreground">
-                Preview
-                {channel === 'email' && <span className="bg-blue-100 text-blue-700 px-1.5 rounded text-[10px]">Email</span>}
-                {channel === 'whatsapp' && <span className="bg-green-100 text-green-700 px-1.5 rounded text-[10px]">WhatsApp</span>}
-                {channel === 'sms' && <span className="bg-purple-100 text-purple-700 px-1.5 rounded text-[10px]">SMS</span>}
-              </Label>
-              <div className={`rounded-xl p-3 text-sm ${channel === 'email' ? 'bg-blue-50 border border-blue-200' : channel === 'whatsapp' ? 'bg-[#dcf8c6] border border-green-200' : 'bg-gray-100 border border-gray-300'}`}>
-                {channel === 'email' && subject && (
-                  <p className="font-semibold text-foreground mb-2 text-xs">Subject: {subject}</p>
-                )}
-                <p className="whitespace-pre-wrap text-sm text-foreground leading-relaxed">{body}</p>
-                <p className="text-right text-[10px] text-muted-foreground mt-1">
-                  {new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}
-                  {channel === 'sms' && <span className={`ml-2 font-medium ${body.length > 160 ? 'text-destructive' : 'text-muted-foreground'}`}>{body.length}/160</span>}
-                </p>
-              </div>
-            </div>
           )}
+        </Stack>
 
-          <div className="bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 text-xs text-amber-700">
-            ⚠️ This message is saved as a draft. Mark it as "Sent" after you actually send it via email/WhatsApp/SMS to track the communication.
-          </div>
+        {body.trim() && (
+          <Stack gap={1}>
+            <Stack direction="row" align="center" gap={1}>
+              <Label style={{ fontSize: 11, color: 'var(--ledgr-muted)' }}>Preview</Label>
+              <Badge tone={CHANNEL_TONE[channel] ?? 'neutral'} size="sm">
+                {channel === 'email' ? 'Email' : channel === 'whatsapp' ? 'WhatsApp' : 'SMS'}
+              </Badge>
+            </Stack>
+            <PreviewBox $channel={channel}>
+              {channel === 'email' && subject && <p className="subject">Subject: {subject}</p>}
+              <p className="body">{body}</p>
+              <p className="time">{new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}</p>
+            </PreviewBox>
+          </Stack>
+        )}
 
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
-            <Button size="sm" onClick={() => saveDraft.mutate()} disabled={!body.trim() || saveDraft.isPending}>
-              {saveDraft.isPending ? 'Saving…' : isEdit ? 'Save Changes' : 'Save Draft'}
-            </Button>
-          </div>
-        </div>
-      </DialogContent>
+        <WarnNote>
+          ⚠️ This message is saved as a draft. Mark it as "Sent" after you actually send it via email/WhatsApp/SMS to track the communication.
+        </WarnNote>
+
+        <Stack direction="row" justify="end" gap={2}>
+          <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" loading={saveDraft.isPending} disabled={!body.trim()} onClick={() => saveDraft.mutate()}>
+            {isEdit ? 'Save Changes' : 'Save Draft'}
+          </Button>
+        </Stack>
+      </Stack>
     </Dialog>
   );
 }
 
-// ── Main exported component ───────────────────────────────────────────────────
+/* ── Main exported ──────────────────────────────────────────────────── */
+
 export function ClientMessaging({ clientId, clientName }: { clientId: string; clientName: string }) {
   const qc = useQueryClient();
   const [composing, setComposing] = useState(false);
@@ -299,34 +381,28 @@ export function ClientMessaging({ clientId, clientName }: { clientId: string; cl
   const sent = messages.filter(m => m.status === 'sent');
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          {drafts.length > 0 && (
-            <Badge variant="outline" className="text-xs border-warning text-warning">{drafts.length} draft{drafts.length !== 1 ? 's' : ''}</Badge>
-          )}
-          {sent.length > 0 && (
-            <Badge variant="outline" className="text-xs border-success text-success">{sent.length} sent</Badge>
-          )}
-        </div>
-        <Button size="sm" onClick={() => setComposing(true)} className="h-8 text-xs">
-          <Plus className="h-3.5 w-3.5 mr-1" /> New Message
-        </Button>
-      </div>
+    <Stack gap={4}>
+      <Stack direction="row" justify="between" align="center">
+        <Stack direction="row" align="center" gap={2}>
+          {drafts.length > 0 && <Badge tone="warning" outline size="sm">{drafts.length} draft{drafts.length !== 1 ? 's' : ''}</Badge>}
+          {sent.length > 0 && <Badge tone="success" outline size="sm">{sent.length} sent</Badge>}
+        </Stack>
+        <Button size="sm" startIcon={<Plus />} onClick={() => setComposing(true)}>New Message</Button>
+      </Stack>
 
       {isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading messages…</p>
+        <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted)' }}>Loading messages…</p>
       ) : messages.length === 0 ? (
-        <div className="text-center py-8 border border-dashed border-border rounded-xl">
-          <Mail className="h-8 w-8 text-muted-foreground/30 mx-auto mb-2" />
-          <p className="text-sm text-muted-foreground">No messages yet.</p>
-          <p className="text-xs text-muted-foreground">Create a draft to notify or remind this client.</p>
-        </div>
+        <EmptyState
+          icon={<Mail />}
+          title="No messages yet"
+          description="Create a draft to notify or remind this client."
+        />
       ) : (
-        <div className="space-y-3">
+        <Stack gap={3}>
           {drafts.length > 0 && (
             <>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Drafts</p>
+              <SectionHeading>Drafts</SectionHeading>
               {drafts.map(m => (
                 <MessageCard key={m.id} msg={m} onMarkSent={id => markSent.mutate(id)} onEdit={setEditMsg} />
               ))}
@@ -334,13 +410,13 @@ export function ClientMessaging({ clientId, clientName }: { clientId: string; cl
           )}
           {sent.length > 0 && (
             <>
-              <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mt-4">Sent</p>
+              <SectionHeading style={{ marginTop: 16 }}>Sent</SectionHeading>
               {sent.map(m => (
                 <MessageCard key={m.id} msg={m} onMarkSent={id => markSent.mutate(id)} onEdit={setEditMsg} />
               ))}
             </>
           )}
-        </div>
+        </Stack>
       )}
 
       {(composing || editMsg) && (
@@ -351,6 +427,6 @@ export function ClientMessaging({ clientId, clientName }: { clientId: string; cl
           onClose={() => { setComposing(false); setEditMsg(null); }}
         />
       )}
-    </div>
+    </Stack>
   );
 }

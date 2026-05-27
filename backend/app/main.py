@@ -1,10 +1,13 @@
+import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Header, status
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.core.database import init_db, get_session
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -34,10 +37,12 @@ app = FastAPI(title="Ledgr API", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.BACKEND_CORS_ORIGINS.split(","),
+    # Stripped + validated in config; never includes "*" in production.
+    allow_origins=settings.cors_origins,
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    # Restrict to actually-used verbs; safer than "*" for preflight diagnostics.
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 
 from app.api import auth, clients, compliance, compliance_gen, tasks, documents, invoices, notes, timeline, dashboard, settings as settings_api, ai, admin, salary, messages
@@ -46,6 +51,7 @@ from app.api.gst_filing import router as gst_filing_router
 from app.api.recurring_billing import router as recurring_billing_router
 from app.api import communication_log, reminder_templates, cycle_documents
 from app.api import document_checklist
+from app.api.portal import router as portal_router
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
@@ -69,6 +75,7 @@ app.include_router(communication_log.router, prefix="/api")
 app.include_router(reminder_templates.router, prefix="/api")
 app.include_router(cycle_documents.router, prefix="/api")
 app.include_router(document_checklist.router, prefix="/api")
+app.include_router(portal_router, prefix="/api")
 
 
 @app.get("/api/health")
@@ -77,9 +84,26 @@ async def health():
 
 
 @app.post("/api/seed")
-async def seed():
+async def seed(x_seed_token: str | None = Header(default=None, alias="X-Seed-Token")):
+    """
+    Reset & populate demo data.
+
+    Security:
+    - Disabled entirely in production unless SEED_TOKEN is configured.
+    - In any environment, requires the X-Seed-Token header to match SEED_TOKEN.
+    """
+    if settings.is_production and not settings.SEED_TOKEN:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Seed endpoint disabled. Set SEED_TOKEN to enable in production.",
+        )
+    if not settings.SEED_TOKEN or not x_seed_token or x_seed_token != settings.SEED_TOKEN:
+        # Same error whether the token is missing or wrong — no enumeration.
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
+
     from app.core.database import async_session
     from app.seed.demo_data import seed_demo_data
     async with async_session() as session:
         result = await seed_demo_data(session)
+    logger.info("seed completed", extra={"result": result})
     return result

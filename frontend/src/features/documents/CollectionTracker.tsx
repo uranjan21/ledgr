@@ -2,53 +2,609 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import type { DocumentChecklistItem, Client } from '@/types';
-import { Card, CardContent } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import styled, { css } from 'styled-components';
+import {
+  Card, Badge, Button, Input, Select, Dialog, Tooltip, Stack, EmptyState, Skeleton,
+} from '@ledgr/ui';
 import {
   ClipboardList, CheckCircle2, Clock, Bell, BanIcon, Search,
   Send, RefreshCw, Users, FileCheck, AlertTriangle, ChevronDown,
-  ChevronRight, Mail, Filter, Sparkles, Package,
+  ChevronRight, Mail, Filter, Sparkles, Package, ArrowRight,
 } from 'lucide-react';
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; icon: typeof CheckCircle2; bg: string }> = {
-  received:       { label: 'Received',       color: 'text-emerald-600', icon: CheckCircle2,  bg: 'bg-emerald-50 border-emerald-200' },
-  pending:        { label: 'Pending',         color: 'text-amber-600',   icon: Clock,         bg: 'bg-amber-50 border-amber-200' },
-  reminded:       { label: 'Reminded',        color: 'text-blue-600',    icon: Bell,          bg: 'bg-blue-50 border-blue-200' },
-  not_applicable: { label: 'N/A',             color: 'text-gray-400',    icon: BanIcon,       bg: 'bg-gray-50 border-gray-200' },
+// ── Status config ─────────────────────────────────────────────────────────────
+const STATUS_CONFIG: Record<string, {
+  label: string; tone: 'success' | 'warning' | 'info' | 'neutral';
+  icon: typeof CheckCircle2; desc: string; nextLabel: string;
+}> = {
+  received:       { label: 'Received',  tone: 'success', icon: CheckCircle2, desc: 'Document has been collected',           nextLabel: 'Reminded' },
+  pending:        { label: 'Pending',   tone: 'warning', icon: Clock,        desc: 'Waiting for client to provide',         nextLabel: 'Received' },
+  reminded:       { label: 'Reminded',  tone: 'info',    icon: Bell,         desc: 'Reminder sent, awaiting response',      nextLabel: 'N/A' },
+  not_applicable: { label: 'N/A',       tone: 'neutral', icon: BanIcon,      desc: 'Not applicable for this client',        nextLabel: 'Pending' },
 };
 
-function StatusBadgeCustom({ status }: { status: string }) {
+const STATUS_CYCLE = ['pending', 'received', 'reminded', 'not_applicable'];
+
+const STATUS_COLORS = {
+  received:       { bg: '#ecfdf5', border: '#a7f3d0', color: '#059669' },
+  pending:        { bg: '#fffbeb', border: '#fde68a', color: '#d97706' },
+  reminded:       { bg: '#eff6ff', border: '#bfdbfe', color: '#2563eb' },
+  not_applicable: { bg: '#f9fafb', border: '#e5e7eb', color: '#9ca3af' },
+};
+
+// ── Shared layout ─────────────────────────────────────────────────────────────
+const Wrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+`;
+
+// ── KPI Row ───────────────────────────────────────────────────────────────────
+const KpiGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: 768px) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+`;
+
+const KpiCard = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => theme.spacing[4]};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.surface};
+  cursor: default;
+  transition: box-shadow 150ms ease;
+
+  &:hover {
+    box-shadow: ${({ theme }) => theme.shadow.md};
+  }
+`;
+
+const KpiIcon = styled.div<{ $tone: string }>`
+  width: 40px;
+  height: 40px;
+  border-radius: ${({ theme }) => theme.radius.xl};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  svg {
+    width: 20px;
+    height: 20px;
+  }
+
+  ${({ $tone, theme }) => {
+    switch ($tone) {
+      case 'primary': return css`background: ${theme.color.primary}18; color: ${theme.color.primary};`;
+      case 'success': return css`background: ${theme.color.success}18; color: ${theme.color.success};`;
+      case 'warning': return css`background: ${theme.color.warning}18; color: ${theme.color.warning};`;
+      case 'info':    return css`background: ${theme.color.info}18;    color: ${theme.color.info};`;
+      default:        return css`background: ${theme.color.muted};      color: ${theme.color.textMuted};`;
+    }
+  }}
+`;
+
+const KpiValue = styled.p`
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.color.text};
+  font-variant-numeric: tabular-nums;
+  margin: 0 0 2px;
+`;
+
+const KpiLabel = styled.p`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 0;
+`;
+
+// ── Progress bar ──────────────────────────────────────────────────────────────
+const ProgressCard = styled(Card)`
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+`;
+
+const ProgressHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+
+  span:first-child {
+    font-size: 0.875rem;
+    font-weight: 500;
+    color: ${({ theme }) => theme.color.text};
+  }
+
+  span:last-child {
+    font-size: 0.875rem;
+    font-weight: 700;
+    color: ${({ theme }) => theme.color.primary};
+  }
+`;
+
+const ProgressTrack = styled.div`
+  width: 100%;
+  height: 8px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: 9999px;
+  overflow: hidden;
+`;
+
+const ProgressFill = styled.div<{ $pct: number }>`
+  height: 100%;
+  width: ${({ $pct }) => $pct}%;
+  background: ${({ theme }) => theme.color.success};
+  border-radius: 9999px;
+  transition: width 300ms ease;
+`;
+
+const ProgressHint = styled.p`
+  font-size: 0.625rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 4px 0 0;
+`;
+
+// ── Toolbar ───────────────────────────────────────────────────────────────────
+const Toolbar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+  flex: 1;
+  min-width: 192px;
+  max-width: 256px;
+
+  svg {
+    position: absolute;
+    left: 12px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 14px;
+    height: 14px;
+    color: ${({ theme }) => theme.color.textMuted};
+    pointer-events: none;
+  }
+`;
+
+const ViewToggle = styled.div`
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radius.lg};
+`;
+
+const ViewBtn = styled.button<{ $active: boolean }>`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: none;
+  cursor: pointer;
+  font-size: 0.75rem;
+  font-weight: 500;
+  transition: all 150ms ease;
+
+  ${({ $active, theme }) =>
+    $active
+      ? css`background: ${theme.color.surface}; box-shadow: ${theme.shadow.sm}; color: ${theme.color.text};`
+      : css`background: transparent; color: ${theme.color.textMuted}; &:hover { color: ${theme.color.text}; }`}
+
+  svg {
+    width: 14px;
+    height: 14px;
+  }
+`;
+
+// ── Status chip ───────────────────────────────────────────────────────────────
+const StatusChip = styled.span<{ $status: string }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  border: 1px solid;
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  ${({ $status }) => {
+    const c = STATUS_COLORS[$status as keyof typeof STATUS_COLORS] || STATUS_COLORS.pending;
+    return css`
+      background: ${c.bg};
+      border-color: ${c.border};
+      color: ${c.color};
+    `;
+  }}
+`;
+
+// ── Client group ──────────────────────────────────────────────────────────────
+const GroupWrap = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  overflow: hidden;
+`;
+
+const GroupHeader = styled.button`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted}60;
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background 150ms ease;
+
+  &:hover {
+    background: ${({ theme }) => theme.color.muted};
+  }
+`;
+
+const ClientAvatar = styled.div`
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radius.lg};
+  background: ${({ theme }) => theme.color.primary}18;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.color.primary};
+  flex-shrink: 0;
+`;
+
+const ClientName = styled.span`
+  font-size: 0.875rem;
+  font-weight: 600;
+  color: ${({ theme }) => theme.color.text};
+`;
+
+const ClientCount = styled.span`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin-left: 8px;
+`;
+
+const GroupProgressTrack = styled.div`
+  width: 96px;
+  height: 6px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: 9999px;
+  overflow: hidden;
+`;
+
+const GroupProgressFill = styled.div<{ $pct: number }>`
+  height: 100%;
+  width: ${({ $pct }) => $pct}%;
+  background: ${({ $pct, theme }) =>
+    $pct === 100 ? theme.color.success :
+    $pct > 50    ? theme.color.warning :
+                   theme.color.danger};
+  border-radius: 9999px;
+  transition: width 300ms ease;
+`;
+
+const PctText = styled.span`
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: ${({ theme }) => theme.color.textMuted};
+  width: 32px;
+`;
+
+const ItemRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  transition: background 150ms ease;
+
+  &:hover {
+    background: ${({ theme }) => theme.color.muted}40;
+  }
+
+  svg {
+    width: 16px;
+    height: 16px;
+    color: ${({ theme }) => theme.color.textMuted};
+    flex-shrink: 0;
+  }
+`;
+
+const ItemLabel = styled.p`
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: ${({ theme }) => theme.color.text};
+  margin: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const ItemMeta = styled.p<{ $tone?: 'success' | 'muted' }>`
+  font-size: 0.625rem;
+  margin: 2px 0 0;
+  color: ${({ $tone, theme }) =>
+    $tone === 'success' ? theme.color.success : theme.color.textMuted};
+`;
+
+const StatusCycleBtn = styled.button`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: ${({ theme }) => theme.radius.md};
+  border: none;
+  background: ${({ theme }) => theme.color.muted};
+  color: ${({ theme }) => theme.color.textMuted};
+  cursor: pointer;
+  transition: background 150ms ease;
+
+  &:hover {
+    background: ${({ theme }) => theme.color.border};
+  }
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+`;
+
+// ── Matrix view ───────────────────────────────────────────────────────────────
+const MatrixWrap = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radius.xl};
+  overflow: hidden;
+`;
+
+const MatrixScroll = styled.div`
+  overflow-x: auto;
+`;
+
+const MatrixTable = styled.table`
+  width: 100%;
+  font-size: 0.875rem;
+  border-collapse: collapse;
+`;
+
+const MatrixTh = styled.th`
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[2]}`};
+  background: ${({ theme }) => theme.color.muted}80;
+  font-size: 0.625rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: ${({ theme }) => theme.color.textMuted};
+  text-align: center;
+  min-width: 88px;
+
+  &:first-child {
+    text-align: left;
+    min-width: 176px;
+    position: sticky;
+    left: 0;
+    z-index: 10;
+    padding-left: ${({ theme }) => theme.spacing[4]};
+  }
+`;
+
+const MatrixTd = styled.td`
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[2]}`};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  text-align: center;
+
+  &:first-child {
+    position: sticky;
+    left: 0;
+    z-index: 5;
+    background: ${({ theme }) => theme.color.surface};
+    text-align: left;
+    padding-left: ${({ theme }) => theme.spacing[4]};
+  }
+`;
+
+const MatrixRow = styled.tr`
+  &:hover ${MatrixTd} {
+    background: ${({ theme }) => theme.color.muted}30;
+    &:first-child {
+      background: ${({ theme }) => theme.color.surface};
+    }
+  }
+`;
+
+const CellBtn = styled.button<{ $status: string }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radius.lg};
+  border: 2px solid;
+  cursor: pointer;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+
+  &:hover {
+    transform: scale(1.1);
+    box-shadow: ${({ theme }) => theme.shadow.md};
+  }
+
+  &:active {
+    transform: scale(0.95);
+  }
+
+  svg {
+    width: 16px;
+    height: 16px;
+  }
+
+  ${({ $status }) => {
+    const c = STATUS_COLORS[$status as keyof typeof STATUS_COLORS] || STATUS_COLORS.pending;
+    return css`
+      background: ${c.bg};
+      border-color: ${c.border};
+      color: ${c.color};
+    `;
+  }}
+`;
+
+const MatrixLegend = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing[4]};
+  padding: ${({ theme }) => `10px ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted}40;
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+`;
+
+const LegendLabel = styled.span`
+  font-size: 0.625rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: ${({ theme }) => theme.color.textMuted};
+`;
+
+const LegendItem = styled.span<{ $status: string }>`
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.6875rem;
+  color: ${({ $status }) => STATUS_COLORS[$status as keyof typeof STATUS_COLORS]?.color || '#9ca3af'};
+
+  svg {
+    width: 12px;
+    height: 12px;
+  }
+`;
+
+// ── Dialogs ───────────────────────────────────────────────────────────────────
+const InfoBanner = styled.div<{ $tone: 'success' | 'warning' | 'info' }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radius.lg};
+  font-size: 0.875rem;
+
+  svg {
+    flex-shrink: 0;
+    width: 16px;
+    height: 16px;
+  }
+
+  ${({ $tone, theme }) => {
+    switch ($tone) {
+      case 'success': return css`background: ${theme.color.success}10; color: ${theme.color.success};`;
+      case 'warning': return css`background: ${theme.color.warning}10; color: ${theme.color.warning};`;
+      case 'info':    return css`background: ${theme.color.info}10;    color: ${theme.color.info};`;
+    }
+  }}
+`;
+
+const HintText = styled.p`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 0;
+  line-height: 1.5;
+`;
+
+const ReminderDetailList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+  max-height: 192px;
+  overflow-y: auto;
+`;
+
+const ReminderDetail = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding-bottom: ${({ theme }) => theme.spacing[2]};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  font-size: 0.875rem;
+
+  &:last-child {
+    border-bottom: none;
+  }
+`;
+
+const ReminderAvatar = styled.div`
+  width: 24px;
+  height: 24px;
+  border-radius: ${({ theme }) => theme.radius.md};
+  background: ${({ theme }) => theme.color.primary}18;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.625rem;
+  font-weight: 700;
+  color: ${({ theme }) => theme.color.primary};
+  flex-shrink: 0;
+  margin-top: 2px;
+`;
+
+const StyledLabel = styled.label`
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: ${({ theme }) => theme.color.text};
+  display: block;
+  margin-bottom: 4px;
+`;
+
+// ── Loading / empty ───────────────────────────────────────────────────────────
+const LoadingWrap = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: ${({ theme }) => `${theme.spacing[12]} 0`};
+  gap: ${({ theme }) => theme.spacing[2]};
+  color: ${({ theme }) => theme.color.textMuted};
+  font-size: 0.875rem;
+
+  svg {
+    width: 16px;
+    height: 16px;
+    animation: spin 1s linear infinite;
+  }
+
+  @keyframes spin {
+    to { transform: rotate(360deg); }
+  }
+`;
+
+// ── Sub-components ────────────────────────────────────────────────────────────
+function StatusChipUI({ status }: { status: string }) {
   const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
   const Icon = cfg.icon;
   return (
-    <span className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full border ${cfg.bg} ${cfg.color}`}>
-      <Icon className="h-3 w-3" /> {cfg.label}
-    </span>
+    <StatusChip $status={status}>
+      <Icon /> {cfg.label}
+    </StatusChip>
   );
 }
 
-// ── KPI Cards ───────────────────────────────────────────────────────────
-function KpiCard({ icon: Icon, label, value, color }: {
-  icon: typeof CheckCircle2; label: string; value: number; color: string;
-}) {
-  return (
-    <div className="flex items-center gap-3 p-4 rounded-xl border border-border bg-card hover:shadow-md transition-shadow">
-      <div className={`h-10 w-10 rounded-xl ${color} flex items-center justify-center shrink-0`}>
-        <Icon className="h-5 w-5" />
-      </div>
-      <div>
-        <p className="text-2xl font-bold tabular-nums">{value}</p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-      </div>
-    </div>
-  );
-}
-
-// ── Client group (collapsible) ──────────────────────────────────────────
 function ClientGroup({ clientName, items, onUpdateStatus }: {
   clientName: string;
   items: DocumentChecklistItem[];
@@ -60,88 +616,62 @@ function ClientGroup({ clientName, items, onUpdateStatus }: {
   const pct = total > 0 ? Math.round((received / total) * 100) : 0;
 
   return (
-    <div className="border border-border rounded-xl overflow-hidden">
-      <button
-        onClick={() => setOpen(o => !o)}
-        className="w-full flex items-center justify-between px-4 py-3 bg-muted/40 hover:bg-muted/60 transition-colors text-left"
-      >
-        <div className="flex items-center gap-3">
-          <div className="h-8 w-8 rounded-lg bg-primary/10 flex items-center justify-center text-sm font-bold text-primary">
-            {clientName.charAt(0)}
-          </div>
+    <GroupWrap>
+      <GroupHeader onClick={() => setOpen(o => !o)}>
+        <Stack direction="row" gap="sm" align="center">
+          <ClientAvatar>{clientName.charAt(0)}</ClientAvatar>
           <div>
-            <span className="text-sm font-semibold">{clientName}</span>
-            <span className="text-xs text-muted-foreground ml-2">{received}/{total} received</span>
+            <ClientName>{clientName}</ClientName>
+            <ClientCount>{received}/{total} received</ClientCount>
           </div>
-        </div>
-        <div className="flex items-center gap-3">
-          {/* Progress bar */}
-          <div className="w-24 h-1.5 bg-muted rounded-full overflow-hidden">
-            <div
-              className={`h-full rounded-full transition-all ${pct === 100 ? 'bg-emerald-500' : pct > 50 ? 'bg-amber-500' : 'bg-red-400'}`}
-              style={{ width: `${pct}%` }}
-            />
-          </div>
-          <span className="text-xs font-medium text-muted-foreground w-8">{pct}%</span>
-          {open ? <ChevronDown className="h-4 w-4 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 text-muted-foreground" />}
-        </div>
-      </button>
-      {open && (
-        <div className="divide-y divide-border">
-          {items.map(item => (
-            <div key={item.id} className="flex items-center justify-between px-4 py-2.5 hover:bg-accent/30 transition-colors">
-              <div className="flex items-center gap-3 min-w-0">
-                <FileCheck className="h-4 w-4 text-muted-foreground shrink-0" />
-                <div className="min-w-0">
-                  <p className="text-sm font-medium truncate">{item.label}</p>
-                  {item.last_reminded_at && (
-                    <p className="text-[10px] text-muted-foreground">
-                      Last reminded: {new Date(item.last_reminded_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
-                    </p>
-                  )}
-                  {item.received_date && (
-                    <p className="text-[10px] text-emerald-600">
-                      Received: {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                    </p>
-                  )}
-                </div>
+        </Stack>
+        <Stack direction="row" gap="sm" align="center">
+          <GroupProgressTrack>
+            <GroupProgressFill $pct={pct} />
+          </GroupProgressTrack>
+          <PctText>{pct}%</PctText>
+          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+        </Stack>
+      </GroupHeader>
+
+      {open && items.map(item => {
+        const idx = STATUS_CYCLE.indexOf(item.status);
+        const nextStatus = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+
+        return (
+          <ItemRow key={item.id}>
+            <Stack direction="row" gap="sm" align="center" style={{ minWidth: 0, flex: 1 }}>
+              <FileCheck />
+              <div style={{ minWidth: 0 }}>
+                <ItemLabel>{item.label}</ItemLabel>
+                {item.last_reminded_at && (
+                  <ItemMeta>Last reminded: {new Date(item.last_reminded_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</ItemMeta>
+                )}
+                {item.received_date && (
+                  <ItemMeta $tone="success">Received: {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</ItemMeta>
+                )}
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <StatusBadgeCustom status={item.status} />
-                <Select value={item.status} onValueChange={(v) => onUpdateStatus(item.id, v)}>
-                  <SelectTrigger className="h-7 w-7 p-0 border-0 bg-transparent [&>svg]:hidden" title="Change status">
-                    <ChevronDown className="h-3 w-3 text-muted-foreground" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="pending">
-                      <span className="flex items-center gap-1.5"><Clock className="h-3 w-3 text-amber-600" /> Pending</span>
-                    </SelectItem>
-                    <SelectItem value="received">
-                      <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3 w-3 text-emerald-600" /> Received</span>
-                    </SelectItem>
-                    <SelectItem value="reminded">
-                      <span className="flex items-center gap-1.5"><Bell className="h-3 w-3 text-blue-600" /> Reminded</span>
-                    </SelectItem>
-                    <SelectItem value="not_applicable">
-                      <span className="flex items-center gap-1.5"><BanIcon className="h-3 w-3 text-gray-400" /> N/A</span>
-                    </SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+            </Stack>
+
+            <Stack direction="row" gap="xs" align="center">
+              <StatusChipUI status={item.status} />
+              <Tooltip content={`Click to mark as ${STATUS_CONFIG[nextStatus]?.label}`} side="left">
+                <StatusCycleBtn onClick={() => onUpdateStatus(item.id, nextStatus)}>
+                  <ChevronRight />
+                </StatusCycleBtn>
+              </Tooltip>
+            </Stack>
+          </ItemRow>
+        );
+      })}
+    </GroupWrap>
   );
 }
 
-// ── Matrix View ─────────────────────────────────────────────────────────
 function MatrixView({ items, onUpdateStatus }: {
   items: DocumentChecklistItem[];
   onUpdateStatus: (id: string, status: string) => void;
 }) {
-  // Get unique clients and doc types
   const clientMap = new Map<string, string>();
   const docTypes = new Set<string>();
   items.forEach(item => {
@@ -151,88 +681,104 @@ function MatrixView({ items, onUpdateStatus }: {
   const clients = Array.from(clientMap.entries());
   const types = Array.from(docTypes);
 
-  // Create lookup
   const lookup = new Map<string, DocumentChecklistItem>();
-  items.forEach(item => {
-    lookup.set(`${item.client_id}|${item.doc_type}`, item);
-  });
+  items.forEach(item => { lookup.set(`${item.client_id}|${item.doc_type}`, item); });
 
-  // Doc type labels
   const typeLabels: Record<string, string> = {};
   items.forEach(item => { typeLabels[item.doc_type] = item.label; });
 
-  const statusCycle = ['pending', 'received', 'reminded', 'not_applicable'];
-
   return (
-    <div className="rounded-xl border border-border overflow-hidden">
-      <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+    <MatrixWrap>
+      <MatrixScroll>
+        <MatrixTable>
           <thead>
-            <tr className="bg-muted/60">
-              <th className="px-4 py-2.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wide sticky left-0 bg-muted/60 z-10 min-w-40">
-                Client
-              </th>
+            <tr>
+              <MatrixTh>Client</MatrixTh>
               {types.map(t => (
-                <th key={t} className="px-3 py-2.5 text-center text-[10px] font-semibold text-muted-foreground uppercase tracking-wide min-w-24">
-                  {(typeLabels[t] || t).replace(/ /g, '\n').split('\n').map((line, i) => (
-                    <span key={i}>{line}<br /></span>
-                  ))}
-                </th>
+                <MatrixTh key={t}>
+                  <Tooltip content={typeLabels[t] || t} side="top">
+                    <span style={{ cursor: 'default' }}>
+                      {(typeLabels[t] || t).replace(/[()]/g, '').split(' ').map((word, i) => (
+                        <span key={i} style={{ display: 'block' }}>{word}</span>
+                      ))}
+                    </span>
+                  </Tooltip>
+                </MatrixTh>
               ))}
             </tr>
           </thead>
           <tbody>
             {clients.map(([cid, cname]) => (
-              <tr key={cid} className="border-t border-border hover:bg-accent/20 transition-colors">
-                <td className="px-4 py-2 sticky left-0 bg-card z-10">
-                  <div className="flex items-center gap-2">
-                    <div className="h-6 w-6 rounded-md bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary">
-                      {cname.charAt(0)}
-                    </div>
-                    <span className="text-sm font-medium truncate max-w-32">{cname}</span>
-                  </div>
-                </td>
+              <MatrixRow key={cid}>
+                <MatrixTd>
+                  <Stack direction="row" gap="xs" align="center">
+                    <ClientAvatar style={{ width: 24, height: 24, fontSize: '0.625rem' }}>{cname.charAt(0)}</ClientAvatar>
+                    <span style={{ fontSize: '0.875rem', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 128 }}>{cname}</span>
+                  </Stack>
+                </MatrixTd>
+
                 {types.map(t => {
                   const item = lookup.get(`${cid}|${t}`);
                   if (!item) {
-                    return <td key={t} className="px-3 py-2 text-center"><span className="text-muted-foreground/30">—</span></td>;
+                    return (
+                      <MatrixTd key={t}>
+                        <Tooltip content={`${typeLabels[t] || t} — not tracked for ${cname}`} side="top">
+                          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, color: '#d1d5db', cursor: 'default', fontSize: '1rem' }}>—</span>
+                        </Tooltip>
+                      </MatrixTd>
+                    );
                   }
+
                   const cfg = STATUS_CONFIG[item.status] || STATUS_CONFIG.pending;
                   const Icon = cfg.icon;
+                  const idx = STATUS_CYCLE.indexOf(item.status);
+                  const nextStatus = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+
                   return (
-                    <td key={t} className="px-3 py-2 text-center">
-                      <button
-                        onClick={() => {
-                          const idx = statusCycle.indexOf(item.status);
-                          const next = statusCycle[(idx + 1) % statusCycle.length];
-                          onUpdateStatus(item.id, next);
-                        }}
-                        className={`inline-flex items-center justify-center h-7 w-7 rounded-lg border transition-all hover:scale-110 ${cfg.bg}`}
-                        title={`${cfg.label} — Click to change`}
+                    <MatrixTd key={t}>
+                      <Tooltip
+                        content={`${cfg.label} — click to mark as ${STATUS_CONFIG[nextStatus]?.label}`}
+                        side="top"
                       >
-                        <Icon className={`h-3.5 w-3.5 ${cfg.color}`} />
-                      </button>
-                    </td>
+                        <CellBtn $status={item.status} onClick={() => onUpdateStatus(item.id, nextStatus)}>
+                          <Icon />
+                        </CellBtn>
+                      </Tooltip>
+                    </MatrixTd>
                   );
                 })}
-              </tr>
+              </MatrixRow>
             ))}
           </tbody>
-        </table>
-      </div>
-    </div>
+        </MatrixTable>
+      </MatrixScroll>
+
+      <MatrixLegend>
+        <LegendLabel>Legend:</LegendLabel>
+        {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
+          <LegendItem key={key} $status={key}>
+            <cfg.icon /> {cfg.label}
+          </LegendItem>
+        ))}
+      </MatrixLegend>
+    </MatrixWrap>
   );
 }
 
-// ── Main Component ──────────────────────────────────────────────────────
+// ── Main Component ────────────────────────────────────────────────────────────
 export function CollectionTracker() {
-  const [period, setPeriod] = useState('FY 2025-26');
-  const [statusFilter, setStatusFilter] = useState('all');
-  const [search, setSearch] = useState('');
-  const [viewMode, setViewMode] = useState<'list' | 'matrix'>('list');
+  const [period, setPeriod]                     = useState('FY 2025-26');
+  const [statusFilter, setStatusFilter]         = useState('all');
+  const [search, setSearch]                     = useState('');
+  const [viewMode, setViewMode]                 = useState<'list' | 'matrix'>('matrix');
   const [showGenerateDialog, setShowGenerateDialog] = useState(false);
   const [showReminderDialog, setShowReminderDialog] = useState(false);
-  const [generatePeriod, setGeneratePeriod] = useState('FY 2025-26');
+  const [generatePeriod, setGeneratePeriod]     = useState('FY 2025-26');
+  const [reminderResult, setReminderResult]     = useState<{
+    reminded_count: number; clients_notified: number;
+    details: Array<{ client_name: string; documents: string[] }>;
+  } | null>(null);
+
   const queryClient = useQueryClient();
 
   const { data: items = [], isLoading } = useQuery<DocumentChecklistItem[]>({
@@ -257,8 +803,7 @@ export function CollectionTracker() {
   });
 
   const generate = useMutation({
-    mutationFn: (body: { period: string }) =>
-      api.post('/document-checklist/generate', body),
+    mutationFn: (body: { period: string }) => api.post('/document-checklist/generate', body),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['document-checklist'] });
       setShowGenerateDialog(false);
@@ -274,12 +819,6 @@ export function CollectionTracker() {
     },
   });
 
-  const [reminderResult, setReminderResult] = useState<{
-    reminded_count: number; clients_notified: number;
-    details: Array<{ client_name: string; documents: string[] }>;
-  } | null>(null);
-
-  // Filter by search
   const filtered = search
     ? items.filter(i =>
         i.client_name?.toLowerCase().includes(search.toLowerCase()) ||
@@ -287,7 +826,6 @@ export function CollectionTracker() {
       )
     : items;
 
-  // Group by client
   const grouped = new Map<string, DocumentChecklistItem[]>();
   filtered.forEach(item => {
     const key = item.client_name || 'Unknown';
@@ -295,135 +833,144 @@ export function CollectionTracker() {
     grouped.get(key)!.push(item);
   });
 
-  // Summary counts
-  const total = items.length;
-  const received = items.filter(i => i.status === 'received').length;
-  const pending = items.filter(i => i.status === 'pending').length;
-  const reminded = items.filter(i => i.status === 'reminded').length;
-
+  const total     = items.length;
+  const received  = items.filter(i => i.status === 'received').length;
+  const pending   = items.filter(i => i.status === 'pending').length;
+  const reminded  = items.filter(i => i.status === 'reminded').length;
   const pendingItems = items.filter(i => i.status === 'pending' || i.status === 'reminded');
+  const pct = total > 0 ? Math.round((received / total) * 100) : 0;
 
   return (
-    <div className="space-y-5">
-      {/* ── KPI Row ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <KpiCard icon={Package} label="Total Required" value={total} color="bg-primary/10 text-primary" />
-        <KpiCard icon={CheckCircle2} label="Received" value={received} color="bg-emerald-100 text-emerald-600" />
-        <KpiCard icon={Clock} label="Pending" value={pending} color="bg-amber-100 text-amber-600" />
-        <KpiCard icon={Bell} label="Reminded" value={reminded} color="bg-blue-100 text-blue-600" />
-      </div>
+    <Wrap>
+      {/* KPI row */}
+      <KpiGrid>
+        <Tooltip content="Total documents tracked across all clients for this period" side="bottom">
+          <KpiCard>
+            <KpiIcon $tone="primary"><Package /></KpiIcon>
+            <div><KpiValue>{total}</KpiValue><KpiLabel>Total Required</KpiLabel></div>
+          </KpiCard>
+        </Tooltip>
+        <Tooltip content="Documents already submitted by clients" side="bottom">
+          <KpiCard>
+            <KpiIcon $tone="success"><CheckCircle2 /></KpiIcon>
+            <div><KpiValue>{received}</KpiValue><KpiLabel>Received</KpiLabel></div>
+          </KpiCard>
+        </Tooltip>
+        <Tooltip content="Documents not yet received — clients need to submit these" side="bottom">
+          <KpiCard>
+            <KpiIcon $tone="warning"><Clock /></KpiIcon>
+            <div><KpiValue>{pending}</KpiValue><KpiLabel>Pending</KpiLabel></div>
+          </KpiCard>
+        </Tooltip>
+        <Tooltip content="Reminders sent, awaiting client response" side="bottom">
+          <KpiCard>
+            <KpiIcon $tone="info"><Bell /></KpiIcon>
+            <div><KpiValue>{reminded}</KpiValue><KpiLabel>Reminded</KpiLabel></div>
+          </KpiCard>
+        </Tooltip>
+      </KpiGrid>
 
-      {/* ── Collection Rate Progress ── */}
+      {/* Collection rate progress */}
       {total > 0 && (
-        <Card>
-          <CardContent className="py-3 px-4">
-            <div className="flex items-center justify-between mb-1.5">
-              <span className="text-sm font-medium">Collection Rate</span>
-              <span className="text-sm font-bold text-primary">{Math.round((received / total) * 100)}%</span>
-            </div>
-            <div className="w-full h-2 bg-muted rounded-full overflow-hidden">
-              <div
-                className="h-full bg-emerald-500 rounded-full transition-all"
-                style={{ width: `${(received / total) * 100}%` }}
-              />
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-1">{received} of {total} documents collected for {period}</p>
-          </CardContent>
-        </Card>
+        <ProgressCard>
+          <ProgressHeader>
+            <span>Collection Rate</span>
+            <span>{pct}%</span>
+          </ProgressHeader>
+          <ProgressTrack><ProgressFill $pct={pct} /></ProgressTrack>
+          <ProgressHint>{received} of {total} documents collected for {period}</ProgressHint>
+        </ProgressCard>
       )}
 
-      {/* ── Toolbar ── */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 max-w-64">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+      {/* Toolbar */}
+      <Toolbar>
+        <SearchWrap>
+          <Search />
           <Input
             placeholder="Search client or document…"
             value={search}
             onChange={e => setSearch(e.target.value)}
-            className="pl-8 h-8 text-sm"
-          />
-        </div>
-
-        <Select value={statusFilter} onValueChange={v => setStatusFilter(v)}>
-          <SelectTrigger className="w-32 h-8 text-sm">
-            <Filter className="h-3 w-3 mr-1 text-muted-foreground" />
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
-            <SelectItem value="received">Received</SelectItem>
-            <SelectItem value="reminded">Reminded</SelectItem>
-            <SelectItem value="not_applicable">N/A</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <Select value={period} onValueChange={v => setPeriod(v)}>
-          <SelectTrigger className="w-36 h-8 text-sm">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="FY 2025-26">FY 2025-26</SelectItem>
-            <SelectItem value="FY 2024-25">FY 2024-25</SelectItem>
-            <SelectItem value="Q1 2025">Q1 2025</SelectItem>
-            <SelectItem value="Q2 2025">Q2 2025</SelectItem>
-          </SelectContent>
-        </Select>
-
-        <div className="flex gap-1 p-0.5 bg-muted rounded-lg">
-          <button
-            onClick={() => setViewMode('list')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-colors ${viewMode === 'list' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground'}`}
-            title="List view grouped by client"
-          >
-            <Users className="h-3.5 w-3.5" />
-          </button>
-          <button
-            onClick={() => setViewMode('matrix')}
-            className={`text-xs px-2.5 py-1 rounded-md transition-colors ${viewMode === 'matrix' ? 'bg-card shadow-sm text-foreground' : 'text-muted-foreground'}`}
-            title="Matrix view — clients vs documents"
-          >
-            <ClipboardList className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="flex gap-2 ml-auto">
-          <Button
-            variant="outline" size="sm"
-            onClick={() => setShowGenerateDialog(true)}
-            title="Generate document checklist for all clients"
-          >
-            <Sparkles className="h-3.5 w-3.5 mr-1.5" /> Generate Checklist
-          </Button>
-          <Button
             size="sm"
-            onClick={() => setShowReminderDialog(true)}
-            disabled={pendingItems.length === 0}
-            title="Send bulk reminders to all clients with pending documents"
-          >
-            <Send className="h-3.5 w-3.5 mr-1.5" /> Bulk Remind ({pendingItems.length})
-          </Button>
-        </div>
-      </div>
+            startAdornment={<span />}
+            style={{ paddingLeft: 32 }}
+          />
+        </SearchWrap>
 
-      {/* ── Content ── */}
+        <Select
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: 'all',            label: 'All Status' },
+            { value: 'pending',        label: 'Pending' },
+            { value: 'received',       label: 'Received' },
+            { value: 'reminded',       label: 'Reminded' },
+            { value: 'not_applicable', label: 'N/A' },
+          ]}
+          style={{ width: 144 }}
+        />
+
+        <Select
+          value={period}
+          onChange={setPeriod}
+          options={[
+            { value: 'FY 2025-26', label: 'FY 2025-26' },
+            { value: 'FY 2024-25', label: 'FY 2024-25' },
+            { value: 'Q1 2025',    label: 'Q1 2025' },
+            { value: 'Q2 2025',    label: 'Q2 2025' },
+          ]}
+          style={{ width: 144 }}
+        />
+
+        <ViewToggle>
+          <Tooltip content="Documents grouped by client, collapsible" side="bottom">
+            <ViewBtn $active={viewMode === 'list'} onClick={() => setViewMode('list')}>
+              <Users /> <span>By Client</span>
+            </ViewBtn>
+          </Tooltip>
+          <Tooltip content="All clients vs. documents — click any cell to update status" side="bottom">
+            <ViewBtn $active={viewMode === 'matrix'} onClick={() => setViewMode('matrix')}>
+              <ClipboardList /> <span>Matrix</span>
+            </ViewBtn>
+          </Tooltip>
+        </ViewToggle>
+
+        <Stack direction="row" gap="xs" style={{ marginLeft: 'auto' }}>
+          <Tooltip content="Creates standard document requirements for all active clients" side="bottom">
+            <Button variant="outline" size="sm" onClick={() => setShowGenerateDialog(true)}>
+              <Sparkles size={14} style={{ marginRight: 6 }} /> Generate Checklist
+            </Button>
+          </Tooltip>
+          <Tooltip
+            content={pendingItems.length > 0
+              ? `${pendingItems.length} pending documents across clients will be reminded`
+              : 'No pending documents to remind — all collected!'}
+            side="bottom"
+          >
+            <Button size="sm" onClick={() => setShowReminderDialog(true)} disabled={pendingItems.length === 0}>
+              <Send size={14} style={{ marginRight: 6 }} />
+              Bulk Remind
+              {pendingItems.length > 0 && (
+                <Badge tone="neutral" size="sm" style={{ marginLeft: 6 }}>{pendingItems.length}</Badge>
+              )}
+            </Button>
+          </Tooltip>
+        </Stack>
+      </Toolbar>
+
+      {/* Content */}
       {isLoading ? (
-        <div className="flex items-center justify-center py-12 gap-2 text-muted-foreground">
-          <RefreshCw className="h-4 w-4 animate-spin" /> Loading collection tracker…
-        </div>
+        <LoadingWrap><RefreshCw /> Loading collection tracker…</LoadingWrap>
       ) : items.length === 0 ? (
-        <div className="rounded-2xl border border-dashed border-border flex flex-col items-center justify-center py-16 gap-3">
-          <ClipboardList className="h-12 w-12 text-muted-foreground/20" />
-          <p className="text-muted-foreground font-medium">No document checklist found</p>
-          <p className="text-sm text-muted-foreground">Click "Generate Checklist" to create a document collection tracker for all clients.</p>
-          <Button size="sm" onClick={() => setShowGenerateDialog(true)}>
-            <Sparkles className="h-3.5 w-3.5 mr-1.5" /> Generate Now
-          </Button>
-        </div>
+        <EmptyState
+          icon={<ClipboardList size={48} />}
+          title="No document checklist found"
+          description='Click "Generate Checklist" to create a document collection tracker for all clients.'
+          action={{ label: 'Generate Now', onClick: () => setShowGenerateDialog(true) }}
+        />
       ) : viewMode === 'matrix' ? (
         <MatrixView items={filtered} onUpdateStatus={(id, status) => updateStatus.mutate({ id, status })} />
       ) : (
-        <div className="space-y-3">
+        <Stack gap="sm">
           {Array.from(grouped.entries()).map(([clientName, clientItems]) => (
             <ClientGroup
               key={clientName}
@@ -432,96 +979,84 @@ export function CollectionTracker() {
               onUpdateStatus={(id, status) => updateStatus.mutate({ id, status })}
             />
           ))}
-        </div>
+        </Stack>
       )}
 
-      {/* ── Generate Dialog ── */}
-      <Dialog open={showGenerateDialog} onOpenChange={setShowGenerateDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Sparkles className="h-5 w-5 text-primary" /> Generate Document Checklist
-            </DialogTitle>
-            <DialogDescription>
-              Create a checklist of required documents for all active clients.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-3">
-            <div>
-              <label className="text-sm font-medium">Period</label>
-              <Input value={generatePeriod} onChange={e => setGeneratePeriod(e.target.value)} placeholder="e.g. FY 2025-26" className="mt-1" />
-            </div>
-            <p className="text-xs text-muted-foreground">
-              This will generate standard document requirements (Form 16, Bank Statement, PAN, etc.) for {clients.filter(c => c.status === 'active').length} active clients.
-              Existing items for the same period won't be duplicated.
-            </p>
+      {/* Generate Dialog */}
+      <Dialog
+        open={showGenerateDialog}
+        onClose={() => setShowGenerateDialog(false)}
+        title="Generate Document Checklist"
+        size="md"
+      >
+        <Stack gap="md">
+          <div>
+            <StyledLabel>Period</StyledLabel>
+            <Input
+              value={generatePeriod}
+              onChange={e => setGeneratePeriod(e.target.value)}
+              placeholder="e.g. FY 2025-26"
+            />
           </div>
-          <div className="flex justify-end gap-2 mt-2">
+          <HintText>
+            This will generate standard document requirements (Form 16, Bank Statement, PAN, etc.) for{' '}
+            {clients.filter((c: Client) => c.status === 'active').length} active clients.
+            Existing items for the same period won't be duplicated.
+          </HintText>
+          <Stack direction="row" gap="sm" justify="flex-end">
             <Button variant="outline" onClick={() => setShowGenerateDialog(false)}>Cancel</Button>
-            <Button onClick={() => generate.mutate({ period: generatePeriod })} disabled={generate.isPending}>
-              {generate.isPending ? <><RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Generating…</> : <><Sparkles className="h-3.5 w-3.5 mr-1.5" /> Generate</>}
+            <Button onClick={() => generate.mutate({ period: generatePeriod })} loading={generate.isPending}>
+              <Sparkles size={14} style={{ marginRight: 6 }} /> Generate
             </Button>
-          </div>
-        </DialogContent>
+          </Stack>
+        </Stack>
       </Dialog>
 
-      {/* ── Bulk Remind Dialog ── */}
-      <Dialog open={showReminderDialog} onOpenChange={(open) => { setShowReminderDialog(open); if (!open) setReminderResult(null); }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Mail className="h-5 w-5 text-blue-600" /> Bulk Document Reminder
-            </DialogTitle>
-            <DialogDescription>
-              Send reminders to all clients with pending documents.
-            </DialogDescription>
-          </DialogHeader>
-
-          {reminderResult ? (
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 text-emerald-600 bg-emerald-50 px-3 py-2 rounded-lg">
-                <CheckCircle2 className="h-5 w-5" />
-                <span className="text-sm font-medium">
-                  {reminderResult.reminded_count} reminders queued for {reminderResult.clients_notified} clients
-                </span>
-              </div>
-              <div className="space-y-2 max-h-48 overflow-y-auto">
-                {reminderResult.details.map((d, i) => (
-                  <div key={i} className="flex items-start gap-2 text-sm border-b border-border pb-2 last:border-0">
-                    <div className="h-6 w-6 rounded-md bg-primary/10 flex items-center justify-center text-[10px] font-bold text-primary shrink-0 mt-0.5">
-                      {d.client_name.charAt(0)}
-                    </div>
-                    <div>
-                      <p className="font-medium text-sm">{d.client_name}</p>
-                      <p className="text-xs text-muted-foreground">{d.documents.join(', ')}</p>
-                    </div>
+      {/* Bulk Remind Dialog */}
+      <Dialog
+        open={showReminderDialog}
+        onClose={() => { setShowReminderDialog(false); setReminderResult(null); }}
+        title="Bulk Document Reminder"
+        size="md"
+      >
+        {reminderResult ? (
+          <Stack gap="md">
+            <InfoBanner $tone="success">
+              <CheckCircle2 />
+              <span>{reminderResult.reminded_count} reminders queued for {reminderResult.clients_notified} clients</span>
+            </InfoBanner>
+            <ReminderDetailList>
+              {reminderResult.details.map((d, i) => (
+                <ReminderDetail key={i}>
+                  <ReminderAvatar>{d.client_name.charAt(0)}</ReminderAvatar>
+                  <div>
+                    <p style={{ fontSize: '0.875rem', fontWeight: 500, margin: '0 0 2px' }}>{d.client_name}</p>
+                    <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: 0 }}>{d.documents.join(', ')}</p>
                   </div>
-                ))}
-              </div>
-              <Button className="w-full" onClick={() => { setShowReminderDialog(false); setReminderResult(null); }}>Done</Button>
-            </div>
-          ) : (
-            <>
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 text-amber-600 bg-amber-50 px-3 py-2 rounded-lg">
-                  <AlertTriangle className="h-4 w-4" />
-                  <span className="text-sm">{pendingItems.length} pending documents across multiple clients</span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  This will mark all pending/reminded items as "reminded" and log the reminder timestamp.
-                  In production, this would trigger WhatsApp/Email notifications to each client.
-                </p>
-              </div>
-              <div className="flex justify-end gap-2 mt-2">
-                <Button variant="outline" onClick={() => setShowReminderDialog(false)}>Cancel</Button>
-                <Button onClick={() => bulkRemind.mutate({})} disabled={bulkRemind.isPending}>
-                  {bulkRemind.isPending ? <><RefreshCw className="h-3.5 w-3.5 mr-1.5 animate-spin" /> Sending…</> : <><Send className="h-3.5 w-3.5 mr-1.5" /> Send Reminders</>}
-                </Button>
-              </div>
-            </>
-          )}
-        </DialogContent>
+                </ReminderDetail>
+              ))}
+            </ReminderDetailList>
+            <Button fullWidth onClick={() => { setShowReminderDialog(false); setReminderResult(null); }}>Done</Button>
+          </Stack>
+        ) : (
+          <Stack gap="md">
+            <InfoBanner $tone="warning">
+              <AlertTriangle />
+              <span>{pendingItems.length} pending documents across multiple clients</span>
+            </InfoBanner>
+            <HintText>
+              This will mark all pending/reminded items as "reminded" and log the reminder timestamp.
+              In production, this would trigger WhatsApp/Email notifications to each client.
+            </HintText>
+            <Stack direction="row" gap="sm" justify="flex-end">
+              <Button variant="outline" onClick={() => setShowReminderDialog(false)}>Cancel</Button>
+              <Button onClick={() => bulkRemind.mutate({})} loading={bulkRemind.isPending}>
+                <Send size={14} style={{ marginRight: 6 }} /> Send Reminders
+              </Button>
+            </Stack>
+          </Stack>
+        )}
       </Dialog>
-    </div>
+    </Wrap>
   );
 }

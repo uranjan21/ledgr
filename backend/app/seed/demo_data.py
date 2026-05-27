@@ -1,3 +1,4 @@
+import random
 from datetime import date, datetime, timedelta, timezone
 from uuid import uuid4
 
@@ -5,20 +6,26 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.security import hash_password
+from app.models.audit_log import AuditLog
+from app.models.automation_rule import AutomationRule
 from app.models.client import Client
 from app.models.communication_log import CommunicationLog
 from app.models.compliance import ComplianceProfile
 from app.models.cycle_document_link import CycleDocumentLink
 from app.models.document import Document
+from app.models.document_checklist import DocumentChecklist
 from app.models.firm import Firm
 from app.models.gst_filing import GSTFilingCycle
 from app.models.invoice import Invoice
 from app.models.note import Note
+from app.models.office import Office
+from app.models.project import Project
 from app.models.recurring_billing import RecurringBilling
+from app.models.reminder_config import ReminderConfig
 from app.models.reminder_template import ReminderTemplate
 from app.models.salary import SalaryRecord
-from app.models.document_checklist import DocumentChecklist
 from app.models.task import Task
+from app.models.task_template import TaskTemplate
 from app.models.timeline import TimelineEntry
 from app.models.user import User
 from app.services.deadline_engine import generate_deadlines_for_client
@@ -29,6 +36,10 @@ DEMO_PASSWORD = "demo1234"
 
 def _utc(days_ago: int = 0, hours_ago: int = 0) -> datetime:
     return datetime.now(timezone.utc) - timedelta(days=days_ago, hours=hours_ago)
+
+
+def _rd(lo: int, hi: int) -> int:
+    return random.randint(lo, hi)
 
 
 async def seed_demo_data(session: AsyncSession) -> dict:
@@ -53,6 +64,37 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     staff1 = User(firm_id=firm.id, name="Priya Mehta", email="priya@cadesk.in", role="staff", password_hash=hash_password("staff1234"))
     staff2 = User(firm_id=firm.id, name="Amit Verma", email="amit@cadesk.in", role="maintainer", password_hash=hash_password("amit1234"))
     session.add_all([owner, staff1, staff2])
+    await session.flush()
+
+    # ── Offices / Branches ────────────────────────────────────────────────────
+    office_hq = Office(
+        firm_id=firm.id,
+        name="Sharma & Associates — HQ",
+        address="101 MG Road, Bengaluru 560001",
+        city="Bengaluru",
+        phone="9876543200",
+        gstin="29AABCS1234A1Z5",
+        is_primary=True,
+    )
+    office_branch = Office(
+        firm_id=firm.id,
+        name="Whitefield Branch",
+        address="42 Prestige Tech Park, Whitefield, Bengaluru 560066",
+        city="Bengaluru",
+        phone="9876543201",
+        gstin=None,
+        is_primary=False,
+    )
+    office_mysore = Office(
+        firm_id=firm.id,
+        name="Mysore Liaison Office",
+        address="18 Sayyaji Rao Road, Mysore 570001",
+        city="Mysore",
+        phone="9876543202",
+        gstin=None,
+        is_primary=False,
+    )
+    session.add_all([office_hq, office_branch, office_mysore])
     await session.flush()
 
     # ── Clients (12 diverse clients) ─────────────────────────────────────────
@@ -197,6 +239,38 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     for c in client_objs:
         await generate_deadlines_for_client(c.id, firm.id, session)
 
+    # ── Projects ──────────────────────────────────────────────────────────────
+    project_gst = Project(
+        firm_id=firm.id,
+        name="GST FY 2025-26",
+        description="Monthly GSTR-3B & GSTR-1 filings for all GST-registered clients for the financial year 2025-26.",
+        color="#114b3f",
+        status="active",
+    )
+    project_audit = Project(
+        firm_id=firm.id,
+        name="Tax Audit Season 2025-26",
+        description="Statutory and tax audit engagements for all applicable clients — Gupta Tech, Patel LLP, Ravi Constructions, Sunrise Pharma.",
+        color="#c8a449",
+        status="active",
+    )
+    project_roc = Project(
+        firm_id=firm.id,
+        name="ROC Annual Compliance Q1",
+        description="ROC filings: AOC-4, MGT-7 and DIR-3 KYC for all Pvt Ltd and LLP clients.",
+        color="#3d7a5f",
+        status="active",
+    )
+    project_itr = Project(
+        firm_id=firm.id,
+        name="ITR Filing Season AY 2025-26",
+        description="Income Tax Return filings for all individual and non-corporate clients for AY 2025-26.",
+        color="#b5532a",
+        status="active",
+    )
+    session.add_all([project_gst, project_audit, project_roc, project_itr])
+    await session.flush()
+
     # ── Reminder Templates ───────────────────────────────────────────────────
     templates = [
         ReminderTemplate(
@@ -229,7 +303,6 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     cycles: list[GSTFilingCycle] = []
 
-    # Current month cycles — various statuses for monthly clients
     status_sequence = ["pending_data", "data_requested", "data_received", "data_verified", "filing_in_progress", "filed", "pending_data", "data_requested"]
     doc_sequence = ["not_received", "not_received", "received", "received", "received", "received", "not_received", "partially_received"]
     for i, client in enumerate(monthly_clients):
@@ -252,7 +325,6 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         await session.flush()
         cycles.append(cycle)
 
-    # Previous month — all filed
     for client in monthly_clients:
         cycle = GSTFilingCycle(
             firm_id=firm.id, client_id=client.id,
@@ -268,7 +340,6 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         await session.flush()
         cycles.append(cycle)
 
-    # Quarterly cycles
     q_statuses = ["data_received", "pending_data"]
     for i, client in enumerate(quarterly_clients):
         cycle = GSTFilingCycle(
@@ -291,16 +362,10 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         if cycle.reminder_count == 0:
             continue
         client = next(c for c in client_objs if c.id == cycle.client_id)
-
         for r in range(min(cycle.reminder_count, 3)):
             days_back = (cycle.reminder_count - r) * 5
             responded = (cycle.status in ("data_received", "data_verified", "filing_in_progress", "filed") and r == cycle.reminder_count - 1)
-            msg = templates[min(r, 2)].body_template.replace(
-                "{client_name}", client.name
-            ).replace("{period}", cycle.period).replace(
-                "{frequency}", cycle.frequency
-            ).replace("{return_type}", cycle.return_type or "GST return")
-
+            msg = templates[min(r, 2)].body_template.replace("{client_name}", client.name).replace("{period}", cycle.period).replace("{frequency}", cycle.frequency).replace("{return_type}", cycle.return_type or "GST return")
             log = CommunicationLog(
                 firm_id=firm.id, cycle_id=cycle.id, client_id=client.id,
                 channel=client.preferred_communication_channel or "whatsapp",
@@ -333,7 +398,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         for j, (fname, mime, size, doc_class) in enumerate(doc_names[:3 if i < 4 else 2]):
             doc = Document(
                 firm_id=firm.id, client_id=client.id,
-                filename=fname.replace("May2026", cycle.period if cycles else "2026-05"),
+                filename=fname.replace("May2026", current_period),
                 storage_path=f"/uploads/{firm.id}/{client.id}/{fname}",
                 mime_type=mime, size=size, doc_class=doc_class,
                 uploaded_by=owner.id,
@@ -346,7 +411,6 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     await session.commit()
 
-    # Link documents to cycles that have received data
     doc_idx = 0
     for cycle in cycles:
         if cycle.doc_status in ("received", "partially_received") and doc_idx < len(docs):
@@ -380,32 +444,272 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     await session.commit()
 
-    # ── Tasks ────────────────────────────────────────────────────────────────
+    # ── Tasks (rich: all 5 statuses, checklists, tags, multi-assignee, projects) ──
     tasks_data = [
-        {"title": "Collect sales data for GSTR-1", "client_idx": 0, "status": "waiting_client", "priority": "high", "due_date": today + timedelta(days=2)},
-        {"title": "Prepare GSTR-3B working", "client_idx": 0, "status": "todo", "priority": "high", "due_date": today + timedelta(days=5)},
-        {"title": "Review TDS computation", "client_idx": 1, "status": "in_progress", "priority": "med", "due_date": today + timedelta(days=3)},
-        {"title": "File Form 16 for employees", "client_idx": 1, "status": "todo", "priority": "high", "due_date": today + timedelta(days=10)},
-        {"title": "Prepare audit working papers", "client_idx": 2, "status": "in_progress", "priority": "high", "due_date": today - timedelta(days=2)},
-        {"title": "Collect investment proofs", "client_idx": 3, "status": "waiting_client", "priority": "low", "due_date": today + timedelta(days=30)},
-        {"title": "Reconcile GST Input Credit", "client_idx": 4, "status": "todo", "priority": "med", "due_date": today + timedelta(days=7)},
-        {"title": "Prepare trust accounts", "client_idx": 5, "status": "todo", "priority": "med", "due_date": today + timedelta(days=15)},
-        {"title": "File ROC AOC-4", "client_idx": 6, "status": "todo", "priority": "urgent", "due_date": today - timedelta(days=5)},
-        {"title": "Quarterly GST return - Meera", "client_idx": 7, "status": "todo", "priority": "med", "due_date": today + timedelta(days=8)},
-        {"title": "Bank reconciliation", "client_idx": 1, "status": "done", "priority": "med", "due_date": today - timedelta(days=1)},
-        {"title": "Respond to GST notice", "client_idx": 0, "status": "todo", "priority": "urgent", "due_date": today + timedelta(days=1)},
-        {"title": "Follow up on pending documents", "client_idx": 9, "status": "todo", "priority": "high", "due_date": today + timedelta(days=2)},
-        {"title": "Verify ITC claims Q4", "client_idx": 8, "status": "in_progress", "priority": "high", "due_date": today + timedelta(days=4)},
-        {"title": "Prepare ITR-2 for Neha", "client_idx": 10, "status": "waiting_client", "priority": "low", "due_date": today + timedelta(days=45)},
-        {"title": "Monthly GST reconciliation", "client_idx": 11, "status": "todo", "priority": "med", "due_date": today + timedelta(days=6)},
+        # GST Project tasks
+        {
+            "title": "Collect sales data for GSTR-1 — Sharma Traders",
+            "client_idx": 0, "project": project_gst,
+            "status": "waiting_client", "priority": "high",
+            "due_date": today + timedelta(days=2),
+            "tags": ["GST", "monthly"],
+            "assignee_ids": [str(owner.id), str(staff1.id)],
+            "checklist": [
+                {"id": "1", "text": "Sales register for the month", "done": False},
+                {"id": "2", "text": "B2B invoices above ₹2.5L", "done": True},
+                {"id": "3", "text": "Credit notes issued", "done": False},
+            ],
+        },
+        {
+            "title": "Prepare GSTR-3B working — Sharma Traders",
+            "client_idx": 0, "project": project_gst,
+            "status": "todo", "priority": "high",
+            "due_date": today + timedelta(days=5),
+            "tags": ["GST", "filing"],
+            "checklist": [
+                {"id": "1", "text": "Verify ITC from GSTR-2B", "done": False},
+                {"id": "2", "text": "Reconcile with books", "done": False},
+                {"id": "3", "text": "Prepare tax computation sheet", "done": False},
+                {"id": "4", "text": "Get CA review sign-off", "done": False},
+            ],
+        },
+        {
+            "title": "File GSTR-3B — Gupta Technologies",
+            "client_idx": 1, "project": project_gst,
+            "status": "in_progress", "priority": "high",
+            "due_date": today + timedelta(days=3),
+            "tags": ["GST", "filing", "urgent"],
+            "assignee_ids": [str(owner.id)],
+            "checklist": [
+                {"id": "1", "text": "Login to GST portal", "done": True},
+                {"id": "2", "text": "Fill GSTR-3B values", "done": True},
+                {"id": "3", "text": "Submit and pay tax", "done": False},
+                {"id": "4", "text": "Download ARN", "done": False},
+            ],
+        },
+        {
+            "title": "Monthly GST reconciliation — TechnoServe",
+            "client_idx": 11, "project": project_gst,
+            "status": "in_review", "priority": "med",
+            "due_date": today + timedelta(days=6),
+            "tags": ["GST", "review"],
+            "assignee_ids": [str(staff1.id), str(staff2.id)],
+            "checklist": [
+                {"id": "1", "text": "Compare GSTR-2B vs books", "done": True},
+                {"id": "2", "text": "Flag mismatches", "done": True},
+                {"id": "3", "text": "Send mismatch report to client", "done": False},
+            ],
+        },
+        # Audit Project tasks
+        {
+            "title": "Prepare audit working papers — Patel & Sons LLP",
+            "client_idx": 2, "project": project_audit,
+            "status": "in_progress", "priority": "high",
+            "due_date": today - timedelta(days=2),  # OVERDUE
+            "tags": ["Audit", "overdue"],
+            "assignee_ids": [str(staff2.id)],
+            "checklist": [
+                {"id": "1", "text": "Obtain trial balance", "done": True},
+                {"id": "2", "text": "Physical stock verification", "done": True},
+                {"id": "3", "text": "Review fixed asset register", "done": False},
+                {"id": "4", "text": "Verify debtors/creditors", "done": False},
+                {"id": "5", "text": "Draft audit report", "done": False},
+            ],
+        },
+        {
+            "title": "Tax audit — Ravi Constructions Pvt Ltd",
+            "client_idx": 6, "project": project_audit,
+            "status": "todo", "priority": "urgent",
+            "due_date": today - timedelta(days=5),  # OVERDUE
+            "tags": ["Audit", "tax-audit", "urgent"],
+            "assignee_ids": [str(owner.id), str(staff2.id)],
+            "checklist": [
+                {"id": "1", "text": "Collect Form 3CA/3CD documents", "done": False},
+                {"id": "2", "text": "Review project-wise P&L", "done": False},
+                {"id": "3", "text": "Verify WIP calculations", "done": False},
+                {"id": "4", "text": "Upload on income tax portal", "done": False},
+            ],
+        },
+        {
+            "title": "Verify ITC claims Q4 — Sunrise Pharma",
+            "client_idx": 8, "project": project_audit,
+            "status": "in_review", "priority": "high",
+            "due_date": today + timedelta(days=4),
+            "tags": ["Audit", "ITC"],
+            "checklist": [
+                {"id": "1", "text": "Cross-check GSTR-2B", "done": True},
+                {"id": "2", "text": "Verify drug license numbers", "done": True},
+                {"id": "3", "text": "Calculate proportionate ITC", "done": False},
+            ],
+        },
+        # ROC Project tasks
+        {
+            "title": "File ROC AOC-4 — Ravi Constructions",
+            "client_idx": 6, "project": project_roc,
+            "status": "todo", "priority": "urgent",
+            "due_date": today - timedelta(days=3),  # OVERDUE
+            "tags": ["ROC", "AOC-4", "urgent"],
+            "assignee_ids": [str(staff2.id)],
+            "checklist": [
+                {"id": "1", "text": "Obtain audited financials", "done": True},
+                {"id": "2", "text": "Prepare XBRL filing", "done": False},
+                {"id": "3", "text": "File on MCA portal", "done": False},
+                {"id": "4", "text": "Download SRN", "done": False},
+            ],
+        },
+        {
+            "title": "MGT-7 Annual Return — Gupta Technologies",
+            "client_idx": 1, "project": project_roc,
+            "status": "waiting_client", "priority": "high",
+            "due_date": today + timedelta(days=10),
+            "tags": ["ROC", "MGT-7"],
+            "checklist": [
+                {"id": "1", "text": "Collect shareholder details", "done": False},
+                {"id": "2", "text": "Obtain board resolution", "done": False},
+                {"id": "3", "text": "Verify registered office address", "done": True},
+            ],
+        },
+        {
+            "title": "DIR-3 KYC for all directors — Gupta Technologies",
+            "client_idx": 1, "project": project_roc,
+            "status": "done", "priority": "high",
+            "due_date": today - timedelta(days=15),
+            "tags": ["ROC", "KYC"],
+            "checklist": [
+                {"id": "1", "text": "Collect DSC from directors", "done": True},
+                {"id": "2", "text": "File DIR-3 KYC form", "done": True},
+                {"id": "3", "text": "Download acknowledgement", "done": True},
+            ],
+        },
+        # ITR Project tasks
+        {
+            "title": "Review TDS computation — Gupta Technologies",
+            "client_idx": 1, "project": project_itr,
+            "status": "in_progress", "priority": "med",
+            "due_date": today + timedelta(days=3),
+            "tags": ["TDS", "ITR"],
+            "checklist": [
+                {"id": "1", "text": "Extract Form 26AS", "done": True},
+                {"id": "2", "text": "Verify TDS deducted vs books", "done": False},
+                {"id": "3", "text": "Reconcile mismatches", "done": False},
+            ],
+        },
+        {
+            "title": "Collect investment proofs — Ananya Singh",
+            "client_idx": 3, "project": project_itr,
+            "status": "waiting_client", "priority": "low",
+            "due_date": today + timedelta(days=30),
+            "tags": ["ITR", "80C"],
+            "checklist": [
+                {"id": "1", "text": "LIC premium receipts", "done": False},
+                {"id": "2", "text": "PPF statement", "done": True},
+                {"id": "3", "text": "Home loan certificate", "done": False},
+                {"id": "4", "text": "Rent receipts for HRA", "done": False},
+            ],
+        },
+        {
+            "title": "Prepare ITR-2 — Neha Agarwal",
+            "client_idx": 10, "project": project_itr,
+            "status": "waiting_client", "priority": "low",
+            "due_date": today + timedelta(days=45),
+            "tags": ["ITR", "individual"],
+            "checklist": [
+                {"id": "1", "text": "Form 16 from employer", "done": False},
+                {"id": "2", "text": "Capital gains statement", "done": False},
+                {"id": "3", "text": "Form 26AS reconciliation", "done": False},
+                {"id": "4", "text": "Demat account statement", "done": False},
+            ],
+        },
+        # Standalone tasks (no project, at-risk client scenarios)
+        {
+            "title": "Respond to GST notice — Sharma Traders",
+            "client_idx": 0, "project": None,
+            "status": "todo", "priority": "urgent",
+            "due_date": today + timedelta(days=1),
+            "tags": ["notice", "urgent", "GST"],
+            "checklist": [
+                {"id": "1", "text": "Review notice details", "done": True},
+                {"id": "2", "text": "Prepare reply document", "done": False},
+                {"id": "3", "text": "Submit on GST portal", "done": False},
+            ],
+        },
+        {
+            "title": "Follow up on pending documents — Deepak Jewellers",
+            "client_idx": 9, "project": None,
+            "status": "todo", "priority": "high",
+            "due_date": today + timedelta(days=2),
+            "tags": ["documents", "follow-up"],
+        },
+        {
+            "title": "Prepare trust accounts — Lakshmi Trust",
+            "client_idx": 5, "project": None,
+            "status": "todo", "priority": "med",
+            "due_date": today + timedelta(days=15),
+            "tags": ["trust", "accounts"],
+        },
+        {
+            "title": "Bank reconciliation — Gupta Technologies",
+            "client_idx": 1, "project": None,
+            "status": "done", "priority": "med",
+            "due_date": today - timedelta(days=1),
+            "tags": ["reconciliation"],
+        },
+        {
+            "title": "File Form 16 for employees — Gupta Technologies",
+            "client_idx": 1, "project": project_itr,
+            "status": "todo", "priority": "high",
+            "due_date": today + timedelta(days=10),
+            "tags": ["TDS", "Form-16"],
+            "checklist": [
+                {"id": "1", "text": "Collect salary details for all employees", "done": False},
+                {"id": "2", "text": "Generate Form 16 Part A from TRACES", "done": False},
+                {"id": "3", "text": "Prepare Form 16 Part B", "done": False},
+                {"id": "4", "text": "Distribute to employees", "done": False},
+            ],
+        },
+        {
+            "title": "Reconcile GST Input Credit — Krishna Enterprises",
+            "client_idx": 4, "project": project_gst,
+            "status": "todo", "priority": "med",
+            "due_date": today + timedelta(days=7),
+            "tags": ["GST", "ITC"],
+        },
+        {
+            "title": "Quarterly GST return — Meera Boutique",
+            "client_idx": 7, "project": project_gst,
+            "status": "todo", "priority": "med",
+            "due_date": today + timedelta(days=8),
+            "tags": ["GST", "quarterly"],
+        },
     ]
 
+    task_objs = []
     for td in tasks_data:
         idx = td.pop("client_idx")
+        project_obj = td.pop("project")
+        assignee_ids_override = td.pop("assignee_ids", None)
         assignee = owner.id if idx % 3 == 0 else (staff1.id if idx % 3 == 1 else staff2.id)
-        task = Task(firm_id=firm.id, client_id=client_objs[idx].id, assignee_id=assignee, **td)
+        if assignee_ids_override:
+            primary_id = assignee_ids_override[0]
+            import uuid as _uuid
+            assignee = _uuid.UUID(primary_id)
+
+        task = Task(
+            firm_id=firm.id,
+            client_id=client_objs[idx].id,
+            project_id=project_obj.id if project_obj else None,
+            assignee_id=assignee,
+            assignee_ids=assignee_ids_override or [str(assignee)],
+            **td,
+        )
         session.add(task)
-        timeline = TimelineEntry(firm_id=firm.id, client_id=client_objs[idx].id, entry_type="task", summary=f"Task created: {td['title']}")
+        task_objs.append(task)
+        timeline = TimelineEntry(
+            firm_id=firm.id,
+            client_id=client_objs[idx].id,
+            entry_type="task",
+            summary=f"Task created: {td['title']}",
+        )
         session.add(timeline)
 
     await session.commit()
@@ -420,6 +724,10 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         {"client_idx": 6, "number": "INV-2026-005", "line_items": [{"description": "Monthly GST + TDS - Apr 2026", "quantity": 1, "rate": 12000, "amount": 12000}], "subtotal": 12000, "gst_amount": 2160, "total": 14160, "status": "paid", "issued_on": today - timedelta(days=25), "due_on": today - timedelta(days=10), "paid_on": today - timedelta(days=8)},
         {"client_idx": 8, "number": "INV-2026-007", "line_items": [{"description": "Monthly GST Filing - Apr/May 2026", "quantity": 2, "rate": 20000, "amount": 40000}], "subtotal": 40000, "gst_amount": 7200, "total": 47200, "status": "sent", "issued_on": today - timedelta(days=3), "due_on": today + timedelta(days=12)},
         {"client_idx": 9, "number": "INV-2026-008", "line_items": [{"description": "Monthly GST Filing - May 2026", "quantity": 1, "rate": 4000, "amount": 4000}], "subtotal": 4000, "gst_amount": 720, "total": 4720, "status": "overdue", "issued_on": today - timedelta(days=45), "due_on": today - timedelta(days=30)},
+        # Extra at-risk scenario: Ravi Constructions has overdue invoice
+        {"client_idx": 6, "number": "INV-2026-009", "line_items": [{"description": "ROC Filing AOC-4 + MGT-7", "quantity": 1, "rate": 8000, "amount": 8000}], "subtotal": 8000, "gst_amount": 1440, "total": 9440, "status": "overdue", "issued_on": today - timedelta(days=40), "due_on": today - timedelta(days=25)},
+        # Krishna Enterprises — overdue
+        {"client_idx": 4, "number": "INV-2026-010", "line_items": [{"description": "Quarterly GST Filing Q1", "quantity": 1, "rate": 5000, "amount": 5000}], "subtotal": 5000, "gst_amount": 900, "total": 5900, "status": "overdue", "issued_on": today - timedelta(days=50), "due_on": today - timedelta(days=35)},
     ]
 
     for inv in invoices_data:
@@ -472,7 +780,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
     await session.commit()
 
-    # ── Document Checklist (Collection Tracker) ─────────────────────────
+    # ── Document Checklist ───────────────────────────────────────────────────
     checklist_doc_types = [
         ("form_16", "Form 16"),
         ("bank_statement", "Bank Statement"),
@@ -483,15 +791,12 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         ("gst_returns", "GST Returns"),
         ("balance_sheet", "Balance Sheet"),
     ]
-    import random
     statuses = ["pending", "received", "reminded", "not_applicable"]
     checklist_items = []
     for i, client in enumerate(client_objs):
-        # Each client gets 4-6 required doc types
-        num_docs = random.randint(4, 6)
+        num_docs = _rd(4, 6)
         selected_types = random.sample(checklist_doc_types, num_docs)
         for dt, label in selected_types:
-            # Mix of statuses: ~40% received, ~30% pending, ~20% reminded, ~10% NA
             r = random.random()
             if r < 0.40:
                 status = "received"
@@ -509,21 +814,231 @@ async def seed_demo_data(session: AsyncSession) -> dict:
                 label=label,
                 status=status,
                 period="FY 2025-26",
-                received_date=_utc(random.randint(1, 30)) if status == "received" else None,
-                last_reminded_at=_utc(random.randint(1, 10)) if status == "reminded" else None,
+                received_date=_utc(_rd(1, 30)) if status == "received" else None,
+                last_reminded_at=_utc(_rd(1, 10)) if status == "reminded" else None,
             )
             session.add(item)
             checklist_items.append(item)
 
     await session.commit()
 
+    # ── Task Templates ────────────────────────────────────────────────────────
+    task_templates = [
+        TaskTemplate(
+            firm_id=firm.id,
+            name="Monthly GSTR-3B Filing",
+            description="Standard monthly GST return filing workflow for regular scheme clients",
+            compliance_type="GST",
+            default_priority="high",
+            default_tags=["GST", "monthly", "filing"],
+            is_recurring=True,
+            recurrence_period="monthly",
+            checklist=[
+                {"id": "1", "text": "Collect sales register from client", "done": False},
+                {"id": "2", "text": "Download GSTR-2B from portal", "done": False},
+                {"id": "3", "text": "Reconcile ITC with books", "done": False},
+                {"id": "4", "text": "Prepare GSTR-3B working sheet", "done": False},
+                {"id": "5", "text": "Get CA review & sign-off", "done": False},
+                {"id": "6", "text": "File on GST portal and pay tax", "done": False},
+                {"id": "7", "text": "Download ARN confirmation", "done": False},
+            ],
+            created_by=owner.id,
+        ),
+        TaskTemplate(
+            firm_id=firm.id,
+            name="Quarterly TDS Return (Form 24Q/26Q)",
+            description="TDS return filing for salary and non-salary payments",
+            compliance_type="TDS",
+            default_priority="high",
+            default_tags=["TDS", "quarterly"],
+            is_recurring=True,
+            recurrence_period="quarterly",
+            checklist=[
+                {"id": "1", "text": "Collect all TDS deduction details", "done": False},
+                {"id": "2", "text": "Download Form 26AS for cross-check", "done": False},
+                {"id": "3", "text": "Prepare Form 24Q/26Q data", "done": False},
+                {"id": "4", "text": "Validate on TRACES", "done": False},
+                {"id": "5", "text": "File return and pay challan", "done": False},
+                {"id": "6", "text": "Download Form 16/16A acknowledgement", "done": False},
+            ],
+            created_by=owner.id,
+        ),
+        TaskTemplate(
+            firm_id=firm.id,
+            name="Annual ITR Filing",
+            description="Income Tax Return filing for individuals and HUFs",
+            compliance_type="ITR",
+            default_priority="med",
+            default_tags=["ITR", "annual"],
+            is_recurring=True,
+            recurrence_period="yearly",
+            checklist=[
+                {"id": "1", "text": "Collect Form 16 from employer(s)", "done": False},
+                {"id": "2", "text": "Download Form 26AS and AIS", "done": False},
+                {"id": "3", "text": "Collect investment proof documents (80C/80D)", "done": False},
+                {"id": "4", "text": "Verify bank account details for refund", "done": False},
+                {"id": "5", "text": "Prepare and review ITR computation", "done": False},
+                {"id": "6", "text": "E-file return on income tax portal", "done": False},
+                {"id": "7", "text": "E-verify ITR (Aadhaar OTP or Net Banking)", "done": False},
+            ],
+            created_by=owner.id,
+        ),
+        TaskTemplate(
+            firm_id=firm.id,
+            name="ROC Annual Compliance (Pvt Ltd)",
+            description="Annual ROC filing for Private Limited Companies",
+            compliance_type="ROC",
+            default_priority="high",
+            default_tags=["ROC", "annual"],
+            is_recurring=True,
+            recurrence_period="yearly",
+            checklist=[
+                {"id": "1", "text": "Complete statutory audit", "done": False},
+                {"id": "2", "text": "File AOC-4 (Financial Statements)", "done": False},
+                {"id": "3", "text": "File MGT-7 (Annual Return)", "done": False},
+                {"id": "4", "text": "DIR-3 KYC for all directors", "done": False},
+                {"id": "5", "text": "Update registered office if changed", "done": False},
+            ],
+            created_by=owner.id,
+        ),
+        TaskTemplate(
+            firm_id=firm.id,
+            name="GST Annual Return (GSTR-9)",
+            description="Annual GST return reconciliation and filing",
+            compliance_type="GST",
+            default_priority="high",
+            default_tags=["GST", "annual", "GSTR-9"],
+            is_recurring=True,
+            recurrence_period="yearly",
+            checklist=[
+                {"id": "1", "text": "Reconcile all monthly GSTR-3B with books", "done": False},
+                {"id": "2", "text": "Compile annual HSN summary", "done": False},
+                {"id": "3", "text": "Verify ITC claimed vs available", "done": False},
+                {"id": "4", "text": "Prepare GSTR-9 working", "done": False},
+                {"id": "5", "text": "Get CA certification for GSTR-9C if applicable", "done": False},
+                {"id": "6", "text": "File GSTR-9 and GSTR-9C on GST portal", "done": False},
+            ],
+            created_by=owner.id,
+        ),
+        TaskTemplate(
+            firm_id=firm.id,
+            name="Advance Tax Computation",
+            description="Quarterly advance tax calculation and payment reminder",
+            compliance_type="ITR",
+            default_priority="high",
+            default_tags=["advance-tax", "quarterly"],
+            is_recurring=True,
+            recurrence_period="quarterly",
+            checklist=[
+                {"id": "1", "text": "Estimate current year income", "done": False},
+                {"id": "2", "text": "Calculate tax liability", "done": False},
+                {"id": "3", "text": "Deduct TDS already paid", "done": False},
+                {"id": "4", "text": "Pay advance tax via Challan 280", "done": False},
+                {"id": "5", "text": "Update payment record in files", "done": False},
+            ],
+            created_by=owner.id,
+        ),
+    ]
+    session.add_all(task_templates)
+    await session.flush()
+
+    # ── Automation Rules ──────────────────────────────────────────────────────
+    automation_rules = [
+        AutomationRule(
+            firm_id=firm.id,
+            name="Auto-remind overdue tasks",
+            trigger="task_overdue",
+            condition={"priority": ["high", "urgent"]},
+            action="send_reminder",
+            action_config={"channel": "whatsapp", "template": "Second Reminder - Urgent"},
+            is_enabled=True,
+            run_count=12,
+            last_run_at=_utc(days_ago=1),
+            created_by=owner.id,
+        ),
+        AutomationRule(
+            firm_id=firm.id,
+            name="Alert CA on invoice overdue >30 days",
+            trigger="invoice_unpaid",
+            condition={"days_overdue": 30},
+            action="notify_owner",
+            action_config={"method": "email", "subject": "Invoice overdue alert"},
+            is_enabled=True,
+            run_count=3,
+            last_run_at=_utc(days_ago=5),
+            created_by=owner.id,
+        ),
+        AutomationRule(
+            firm_id=firm.id,
+            name="Create GST task on cycle start",
+            trigger="gst_cycle_started",
+            condition={"frequency": "monthly"},
+            action="create_task",
+            action_config={"template": "Monthly GSTR-3B Filing", "assign_to": "assigned_staff"},
+            is_enabled=True,
+            run_count=8,
+            last_run_at=_utc(days_ago=3),
+            created_by=owner.id,
+        ),
+        AutomationRule(
+            firm_id=firm.id,
+            name="Send portal invite on onboarding",
+            trigger="client_onboarded",
+            condition={},
+            action="send_portal_invite",
+            action_config={"channel": "email", "include_checklist": True},
+            is_enabled=False,
+            run_count=0,
+            created_by=owner.id,
+        ),
+    ]
+    session.add_all(automation_rules)
+    await session.flush()
+
+    # ── Reminder Config ───────────────────────────────────────────────────────
+    reminder_cfg = ReminderConfig(
+        firm_id=firm.id,
+        reminder_days_before=[7, 3, 1],
+        default_channel="whatsapp",
+        escalation_after_days=3,
+        auto_send_enabled=False,
+        working_hours_start="09:30",
+        working_hours_end="18:00",
+    )
+    session.add(reminder_cfg)
+    await session.flush()
+
+    # ── Audit Logs (realistic history) ───────────────────────────────────────
+    audit_entries = [
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="client_created", target_type="client", target_id=client_objs[0].id, detail={"client_name": "Sharma Traders", "client_type": "proprietorship"}, created_at=_utc(days_ago=180)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="client_created", target_type="client", target_id=client_objs[1].id, detail={"client_name": "Gupta Technologies Pvt Ltd"}, created_at=_utc(days_ago=175)),
+        AuditLog(firm_id=firm.id, actor_user_id=staff1.id, action="invoice_sent", target_type="invoice", detail={"number": "INV-2026-001", "client": "Sharma Traders", "amount": 3540}, created_at=_utc(days_ago=30)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="invoice_paid", target_type="invoice", detail={"number": "INV-2026-001", "amount": 3540, "paid_by": "Sharma Traders"}, created_at=_utc(days_ago=10)),
+        AuditLog(firm_id=firm.id, actor_user_id=staff2.id, action="task_status_changed", target_type="task", detail={"title": "DIR-3 KYC for all directors", "from": "in_progress", "to": "done"}, created_at=_utc(days_ago=15)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="gst_cycle_filed", target_type="gst_cycle", detail={"client": client_objs[0].name, "period": prev_period, "return_type": "GSTR-3B"}, created_at=_utc(days_ago=25)),
+        AuditLog(firm_id=firm.id, actor_user_id=staff1.id, action="document_uploaded", target_type="document", target_id=docs[0].id if docs else None, detail={"filename": "Sales_Register.xlsx", "client": client_objs[0].name}, created_at=_utc(days_ago=2)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="staff_added", target_type="user", target_id=staff1.id, detail={"name": "Priya Mehta", "role": "staff", "email": "priya@cadesk.in"}, created_at=_utc(days_ago=200)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="staff_added", target_type="user", target_id=staff2.id, detail={"name": "Amit Verma", "role": "maintainer", "email": "amit@cadesk.in"}, created_at=_utc(days_ago=200)),
+        AuditLog(firm_id=firm.id, actor_user_id=staff2.id, action="task_status_changed", target_type="task", detail={"title": "Prepare audit working papers", "from": "todo", "to": "in_progress"}, created_at=_utc(days_ago=3)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="reminder_sent", target_type="client", target_id=client_objs[9].id, detail={"client": "Deepak Jewellers", "channel": "whatsapp", "count": 2}, created_at=_utc(days_ago=5)),
+        AuditLog(firm_id=firm.id, actor_user_id=staff1.id, action="invoice_sent", target_type="invoice", detail={"number": "INV-2026-002", "client": "Gupta Technologies Pvt Ltd", "amount": 82600}, created_at=_utc(days_ago=5)),
+    ]
+    session.add_all(audit_entries)
+    await session.commit()
+
     return {
         "status": "seeded",
         "firm_id": str(firm.id),
         "login": {"email": DEMO_EMAIL, "password": DEMO_PASSWORD},
-        "clients_created": len(clients_data),
+        "clients_created": len(client_objs),
+        "projects_created": 4,
+        "tasks_created": len(tasks_data),
+        "task_templates_created": len(task_templates),
+        "automation_rules_created": len(automation_rules),
+        "offices_created": 3,
         "filing_cycles_created": len(cycles),
-        "templates_created": len(templates),
+        "reminder_templates_created": len(templates),
         "documents_created": len(docs),
         "checklist_items_created": len(checklist_items),
+        "audit_entries_created": len(audit_entries),
     }

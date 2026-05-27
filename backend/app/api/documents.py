@@ -1,16 +1,19 @@
 import mimetypes
 import os
+import re
+import uuid as uuid_lib
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core.config import settings
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id, require_maintainer_plus
 from app.models.client import Client
@@ -24,10 +27,60 @@ router = APIRouter(prefix="/documents", tags=["documents"])
 LOCAL_STORAGE_DIR = Path("storage")
 LOCAL_STORAGE_DIR.mkdir(exist_ok=True)
 
-ALLOWED_MIME_PREFIXES = [
-    "application/pdf", "application/msword", "application/vnd",
-    "text/", "image/", "application/json",
-]
+# Strict MIME allowlist (full string, not prefix) — only types CAs legitimately upload.
+ALLOWED_MIME_TYPES = frozenset({
+    "application/pdf",
+    "application/msword",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    "application/vnd.ms-excel",
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "application/vnd.ms-powerpoint",
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    "text/plain",
+    "text/csv",
+    "application/json",
+    "image/jpeg",
+    "image/png",
+    "image/gif",
+    "image/webp",
+    "image/heic",
+    "image/heif",
+})
+
+# Filenames: keep only alnum, dot, dash, underscore, space. Reject path separators.
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._\- ]+")
+
+
+def sanitize_filename(raw: str | None) -> str:
+    """Strip path components and unsafe characters; cap length."""
+    if not raw:
+        return "unnamed"
+    # Reject any directory traversal regardless of OS
+    name = PurePosixPath(raw).name
+    name = _SAFE_FILENAME_RE.sub("_", name).strip(". ")
+    if not name:
+        name = "unnamed"
+    if len(name) > 200:
+        # Preserve extension
+        root, ext = os.path.splitext(name)
+        name = root[: 200 - len(ext)] + ext
+    return name
+
+
+def validate_upload(content: bytes, mime_type: str, filename: str) -> None:
+    """Enforce size and MIME allowlist. Raises HTTPException on rejection."""
+    if len(content) == 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Empty file.")
+    if len(content) > settings.UPLOAD_MAX_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File too large. Max {settings.UPLOAD_MAX_BYTES // (1024 * 1024)} MB.",
+        )
+    if mime_type not in ALLOWED_MIME_TYPES:
+        raise HTTPException(
+            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
+            detail=f"Unsupported file type: {mime_type}",
+        )
 
 
 class FieldsUpdate(BaseModel):
@@ -67,7 +120,7 @@ async def upload_document(
         raise HTTPException(status_code=404, detail="Client not found")
 
     content = await file.read()
-    filename = file.filename or "unnamed"
+    filename = sanitize_filename(file.filename)
 
     # Detect MIME type
     mime_type = file.content_type
@@ -75,8 +128,13 @@ async def upload_document(
         guessed, _ = mimetypes.guess_type(filename)
         mime_type = guessed or "application/octet-stream"
 
-    # Save locally (Supabase Storage optional)
-    rel_path = f"{firm_id}/{client_id}/{filename}"
+    # Validate (size, MIME). Throws 4xx on rejection.
+    validate_upload(content, mime_type, filename)
+
+    # Prefix with a UUID so two clients uploading "scan.pdf" don't collide,
+    # and so a maliciously crafted filename cannot overwrite an existing one.
+    stored_filename = f"{uuid_lib.uuid4().hex}_{filename}"
+    rel_path = f"{firm_id}/{client_id}/{stored_filename}"
     local_path = LOCAL_STORAGE_DIR / rel_path
     local_path.parent.mkdir(parents=True, exist_ok=True)
     local_path.write_bytes(content)

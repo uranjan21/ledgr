@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/api/client';
-import { Card } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import styled from 'styled-components';
+import { Card, Button } from '@ledgr/ui';
 import { MessageSquare, Check, X } from 'lucide-react';
 import type { CommunicationLog } from '@/types';
 
@@ -10,66 +10,137 @@ interface CommunicationHistoryPanelProps {
   onMarkResponded?: (logId: string) => void;
 }
 
-export function CommunicationHistoryPanel({
-  cycleId,
-  onMarkResponded,
-}: CommunicationHistoryPanelProps) {
+// ── Styles ────────────────────────────────────────────────────────────────────
+const PanelCard = styled(Card)`
+  padding: ${({ theme }) => theme.spacing[4]};
+`;
+
+const Header = styled.h3`
+  font-size: 0.9375rem;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  margin: 0 0 ${({ theme }) => theme.spacing[3]};
+  color: ${({ theme }) => theme.color.text};
+
+  svg {
+    width: 16px;
+    height: 16px;
+    color: ${({ theme }) => theme.color.textMuted};
+  }
+`;
+
+const LogList = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+  max-height: 320px;
+  overflow-y: auto;
+`;
+
+const LogEntry = styled.div`
+  border-left: 2px solid ${({ theme }) => theme.color.border};
+  padding: ${({ theme }) => `${theme.spacing[2]} 0 ${theme.spacing[2]} ${theme.spacing[3]}`};
+`;
+
+const LogHeader = styled.div`
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const LogMeta = styled.p`
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: ${({ theme }) => theme.color.text};
+  margin: 0 0 4px;
+`;
+
+const LogBody = styled.p`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+`;
+
+const StatusIcon = styled.div<{ $responded: boolean }>`
+  flex-shrink: 0;
+  svg {
+    width: 16px;
+    height: 16px;
+    color: ${({ $responded, theme }) => $responded ? theme.color.success : theme.color.danger};
+  }
+`;
+
+const RespondedText = styled.p`
+  font-size: 0.75rem;
+  color: ${({ theme }) => theme.color.success};
+  margin: 4px 0 0;
+`;
+
+const EmptyText = styled.p`
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+`;
+
+const LoadingText = styled.p`
+  font-size: 0.875rem;
+  color: ${({ theme }) => theme.color.textMuted};
+  padding: ${({ theme }) => theme.spacing[4]};
+`;
+
+// ── Component ─────────────────────────────────────────────────────────────────
+export function CommunicationHistoryPanel({ cycleId, onMarkResponded }: CommunicationHistoryPanelProps) {
   const { data: logs = [], isLoading } = useQuery<CommunicationLog[]>({
     queryKey: ['communication-logs', cycleId],
     queryFn: () => api.get(`/communication-logs/${cycleId}`),
   });
 
-  if (isLoading) return <div className="p-4 text-sm text-muted-foreground">Loading...</div>;
+  if (isLoading) return <LoadingText>Loading…</LoadingText>;
 
   return (
-    <Card className="p-4">
-      <h3 className="font-semibold flex items-center gap-2 mb-3">
-        <MessageSquare className="w-4 h-4" />
-        Communication History ({logs?.length || 0})
-      </h3>
+    <PanelCard>
+      <Header>
+        <MessageSquare />
+        Communication History ({logs.length})
+      </Header>
 
-      <div className="space-y-3 max-h-80 overflow-y-auto">
-        {logs && logs.length > 0 ? (
+      <LogList>
+        {logs.length > 0 ? (
           logs.map((log) => (
-            <div key={log.id} className="border-l-2 border-gray-300 pl-3 py-2 text-sm">
-              <div className="flex justify-between items-start gap-2">
-                <div className="flex-1">
-                  <p className="font-medium text-gray-900">
+            <LogEntry key={log.id}>
+              <LogHeader>
+                <div style={{ flex: 1 }}>
+                  <LogMeta>
                     {log.channel.charAt(0).toUpperCase() + log.channel.slice(1)} • {new Date(log.sent_at).toLocaleDateString()}
-                  </p>
-                  <p className="text-gray-600 text-xs mt-1 line-clamp-2">{log.message_body}</p>
+                  </LogMeta>
+                  <LogBody>{log.message_body}</LogBody>
                 </div>
-                <div className="flex-shrink-0">
-                  {log.response_received ? (
-                    <Check className="w-4 h-4 text-green-600" />
-                  ) : (
-                    <X className="w-4 h-4 text-red-600" />
-                  )}
-                </div>
-              </div>
+                <StatusIcon $responded={log.response_received}>
+                  {log.response_received ? <Check /> : <X />}
+                </StatusIcon>
+              </LogHeader>
 
               {log.response_received && log.response_date && (
-                <p className="text-xs text-green-600 mt-1">
-                  ✓ Responded on {new Date(log.response_date).toLocaleDateString()}
-                </p>
+                <RespondedText>✓ Responded on {new Date(log.response_date).toLocaleDateString()}</RespondedText>
               )}
 
               {!log.response_received && onMarkResponded && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="mt-2 text-xs h-7"
-                  onClick={() => onMarkResponded(log.id)}
-                >
+                <Button size="sm" variant="outline" style={{ marginTop: 8 }} onClick={() => onMarkResponded(log.id)}>
                   Mark Responded
                 </Button>
               )}
-            </div>
+            </LogEntry>
           ))
         ) : (
-          <p className="text-gray-500 text-sm">No messages sent yet</p>
+          <EmptyText>No messages sent yet</EmptyText>
         )}
-      </div>
-    </Card>
+      </LogList>
+    </PanelCard>
   );
 }

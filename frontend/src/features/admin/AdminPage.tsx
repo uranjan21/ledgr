@@ -1,96 +1,358 @@
+/**
+ * AdminPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
+ * Owner-only. Tabs: Team · Salary · Payments · Activity Log
+ */
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { api } from '@/api/client';
-import { useAuth } from '@/lib/auth';
-import { Card, CardContent } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import styled from 'styled-components';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
+  Card, Button, Input, Label, Select,
+  Tabs, TabsList, TabsTrigger, TabsContent,
+  Dialog, Tooltip, Avatar, Badge, StatCard,
+  PageHeader, EmptyState, Skeleton, Stack, MonthPicker,
+  DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuSeparator,
+} from '@ledgr/ui';
 import {
   Users, IndianRupee, Shield, Trash2, Edit2, Plus,
   ChevronRight, AlertTriangle, Banknote, CheckCircle2, Clock,
-  Search, MoreHorizontal, TrendingUp, Wallet, PauseCircle,
-  Download, Filter, UserCog, ChevronLeft, ChevronDown,
-  Building2, CreditCard, BarChart3,
+  Search, MoreHorizontal, Wallet, PauseCircle,
+  Filter, UserCog, Activity,
+  Building2, CreditCard,
 } from 'lucide-react';
+import { api } from '@/api/client';
+import { useAuth } from '@/lib/auth';
+import type { AuditLogEntry } from '@/types';
+
+/* ── Types ──────────────────────────────────────────────────────────── */
 
 interface StaffMember {
-  id: string; name: string; email: string; role: string; avatar_url: string | null; created_at: string;
+  id: string; name: string; email: string; role: string;
+  avatar_url: string | null; created_at: string;
 }
 interface PaymentRow {
   client_id: string; client_name: string;
-  total_billed: number; total_paid: number; total_outstanding: number; invoice_count: number;
+  total_billed: number; total_paid: number;
+  total_outstanding: number; invoice_count: number;
+}
+interface SalaryRecord {
+  id: string; user_id: string; month: string;
+  gross_salary: number; deductions: number; net_salary: number;
+  status: string; paid_on: string | null; payment_ref: string | null;
+  notes: string | null; employee_name: string | null;
 }
 
-const ROLE_COLORS: Record<string, string> = {
-  owner: 'bg-[#e0c781] text-[#3a2c08]',
-  maintainer: 'bg-blue-100 text-blue-800',
-  staff: 'bg-gray-100 text-gray-700',
+/* ── Constants ──────────────────────────────────────────────────────── */
+
+const ROLE_TONE: Record<string, 'accent' | 'info' | 'neutral'> = {
+  owner: 'accent', maintainer: 'info', staff: 'neutral',
 };
-const ROLE_ICONS: Record<string, React.ElementType> = {
+
+const ROLE_ICON: Record<string, React.ElementType> = {
   owner: Shield, maintainer: UserCog, staff: Users,
 };
+
+const SALARY_TONE: Record<string, 'success' | 'warning' | 'destructive'> = {
+  paid: 'success', pending: 'warning', on_hold: 'destructive',
+};
+
+const SALARY_ICON: Record<string, React.ElementType> = {
+  paid: CheckCircle2, pending: Clock, on_hold: PauseCircle,
+};
+
+const ACTION_TONE: Record<string, 'success' | 'info' | 'destructive' | 'neutral' | 'primary' | 'warning'> = {
+  create: 'success', update: 'info', delete: 'destructive',
+  login: 'neutral', file: 'primary', archive: 'warning',
+};
+
+/* ── Styled atoms ───────────────────────────────────────────────────── */
+
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
+
+const Hero = styled.div`
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, ${({ theme }) => theme.palette.teal[800]} 0%, ${({ theme }) => theme.palette.teal[700]} 100%);
+  color: ${({ theme }) => theme.color.primaryForeground};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  padding: ${({ theme }) => theme.spacing[6]};
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(ellipse 60% 40% at 90% 10%, rgba(200, 164, 73, 0.18), transparent);
+    pointer-events: none;
+  }
+`;
+
+const HeroInner = styled.div`
+  position: relative;
+`;
+
+const HeroEyebrow = styled.p`
+  margin: 0 0 ${({ theme }) => theme.spacing[2]};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.color.accent};
+`;
+
+const HeroTitle = styled.h1`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize['3xl']};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  margin: 0;
+  & svg { width: 28px; height: 28px; color: ${({ theme }) => theme.color.accent}; }
+`;
+
+const HeroSubtitle = styled.p`
+  margin: 4px 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  color: ${({ theme }) => theme.palette.teal[100]};
+`;
+
+const AccessGate = styled.div`
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: ${({ theme }) => theme.spacing[16]} ${({ theme }) => theme.spacing[6]};
+  gap: ${({ theme }) => theme.spacing[3]};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  & svg { width: 48px; height: 48px; opacity: 0.3; }
+`;
+
+const StatGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+`;
+
+const StatGrid3 = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-template-columns: repeat(3, 1fr);
+  }
+`;
+
+const Toolbar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  flex-wrap: wrap;
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+  flex: 1;
+  max-width: 20rem;
+`;
+
+const SearchIcon = styled(Search)`
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  pointer-events: none;
+`;
+
+const TeamGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) { grid-template-columns: 1fr 1fr; }
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) { grid-template-columns: repeat(3, 1fr); }
+`;
+
+const TeamCard = styled(Card)`
+  cursor: pointer;
+  & .actions { opacity: 0; transition: opacity ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard}; }
+  &:hover .actions { opacity: 1; }
+`;
+
+const IconBtn = styled.button<{ $destructive?: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: transparent;
+  border: none;
+  color: ${({ theme, $destructive }) => $destructive ? theme.color.destructive : theme.color.mutedForeground};
+  cursor: pointer;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover {
+    background: ${({ theme, $destructive }) => $destructive ? theme.color.destructive + '15' : theme.color.muted};
+    color: ${({ theme, $destructive }) => $destructive ? theme.color.destructive : theme.color.foreground};
+  }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+const PayPill = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme }) => theme.color.success + '15'};
+  color: ${({ theme }) => theme.color.success};
+  border: none;
+  cursor: pointer;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme }) => theme.color.success + '25'}; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+const Table = styled.table`
+  width: 100%;
+  border-collapse: collapse;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+`;
+
+const Thead = styled.thead`
+  background: ${({ theme }) => theme.color.muted + '60'};
+`;
+
+const Th = styled.th`
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[3]}`};
+  text-align: left;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  & > span { display: inline-flex; align-items: center; gap: 6px; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+const Tr = styled.tr`
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
+`;
+
+const Td = styled.td`
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[3]}`};
+  vertical-align: middle;
+`;
+
+const Mono = styled.span`
+  font-family: ${({ theme }) => theme.typography.fontFamily.mono};
+`;
+
+const ProgressBar = styled.div`
+  flex: 1;
+  height: 8px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radii.full};
+  overflow: hidden;
+  max-width: 80px;
+`;
+
+const ProgressFill = styled.div<{ $pct: number; $tone: 'success' | 'warning' | 'destructive' }>`
+  height: 100%;
+  width: ${({ $pct }) => $pct}%;
+  background: ${({ theme, $tone }) => theme.color[$tone]};
+  border-radius: ${({ theme }) => theme.radii.full};
+  transition: width ${({ theme }) => theme.motion.duration.slow} ${({ theme }) => theme.motion.easing.standard};
+`;
+
+const NetSalaryBox = styled.div`
+  height: 36px;
+  display: flex;
+  align-items: center;
+  padding: 0 ${({ theme }) => theme.spacing[3]};
+  background: ${({ theme }) => theme.color.muted};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  color: ${({ theme }) => theme.color.success};
+`;
+
+const FormGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+`;
+
+/* ── Page ───────────────────────────────────────────────────────────── */
 
 export function AdminPage() {
   const { role } = useAuth();
 
   if (role !== 'owner') {
     return (
-      <div className="page-shell flex items-center justify-center min-h-64">
-        <div className="text-center">
-          <Shield className="h-12 w-12 text-muted-foreground/30 mx-auto mb-3" />
-          <p className="text-muted-foreground">Admin access required</p>
-        </div>
-      </div>
+      <Shell>
+        <AccessGate>
+          <Shield />
+          <p style={{ margin: 0 }}>Admin access required</p>
+        </AccessGate>
+      </Shell>
     );
   }
 
   return (
-    <div className="page-shell">
-      <div className="brand-panel rounded-2xl p-6">
-        <span className="page-eyebrow text-[#e0c781] before:bg-[#e0c781]">Firm Management</span>
-        <div className="flex items-center gap-3">
-          <Building2 className="h-7 w-7 text-[#e0c781]" />
-          <h1 className="text-3xl font-bold text-white">Admin Panel</h1>
-        </div>
-        <p className="text-sm text-[#c5d3cd] mt-1">Manage your team, track payments, and monitor firm performance</p>
-      </div>
+    <Shell>
+      <Hero>
+        <HeroInner>
+          <HeroEyebrow>Firm Management</HeroEyebrow>
+          <HeroTitle><Building2 />Admin Panel</HeroTitle>
+          <HeroSubtitle>Manage your team, track payments, and monitor firm performance</HeroSubtitle>
+        </HeroInner>
+      </Hero>
 
-      <Tabs defaultValue="team" className="space-y-4">
+      <Tabs defaultValue="team" variant="underline">
         <TabsList>
-          <TabsTrigger value="team"><Users className="h-4 w-4 mr-1.5" /> Team</TabsTrigger>
-          <TabsTrigger value="salary"><Banknote className="h-4 w-4 mr-1.5" /> Salary</TabsTrigger>
-          <TabsTrigger value="payments"><CreditCard className="h-4 w-4 mr-1.5" /> Payments</TabsTrigger>
+          <TabsTrigger value="team"><Users style={{ width: 14, height: 14 }} />Team</TabsTrigger>
+          <TabsTrigger value="salary"><Banknote style={{ width: 14, height: 14 }} />Salary</TabsTrigger>
+          <TabsTrigger value="payments"><CreditCard style={{ width: 14, height: 14 }} />Payments</TabsTrigger>
+          <TabsTrigger value="activity"><Activity style={{ width: 14, height: 14 }} />Activity Log</TabsTrigger>
         </TabsList>
         <TabsContent value="team"><TeamTab /></TabsContent>
         <TabsContent value="salary"><SalaryTab /></TabsContent>
         <TabsContent value="payments"><PaymentsTab /></TabsContent>
+        <TabsContent value="activity"><ActivityLogTab /></TabsContent>
       </Tabs>
-    </div>
+    </Shell>
   );
 }
 
-// ── Salary Tab ────────────────────────────────────────────────────────────────
-interface SalaryRecord {
-  id: string; user_id: string; month: string; gross_salary: number; deductions: number;
-  net_salary: number; status: string; paid_on: string | null; payment_ref: string | null;
-  notes: string | null; employee_name: string | null;
-}
-
-const SALARY_STATUS_COLORS: Record<string, string> = {
-  paid: 'bg-green-100 text-green-700', pending: 'bg-yellow-100 text-yellow-700', on_hold: 'bg-red-100 text-red-700',
-};
-const SALARY_STATUS_ICONS: Record<string, React.ElementType> = {
-  paid: CheckCircle2, pending: Clock, on_hold: PauseCircle,
-};
+/* ── Salary Tab ─────────────────────────────────────────────────────── */
 
 function SalaryTab() {
   const queryClient = useQueryClient();
@@ -109,10 +371,7 @@ function SalaryTab() {
 
   const filteredRecords = records
     .filter(r => filterStatus === 'all' || r.status === filterStatus)
-    .filter(r => {
-      if (!searchQuery) return true;
-      return r.employee_name?.toLowerCase().includes(searchQuery.toLowerCase());
-    });
+    .filter(r => !searchQuery || r.employee_name?.toLowerCase().includes(searchQuery.toLowerCase()));
 
   const totalGross = records.reduce((s, r) => s + r.gross_salary, 0);
   const totalNet = records.reduce((s, r) => s + r.net_salary, 0);
@@ -129,283 +388,255 @@ function SalaryTab() {
   });
 
   return (
-    <div className="space-y-5">
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Wallet className="h-4 w-4 text-muted-foreground" />
-              <p className="text-xs text-muted-foreground font-medium">Gross Payroll</p>
-            </div>
-            <p className="text-xl font-bold">₹{totalGross.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Banknote className="h-4 w-4 text-blue-500" />
-              <p className="text-xs text-muted-foreground font-medium">Net Payroll</p>
-            </div>
-            <p className="text-xl font-bold">₹{totalNet.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <CheckCircle2 className="h-4 w-4 text-green-500" />
-              <p className="text-xs text-muted-foreground font-medium">Paid</p>
-            </div>
-            <p className="text-xl font-bold text-green-600">₹{totalPaid.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Clock className="h-4 w-4 text-amber-500" />
-              <p className="text-xs text-muted-foreground font-medium">Pending</p>
-            </div>
-            <p className="text-xl font-bold text-amber-600">₹{totalPending.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-      </div>
+    <Stack gap={5}>
+      <StatGrid>
+        <StatCard label="Gross Payroll" value={`₹${totalGross.toLocaleString()}`} icon={<Wallet />} />
+        <StatCard label="Net Payroll" value={`₹${totalNet.toLocaleString()}`} icon={<Banknote />} tone="info" />
+        <StatCard label="Paid" value={`₹${totalPaid.toLocaleString()}`} icon={<CheckCircle2 />} tone="success" />
+        <StatCard label="Pending" value={`₹${totalPending.toLocaleString()}`} icon={<Clock />} tone="warning" />
+      </StatGrid>
 
-      {/* Toolbar */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <div className="relative flex-1 max-w-xs">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <input
-            type="text"
+      <Toolbar>
+        <SearchWrap>
+          <SearchIcon aria-hidden="true" />
+          <Input
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
             placeholder="Search employee..."
-            className="w-full h-9 pl-8 pr-3 text-sm rounded-lg border border-border bg-background focus:outline-none focus:ring-2 focus:ring-ring/50"
+            style={{ paddingLeft: 36 }}
+            aria-label="Search employee"
+          />
+        </SearchWrap>
+        <div style={{ width: 160 }}>
+          <MonthPicker
+            value={filterMonth}
+            onChange={setFilterMonth}
+            placeholder="All months"
+            aria-label="Filter by month"
           />
         </div>
-        <Input
-          type="month"
-          value={filterMonth}
-          onChange={e => setFilterMonth(e.target.value)}
-          className="h-9 text-sm w-40"
-          title="Filter by month"
-        />
-        <Select value={filterStatus} onValueChange={v => setFilterStatus(v)}>
-          <SelectTrigger className="w-36 h-9" title="Filter by payment status">
-            <div className="flex items-center gap-1.5">
-              <Filter className="h-3.5 w-3.5" />
-              <SelectValue />
-            </div>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
-            <SelectItem value="paid">
-              <span className="flex items-center gap-1.5"><CheckCircle2 className="h-3.5 w-3.5 text-green-500" /> Paid</span>
-            </SelectItem>
-            <SelectItem value="pending">
-              <span className="flex items-center gap-1.5"><Clock className="h-3.5 w-3.5 text-amber-500" /> Pending</span>
-            </SelectItem>
-            <SelectItem value="on_hold">
-              <span className="flex items-center gap-1.5"><PauseCircle className="h-3.5 w-3.5 text-red-500" /> On Hold</span>
-            </SelectItem>
-          </SelectContent>
-        </Select>
-        <Button size="sm" onClick={() => setShowAdd(true)} className="ml-auto" title="Add a new salary record">
-          <Plus className="h-4 w-4 mr-1" /> Add Record
+        <div style={{ width: 144 }}>
+          <Select
+            value={filterStatus}
+            onChange={setFilterStatus}
+            options={[
+              { value: 'all',     label: 'All Statuses' },
+              { value: 'paid',    label: 'Paid' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'on_hold', label: 'On Hold' },
+            ]}
+            aria-label="Status filter"
+          />
+        </div>
+        <Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)} style={{ marginLeft: 'auto' }}>
+          Add Record
         </Button>
-      </div>
+      </Toolbar>
 
-      {/* Salary Table */}
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-muted/40">
-                  {[
-                    { label: 'Employee', icon: Users },
-                    { label: 'Month', icon: Clock },
-                    { label: 'Gross', icon: Wallet },
-                    { label: 'Deductions', icon: null },
-                    { label: 'Net', icon: Banknote },
-                    { label: 'Status', icon: null },
-                    { label: 'Actions', icon: null },
-                  ].map(h => (
-                    <th key={h.label} className="px-4 py-3 text-xs font-semibold text-muted-foreground text-left uppercase tracking-wide">
-                      <span className="flex items-center gap-1.5">
-                        {h.icon && <h.icon className="h-3.5 w-3.5" />}
-                        {h.label}
-                      </span>
-                    </th>
-                  ))}
+      <Card noPadding>
+        <div style={{ overflowX: 'auto' }}>
+          <Table>
+            <Thead>
+              <tr>
+                {[
+                  { label: 'Employee',   Icon: Users },
+                  { label: 'Month',      Icon: Clock },
+                  { label: 'Gross',      Icon: Wallet },
+                  { label: 'Deductions', Icon: null },
+                  { label: 'Net',        Icon: Banknote },
+                  { label: 'Status',     Icon: null },
+                  { label: 'Actions',    Icon: null },
+                ].map(({ label, Icon }) => (
+                  <Th key={label}>
+                    <span>
+                      {Icon && <Icon />}
+                      {label}
+                    </span>
+                  </Th>
+                ))}
+              </tr>
+            </Thead>
+            <tbody>
+              {filteredRecords.length === 0 ? (
+                <tr>
+                  <Td colSpan={7}>
+                    <EmptyState
+                      icon={<Banknote />}
+                      title="No salary records"
+                      description="Add a salary record to start tracking payroll."
+                    />
+                  </Td>
                 </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {filteredRecords.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="px-4 py-12 text-center">
-                      <Banknote className="h-8 w-8 mx-auto mb-2 text-muted-foreground/30" />
-                      <p className="text-muted-foreground text-sm">No salary records found.</p>
-                    </td>
-                  </tr>
-                ) : filteredRecords.map(r => {
-                  const StatusIcon = SALARY_STATUS_ICONS[r.status] || Clock;
-                  return (
-                    <tr key={r.id} className="hover:bg-accent/30 transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-8 w-8 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-xs shrink-0">
-                            {r.employee_name?.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase() || '??'}
-                          </div>
-                          <span className="font-medium">{r.employee_name || '—'}</span>
-                        </div>
-                      </td>
-                      <td className="px-4 py-3 font-mono text-sm">{r.month}</td>
-                      <td className="px-4 py-3">₹{r.gross_salary.toLocaleString()}</td>
-                      <td className="px-4 py-3 text-muted-foreground">₹{r.deductions.toLocaleString()}</td>
-                      <td className="px-4 py-3 font-semibold">₹{r.net_salary.toLocaleString()}</td>
-                      <td className="px-4 py-3">
-                        <span className={`text-xs px-2.5 py-1 rounded-full font-semibold inline-flex items-center gap-1 ${SALARY_STATUS_COLORS[r.status] || 'bg-gray-100 text-gray-600'}`}>
-                          <StatusIcon className="h-3 w-3" />
-                          {r.status === 'on_hold' ? 'On Hold' : r.status.charAt(0).toUpperCase() + r.status.slice(1)}
-                        </span>
-                      </td>
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-1">
-                          {r.status === 'pending' && (
-                            <button
-                              onClick={() => markPaid.mutate(r.id)}
-                              title="Mark as paid"
-                              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg bg-green-50 text-green-700 hover:bg-green-100 transition-colors"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5" /> Pay
-                            </button>
-                          )}
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <button title="More actions" className="p-1.5 rounded-lg hover:bg-accent text-muted-foreground hover:text-foreground transition-colors">
-                                <MoreHorizontal className="h-4 w-4" />
-                              </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                              {r.status !== 'paid' && (
-                                <DropdownMenuItem onClick={() => updateStatus.mutate({ id: r.id, status: 'paid' })}>
-                                  <CheckCircle2 className="h-4 w-4 mr-2 text-green-500" /> Mark Paid
-                                </DropdownMenuItem>
-                              )}
-                              {r.status !== 'pending' && (
-                                <DropdownMenuItem onClick={() => updateStatus.mutate({ id: r.id, status: 'pending' })}>
-                                  <Clock className="h-4 w-4 mr-2 text-amber-500" /> Mark Pending
-                                </DropdownMenuItem>
-                              )}
-                              {r.status !== 'on_hold' && (
-                                <DropdownMenuItem onClick={() => updateStatus.mutate({ id: r.id, status: 'on_hold' })}>
-                                  <PauseCircle className="h-4 w-4 mr-2 text-red-500" /> Put On Hold
-                                </DropdownMenuItem>
-                              )}
-                              {r.paid_on && (
-                                <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem disabled>
-                                    <Clock className="h-4 w-4 mr-2" /> Paid on {r.paid_on}
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                              {r.notes && (
+              ) : filteredRecords.map(r => {
+                const StatusIcon = SALARY_ICON[r.status] || Clock;
+                return (
+                  <Tr key={r.id}>
+                    <Td>
+                      <Stack direction="row" align="center" gap={2}>
+                        <Avatar name={r.employee_name ?? '?'} size="sm" />
+                        <strong>{r.employee_name || '—'}</strong>
+                      </Stack>
+                    </Td>
+                    <Td><Mono>{r.month}</Mono></Td>
+                    <Td>₹{r.gross_salary.toLocaleString()}</Td>
+                    <Td style={{ color: 'var(--ledgr-muted)' }}>₹{r.deductions.toLocaleString()}</Td>
+                    <Td style={{ fontWeight: 600 }}>₹{r.net_salary.toLocaleString()}</Td>
+                    <Td>
+                      <Badge tone={SALARY_TONE[r.status] ?? 'neutral'} size="sm" dot>
+                        <StatusIcon style={{ width: 12, height: 12 }} />
+                        {r.status === 'on_hold' ? 'On Hold' : r.status.charAt(0).toUpperCase() + r.status.slice(1)}
+                      </Badge>
+                    </Td>
+                    <Td>
+                      <Stack direction="row" align="center" gap={1}>
+                        {r.status === 'pending' && (
+                          <Tooltip content="Mark as paid">
+                            <PayPill type="button" onClick={() => markPaid.mutate(r.id)}>
+                              <CheckCircle2 />Pay
+                            </PayPill>
+                          </Tooltip>
+                        )}
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            aria-label="More actions"
+                            style={{
+                              padding: 6,
+                              borderRadius: 6,
+                              background: 'transparent',
+                              border: 'none',
+                              cursor: 'pointer',
+                              color: 'var(--ledgr-muted, #6b7280)',
+                            }}
+                          >
+                            <MoreHorizontal style={{ width: 16, height: 16 }} />
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            {r.status !== 'paid' && (
+                              <DropdownMenuItem onSelect={() => updateStatus.mutate({ id: r.id, status: 'paid' })}>
+                                <CheckCircle2 />Mark Paid
+                              </DropdownMenuItem>
+                            )}
+                            {r.status !== 'pending' && (
+                              <DropdownMenuItem onSelect={() => updateStatus.mutate({ id: r.id, status: 'pending' })}>
+                                <Clock />Mark Pending
+                              </DropdownMenuItem>
+                            )}
+                            {r.status !== 'on_hold' && (
+                              <DropdownMenuItem onSelect={() => updateStatus.mutate({ id: r.id, status: 'on_hold' })}>
+                                <PauseCircle />Put On Hold
+                              </DropdownMenuItem>
+                            )}
+                            {r.paid_on && (
+                              <>
+                                <DropdownMenuSeparator />
                                 <DropdownMenuItem disabled>
-                                  <span className="text-xs text-muted-foreground truncate">{r.notes}</span>
+                                  <Clock />Paid on {r.paid_on}
                                 </DropdownMenuItem>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </Stack>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </div>
       </Card>
 
       {showAdd && <AddSalaryDialog staff={staff} onClose={() => setShowAdd(false)} />}
-    </div>
+    </Stack>
   );
 }
 
 function AddSalaryDialog({ staff, onClose }: { staff: Array<{ id: string; name: string }>; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const [form, setForm] = useState({ user_id: '', month: new Date().toISOString().slice(0, 7), gross_salary: 0, deductions: 0, notes: '' });
+  const [form, setForm] = useState({
+    user_id: '', month: new Date().toISOString().slice(0, 7),
+    gross_salary: 0, deductions: 0, notes: '',
+  });
   const mutation = useMutation({
     mutationFn: () => api.post('/salary', { ...form, gross_salary: Number(form.gross_salary), deductions: Number(form.deductions) }),
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['salary'] }); onClose(); },
   });
   const net = Number(form.gross_salary) - Number(form.deductions);
+
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Banknote className="h-5 w-5 text-primary" /> Add Salary Record</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={e => { e.preventDefault(); mutation.mutate(); }} className="space-y-4">
-          <div className="space-y-2">
-            <Label>Employee</Label>
-            <Select value={form.user_id} onValueChange={v => v && setForm(p => ({ ...p, user_id: v }))}>
-              <SelectTrigger className="h-10">
-                <SelectValue placeholder="Select employee" />
-              </SelectTrigger>
-              <SelectContent>
-                {staff.map(s => (
-                  <SelectItem key={s.id} value={s.id}>
-                    <span className="flex items-center gap-2">
-                      <div className="h-5 w-5 rounded-full bg-primary/10 flex items-center justify-center text-primary text-[10px] font-bold shrink-0">
-                        {s.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                      </div>
-                      {s.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Month</Label>
-              <Input type="month" value={form.month} onChange={e => setForm(p => ({ ...p, month: e.target.value }))} className="h-10" />
-            </div>
-            <div className="space-y-2">
+    <Dialog
+      open
+      onOpenChange={onClose}
+      title={<Stack direction="row" align="center" gap={2}><Banknote style={{ width: 18, height: 18, color: 'var(--ledgr-primary)' }} />Add Salary Record</Stack>}
+      size="md"
+    >
+      <form onSubmit={e => { e.preventDefault(); mutation.mutate(); }}>
+        <Stack gap={4}>
+          <Stack gap={1}>
+            <Label required>Employee</Label>
+            <Select
+              value={form.user_id}
+              onChange={(v) => setForm(p => ({ ...p, user_id: v }))}
+              options={staff.map(s => ({ value: s.id, label: s.name }))}
+              placeholder="Select employee"
+            />
+          </Stack>
+          <FormGrid>
+            <Stack gap={1}>
+              <Label required>Month</Label>
+              <MonthPicker
+                value={form.month}
+                onChange={(v) => setForm(p => ({ ...p, month: v }))}
+                required
+                aria-label="Salary month"
+              />
+            </Stack>
+            <Stack gap={1}>
               <Label>Gross Salary (₹)</Label>
-              <Input type="number" value={form.gross_salary || ''} onChange={e => setForm(p => ({ ...p, gross_salary: +e.target.value }))} className="h-10" placeholder="0" />
-            </div>
-          </div>
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
+              <Input
+                type="number"
+                value={form.gross_salary || ''}
+                onChange={e => setForm(p => ({ ...p, gross_salary: +e.target.value }))}
+                placeholder="0"
+              />
+            </Stack>
+          </FormGrid>
+          <FormGrid>
+            <Stack gap={1}>
               <Label>Deductions (₹)</Label>
-              <Input type="number" value={form.deductions || ''} onChange={e => setForm(p => ({ ...p, deductions: +e.target.value }))} className="h-10" placeholder="0" />
-            </div>
-            <div className="space-y-2">
+              <Input
+                type="number"
+                value={form.deductions || ''}
+                onChange={e => setForm(p => ({ ...p, deductions: +e.target.value }))}
+                placeholder="0"
+              />
+            </Stack>
+            <Stack gap={1}>
               <Label>Net Salary</Label>
-              <div className="h-10 flex items-center px-3 rounded-lg bg-muted border border-border font-semibold text-green-600">
-                ₹{net.toLocaleString()}
-              </div>
-            </div>
-          </div>
-          <div className="space-y-2">
+              <NetSalaryBox>₹{net.toLocaleString()}</NetSalaryBox>
+            </Stack>
+          </FormGrid>
+          <Stack gap={1}>
             <Label>Notes (optional)</Label>
-            <Input value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} placeholder="Any additional notes..." className="h-10" />
-          </div>
-          {mutation.isError && <p className="text-xs text-destructive">{(mutation.error as Error).message}</p>}
-          <div className="flex justify-end gap-2">
+            <Input value={form.notes} onChange={e => setForm(p => ({ ...p, notes: e.target.value }))} placeholder="Any additional notes..." />
+          </Stack>
+          {mutation.isError && (
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-destructive)' }}>
+              {(mutation.error as Error).message}
+            </p>
+          )}
+          <Stack direction="row" justify="end" gap={2}>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" disabled={mutation.isPending || !form.user_id}>{mutation.isPending ? 'Saving...' : 'Add Record'}</Button>
-          </div>
-        </form>
-      </DialogContent>
+            <Button type="submit" loading={mutation.isPending} disabled={!form.user_id}>Add Record</Button>
+          </Stack>
+        </Stack>
+      </form>
     </Dialog>
   );
 }
 
-// ── Team Tab ──────────────────────────────────────────────────────────────────
+/* ── Team Tab ───────────────────────────────────────────────────────── */
+
 function TeamTab() {
   const [showAdd, setShowAdd] = useState(false);
   const [editUser, setEditUser] = useState<StaffMember | null>(null);
@@ -424,76 +655,81 @@ function TeamTab() {
   });
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-muted-foreground" />
-          <p className="text-sm text-muted-foreground">{staff.length} team members</p>
-        </div>
-        <Button size="sm" onClick={() => setShowAdd(true)} title="Add a new team member">
-          <Plus className="h-4 w-4 mr-1" /> Add Member
-        </Button>
-      </div>
+    <Stack gap={4}>
+      <Stack direction="row" justify="between" align="center">
+        <Stack direction="row" align="center" gap={2}>
+          <Users style={{ width: 16, height: 16, color: 'var(--ledgr-muted)' }} />
+          <span style={{ fontSize: 14, color: 'var(--ledgr-muted)' }}>{staff.length} team members</span>
+        </Stack>
+        <Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Add Member</Button>
+      </Stack>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+      <TeamGrid>
         {staff.map(u => {
-          const RoleIcon = ROLE_ICONS[u.role] || Users;
+          const RoleIcon = ROLE_ICON[u.role] || Users;
           return (
-            <Card key={u.id} className="hover:shadow-md transition-shadow cursor-pointer group" onClick={() => navigate(`/admin/staff/${u.id}`)}>
-              <CardContent className="pt-5">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-center gap-3">
-                    <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-sm">
-                      {u.name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                    </div>
-                    <div>
-                      <p className="font-semibold text-sm group-hover:text-primary transition-colors">{u.name}</p>
-                      <p className="text-xs text-muted-foreground">{u.email}</p>
-                    </div>
+            <TeamCard key={u.id} interactive onClick={() => navigate(`/admin/staff/${u.id}`)}>
+              <Stack direction="row" justify="between" align="start">
+                <Stack direction="row" align="center" gap={3}>
+                  <Avatar name={u.name} size="md" />
+                  <div>
+                    <strong style={{ fontSize: 14 }}>{u.name}</strong>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted)' }}>{u.email}</p>
                   </div>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-semibold inline-flex items-center gap-1 ${ROLE_COLORS[u.role] || ROLE_COLORS.staff}`}>
-                    <RoleIcon className="h-3 w-3" />
-                    {u.role}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between mt-4">
-                  <span className="text-xs text-muted-foreground">Joined {new Date(u.created_at).toLocaleDateString()}</span>
-                  <div className="flex gap-1" onClick={e => e.stopPropagation()}>
-                    <button onClick={() => setEditUser(u)} title="Edit member" className="p-1.5 text-muted-foreground hover:text-foreground rounded-lg hover:bg-accent transition-colors">
-                      <Edit2 className="h-3.5 w-3.5" />
-                    </button>
-                    <button onClick={() => setDeleteUser(u)} title="Remove member" className="p-1.5 text-muted-foreground hover:text-destructive rounded-lg hover:bg-red-50 transition-colors">
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                    <ChevronRight className="h-4 w-4 text-muted-foreground self-center group-hover:text-primary transition-colors" />
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+                </Stack>
+                <Badge tone={ROLE_TONE[u.role] ?? 'neutral'} size="sm">
+                  <RoleIcon style={{ width: 12, height: 12 }} />{u.role}
+                </Badge>
+              </Stack>
+              <Stack direction="row" justify="between" align="center" style={{ marginTop: 16 }}>
+                <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>
+                  Joined {new Date(u.created_at).toLocaleDateString()}
+                </span>
+                <Stack direction="row" gap={1} className="actions" onClick={(e) => e.stopPropagation()}>
+                  <Tooltip content="Edit member">
+                    <IconBtn type="button" onClick={() => setEditUser(u)} aria-label="Edit member"><Edit2 /></IconBtn>
+                  </Tooltip>
+                  <Tooltip content="Remove member">
+                    <IconBtn type="button" $destructive onClick={() => setDeleteUser(u)} aria-label="Remove member"><Trash2 /></IconBtn>
+                  </Tooltip>
+                  <ChevronRight style={{ width: 16, height: 16, color: 'var(--ledgr-muted)', alignSelf: 'center' }} />
+                </Stack>
+              </Stack>
+            </TeamCard>
           );
         })}
-      </div>
+      </TeamGrid>
 
       {showAdd && <AddStaffDialog onClose={() => setShowAdd(false)} />}
       {editUser && <EditStaffDialog user={editUser} onClose={() => setEditUser(null)} />}
 
-      <Dialog open={!!deleteUser} onOpenChange={() => setDeleteUser(null)}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="text-destructive flex items-center gap-2"><AlertTriangle className="h-5 w-5" /> Remove Team Member</DialogTitle>
-            <DialogDescription>Remove "{deleteUser?.name}" from the firm? Their data (tasks, documents) will remain but they won't be able to log in.</DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2">
-            <Button variant="outline" onClick={() => setDeleteUser(null)}>Cancel</Button>
-            <Button variant="destructive" onClick={() => deleteUser && deleteMutation.mutate(deleteUser.id)} disabled={deleteMutation.isPending}>
-              {deleteMutation.isPending ? 'Removing...' : 'Remove'}
-            </Button>
-          </div>
-        </DialogContent>
+      <Dialog
+        open={!!deleteUser}
+        onOpenChange={() => setDeleteUser(null)}
+        title={<Stack direction="row" align="center" gap={2} style={{ color: 'var(--ledgr-destructive)' }}><AlertTriangle style={{ width: 18, height: 18 }} />Remove Team Member</Stack>}
+        description={`Remove "${deleteUser?.name}" from the firm? Their data (tasks, documents) will remain but they won't be able to log in.`}
+        size="sm"
+      >
+        <Stack direction="row" justify="end" gap={2}>
+          <Button variant="outline" onClick={() => setDeleteUser(null)}>Cancel</Button>
+          <Button
+            variant="destructive"
+            loading={deleteMutation.isPending}
+            onClick={() => deleteUser && deleteMutation.mutate(deleteUser.id)}
+          >
+            Remove
+          </Button>
+        </Stack>
       </Dialog>
-    </div>
+    </Stack>
   );
 }
+
+const ROLE_OPTIONS = [
+  { value: 'staff',      label: 'Staff / Employee' },
+  { value: 'maintainer', label: 'Maintainer (Senior Staff)' },
+  { value: 'owner',      label: 'Owner / Admin' },
+];
 
 function AddStaffDialog({ onClose }: { onClose: () => void }) {
   const queryClient = useQueryClient();
@@ -503,36 +739,32 @@ function AddStaffDialog({ onClose }: { onClose: () => void }) {
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-staff'] }); onClose(); },
   });
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Users className="h-5 w-5 text-primary" /> Add Team Member</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(form); }} className="space-y-4">
-          <div className="space-y-2"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm(p => ({ ...p, name: e.target.value }))} required className="h-10" /></div>
-          <div className="space-y-2"><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm(p => ({ ...p, email: e.target.value }))} required className="h-10" /></div>
-          <div className="space-y-2"><Label>Password</Label><Input type="password" value={form.password} onChange={(e) => setForm(p => ({ ...p, password: e.target.value }))} required minLength={8} className="h-10" /></div>
-          <div className="space-y-2">
+    <Dialog
+      open
+      onOpenChange={onClose}
+      title={<Stack direction="row" align="center" gap={2}><Users style={{ width: 18, height: 18, color: 'var(--ledgr-primary)' }} />Add Team Member</Stack>}
+      size="md"
+    >
+      <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(form); }}>
+        <Stack gap={4}>
+          <Stack gap={1}><Label required>Name</Label><Input value={form.name} onChange={(e) => setForm(p => ({ ...p, name: e.target.value }))} required /></Stack>
+          <Stack gap={1}><Label required>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm(p => ({ ...p, email: e.target.value }))} required /></Stack>
+          <Stack gap={1}><Label required>Password</Label><Input type="password" value={form.password} onChange={(e) => setForm(p => ({ ...p, password: e.target.value }))} required minLength={8} /></Stack>
+          <Stack gap={1}>
             <Label>Role</Label>
-            <Select value={form.role} onValueChange={(v) => v && setForm(p => ({ ...p, role: v }))}>
-              <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="staff">
-                  <span className="flex items-center gap-2"><Users className="h-3.5 w-3.5 text-gray-500" /> Staff / Employee</span>
-                </SelectItem>
-                <SelectItem value="maintainer">
-                  <span className="flex items-center gap-2"><UserCog className="h-3.5 w-3.5 text-blue-500" /> Maintainer (Senior Staff)</span>
-                </SelectItem>
-                <SelectItem value="owner">
-                  <span className="flex items-center gap-2"><Shield className="h-3.5 w-3.5 text-amber-500" /> Owner / Admin</span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          {mutation.isError && <p className="text-xs text-destructive">{(mutation.error as Error).message}</p>}
-          <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Adding...' : 'Add Member'}</Button></div>
-        </form>
-      </DialogContent>
+            <Select
+              value={form.role}
+              onChange={(v) => setForm(p => ({ ...p, role: v }))}
+              options={ROLE_OPTIONS}
+            />
+          </Stack>
+          {mutation.isError && <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-destructive)' }}>{(mutation.error as Error).message}</p>}
+          <Stack direction="row" justify="end" gap={2}>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={mutation.isPending}>Add Member</Button>
+          </Stack>
+        </Stack>
+      </form>
     </Dialog>
   );
 }
@@ -545,38 +777,35 @@ function EditStaffDialog({ user, onClose }: { user: StaffMember; onClose: () => 
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['admin-staff'] }); onClose(); },
   });
   return (
-    <Dialog open onOpenChange={onClose}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><Edit2 className="h-5 w-5 text-primary" /> Edit {user.name}</DialogTitle>
-        </DialogHeader>
-        <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(form); }} className="space-y-4">
-          <div className="space-y-2"><Label>Name</Label><Input value={form.name} onChange={(e) => setForm(p => ({ ...p, name: e.target.value }))} className="h-10" /></div>
-          <div className="space-y-2">
+    <Dialog
+      open
+      onOpenChange={onClose}
+      title={<Stack direction="row" align="center" gap={2}><Edit2 style={{ width: 18, height: 18, color: 'var(--ledgr-primary)' }} />Edit {user.name}</Stack>}
+      size="md"
+    >
+      <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(form); }}>
+        <Stack gap={4}>
+          <Stack gap={1}><Label>Name</Label><Input value={form.name} onChange={(e) => setForm(p => ({ ...p, name: e.target.value }))} /></Stack>
+          <Stack gap={1}>
             <Label>Role</Label>
-            <Select value={form.role} onValueChange={(v) => v && setForm(p => ({ ...p, role: v }))}>
-              <SelectTrigger className="h-10"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="staff">
-                  <span className="flex items-center gap-2"><Users className="h-3.5 w-3.5" /> Staff</span>
-                </SelectItem>
-                <SelectItem value="maintainer">
-                  <span className="flex items-center gap-2"><UserCog className="h-3.5 w-3.5" /> Maintainer</span>
-                </SelectItem>
-                <SelectItem value="owner">
-                  <span className="flex items-center gap-2"><Shield className="h-3.5 w-3.5" /> Owner</span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>Cancel</Button><Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Saving...' : 'Save'}</Button></div>
-        </form>
-      </DialogContent>
+            <Select
+              value={form.role}
+              onChange={(v) => setForm(p => ({ ...p, role: v }))}
+              options={ROLE_OPTIONS}
+            />
+          </Stack>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={mutation.isPending}>Save</Button>
+          </Stack>
+        </Stack>
+      </form>
     </Dialog>
   );
 }
 
-// ── Payments Tab ──────────────────────────────────────────────────────────────
+/* ── Payments Tab ───────────────────────────────────────────────────── */
+
 function PaymentsTab() {
   const { data: payments = [] } = useQuery<PaymentRow[]>({
     queryKey: ['admin-payments'],
@@ -588,87 +817,116 @@ function PaymentsTab() {
   const totalOutstanding = payments.reduce((s, p) => s + p.total_outstanding, 0);
 
   return (
-    <div className="space-y-5">
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <IndianRupee className="h-4 w-4 text-muted-foreground" />
-              <p className="text-xs text-muted-foreground font-medium">Total Billed</p>
-            </div>
-            <p className="text-2xl font-bold">₹{totalBilled.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <CheckCircle2 className="h-4 w-4 text-green-500" />
-              <p className="text-xs text-muted-foreground font-medium">Collected</p>
-            </div>
-            <p className="text-2xl font-bold text-green-600">₹{totalPaid.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-        <Card className="hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="flex items-center gap-2 mb-2">
-              <Clock className="h-4 w-4 text-amber-500" />
-              <p className="text-xs text-muted-foreground font-medium">Outstanding</p>
-            </div>
-            <p className="text-2xl font-bold text-amber-600">₹{totalOutstanding.toLocaleString()}</p>
-          </CardContent>
-        </Card>
-      </div>
+    <Stack gap={5}>
+      <StatGrid3>
+        <StatCard label="Total Billed" value={`₹${totalBilled.toLocaleString()}`} icon={<IndianRupee />} />
+        <StatCard label="Collected"    value={`₹${totalPaid.toLocaleString()}`} icon={<CheckCircle2 />} tone="success" />
+        <StatCard label="Outstanding"  value={`₹${totalOutstanding.toLocaleString()}`} icon={<Clock />} tone="warning" />
+      </StatGrid3>
 
-      <Card>
-        <CardContent className="p-0">
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="bg-muted/40 text-left">
-                  <th className="px-4 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Client</th>
-                  <th className="px-3 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Invoices</th>
-                  <th className="px-3 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Billed</th>
-                  <th className="px-3 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Paid</th>
-                  <th className="px-3 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Outstanding</th>
-                  <th className="px-3 py-3 text-xs font-semibold text-muted-foreground uppercase tracking-wide">Collection Rate</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border">
-                {payments.map(row => {
-                  const rate = row.total_billed > 0 ? Math.round((row.total_paid / row.total_billed) * 100) : 0;
-                  return (
-                    <tr key={row.client_id} className="hover:bg-accent/30 transition-colors">
-                      <td className="px-4 py-3">
-                        <div className="flex items-center gap-2.5">
-                          <div className="h-7 w-7 rounded-full bg-primary/10 flex items-center justify-center text-primary text-[10px] font-bold shrink-0">
-                            {row.client_name.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()}
-                          </div>
-                          <span className="font-medium">{row.client_name}</span>
-                        </div>
-                      </td>
-                      <td className="px-3 py-3 text-muted-foreground">{row.invoice_count}</td>
-                      <td className="px-3 py-3">₹{row.total_billed.toLocaleString()}</td>
-                      <td className="px-3 py-3 text-green-600 font-medium">₹{row.total_paid.toLocaleString()}</td>
-                      <td className="px-3 py-3 text-amber-600 font-medium">₹{row.total_outstanding.toLocaleString()}</td>
-                      <td className="px-3 py-3">
-                        <div className="flex items-center gap-2">
-                          <div className="flex-1 h-2 bg-muted rounded-full overflow-hidden max-w-20">
-                            <div
-                              className={`h-full rounded-full transition-all ${rate >= 80 ? 'bg-green-500' : rate >= 50 ? 'bg-amber-500' : 'bg-red-500'}`}
-                              style={{ width: `${rate}%` }}
-                            />
-                          </div>
-                          <span className="text-xs font-medium text-muted-foreground w-8">{rate}%</span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </CardContent>
+      <Card noPadding>
+        <div style={{ overflowX: 'auto' }}>
+          <Table>
+            <Thead>
+              <tr>
+                <Th>Client</Th>
+                <Th>Invoices</Th>
+                <Th>Billed</Th>
+                <Th>Paid</Th>
+                <Th>Outstanding</Th>
+                <Th>Collection Rate</Th>
+              </tr>
+            </Thead>
+            <tbody>
+              {payments.length === 0 ? (
+                <tr><Td colSpan={6}><EmptyState icon={<CreditCard />} title="No client payments" description="Invoice activity will appear here once you create invoices." /></Td></tr>
+              ) : payments.map(row => {
+                const rate = row.total_billed > 0 ? Math.round((row.total_paid / row.total_billed) * 100) : 0;
+                const tone = rate >= 80 ? 'success' : rate >= 50 ? 'warning' : 'destructive';
+                return (
+                  <Tr key={row.client_id}>
+                    <Td>
+                      <Stack direction="row" align="center" gap={2}>
+                        <Avatar name={row.client_name} size="sm" />
+                        <strong>{row.client_name}</strong>
+                      </Stack>
+                    </Td>
+                    <Td style={{ color: 'var(--ledgr-muted)' }}>{row.invoice_count}</Td>
+                    <Td>₹{row.total_billed.toLocaleString()}</Td>
+                    <Td style={{ color: 'var(--ledgr-success)', fontWeight: 500 }}>₹{row.total_paid.toLocaleString()}</Td>
+                    <Td style={{ color: 'var(--ledgr-warning)', fontWeight: 500 }}>₹{row.total_outstanding.toLocaleString()}</Td>
+                    <Td>
+                      <Stack direction="row" align="center" gap={2}>
+                        <ProgressBar><ProgressFill $pct={rate} $tone={tone} /></ProgressBar>
+                        <span style={{ fontSize: 12, fontWeight: 500, color: 'var(--ledgr-muted)', width: 32 }}>{rate}%</span>
+                      </Stack>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </tbody>
+          </Table>
+        </div>
       </Card>
-    </div>
+    </Stack>
+  );
+}
+
+/* ── Activity Log Tab ───────────────────────────────────────────────── */
+
+function ActivityLogTab() {
+  const { data: logs = [], isLoading } = useQuery<AuditLogEntry[]>({
+    queryKey: ['audit-logs'],
+    queryFn: () => api.get('/timeline/summary/consolidated'),
+    retry: false,
+  });
+
+  if (isLoading) {
+    return <Stack gap={2}>{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} height={48} />)}</Stack>;
+  }
+
+  if (!logs.length) {
+    return (
+      <EmptyState
+        icon={<Activity />}
+        title="No activity recorded yet"
+        description="As your team works, actions will appear here as a timeline."
+      />
+    );
+  }
+
+  return (
+    <Card noPadding>
+      <div style={{ overflowX: 'auto' }}>
+        <Table>
+          <Thead>
+            <tr>
+              <Th>Action</Th>
+              <Th>Type</Th>
+              <Th>Detail</Th>
+              <Th>When</Th>
+            </tr>
+          </Thead>
+          <tbody>
+            {logs.map(log => (
+              <Tr key={log.id}>
+                <Td>
+                  <Badge tone={ACTION_TONE[log.action] ?? 'neutral'} size="sm">{log.action}</Badge>
+                </Td>
+                <Td style={{ fontSize: 12, color: 'var(--ledgr-muted)', textTransform: 'capitalize' }}>
+                  {log.target_type?.replace(/_/g, ' ')}
+                </Td>
+                <Td style={{ fontSize: 12, color: 'var(--ledgr-muted)', maxWidth: '24rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {log.detail ? JSON.stringify(log.detail).slice(0, 80) : '—'}
+                </Td>
+                <Td style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>
+                  {new Date(log.created_at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                </Td>
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+      </div>
+    </Card>
   );
 }

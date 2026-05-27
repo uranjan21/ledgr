@@ -1,24 +1,331 @@
+/**
+ * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
+ */
 import { useState } from 'react';
-import { TableSkeleton } from '@/components/LoadingScreen';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import styled, { css } from 'styled-components';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO } from 'date-fns';
+import {
+  Card, Button, Input, Label, Textarea,
+  Select, SelectItem,
+  Tabs, TabsList, TabsTrigger, TabsContent,
+  Dialog,
+  PageHeader, EmptyState, Skeleton, Stack,
+  StatusBadge, Badge, DatePicker,
+} from '@ledgr/ui';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '@/api/client';
 import type { ComplianceEvent } from '@/types';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Calendar, CheckCircle, RefreshCw } from 'lucide-react';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO } from 'date-fns';
 
-function StatusBadge({ status }: { status: string }) {
-  const variants: Record<string, 'default' | 'destructive' | 'secondary' | 'outline'> = {
-    upcoming: 'secondary', due: 'outline', overdue: 'destructive', filed: 'default', na: 'secondary',
-  };
-  return <Badge variant={variants[status] || 'secondary'}>{status}</Badge>;
+/* ── Constants ──────────────────────────────────────────────────────── */
+
+const COMPLIANCE_TYPES = [
+  { value: 'all',    label: 'All Types' },
+  { value: 'gst',    label: 'GST' },
+  { value: 'tds',    label: 'TDS' },
+  { value: 'itr',    label: 'Income Tax' },
+  { value: 'roc',    label: 'ROC / MCA' },
+  { value: 'audit',  label: 'Audit' },
+  { value: 'pf_esi', label: 'PF / ESI' },
+];
+
+const NOTICE_TYPES = ['GST', 'Income Tax', 'TDS', 'ROC / MCA', 'PF / ESI', 'Other'];
+
+function getFinancialYear(dateStr: string): string {
+  const d = new Date(dateStr);
+  const month = d.getMonth() + 1;
+  const year = d.getFullYear();
+  return month >= 4 ? `${year}-${String(year + 1).slice(2)}` : `${year - 1}-${String(year).slice(2)}`;
 }
+
+function matchesTypeFilter(event: ComplianceEvent, typeFilter: string): boolean {
+  if (typeFilter === 'all') return true;
+  const k = (event.kind || '').toLowerCase();
+  const t = (event.title || '').toLowerCase();
+  switch (typeFilter) {
+    case 'gst':    return k.includes('gst') || t.includes('gst');
+    case 'tds':    return k.includes('tds') || t.includes('tds');
+    case 'itr':    return k.includes('itr') || t.includes('itr') || t.includes('income tax');
+    case 'roc':    return k.includes('roc') || t.includes('roc') || t.includes('mca') || t.includes('annual return');
+    case 'audit':  return k.includes('audit') || t.includes('audit') || t.includes('3cd');
+    case 'pf_esi': return k.includes('pf') || k.includes('esi') || t.includes('pf') || t.includes('esi') || t.includes('provident') || t.includes('esic');
+    default:       return true;
+  }
+}
+
+/* ── Layout ─────────────────────────────────────────────────────────── */
+
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
+
+const StatGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+`;
+
+const StatBox = styled.div<{ $alert?: 'red' | 'amber' | 'none' }>`
+  background: ${({ theme, $alert }) =>
+    $alert === 'red'   ? theme.color.destructive + '10' :
+    $alert === 'amber' ? theme.color.warning + '15' :
+                         theme.color.card};
+  border: 1px solid ${({ theme, $alert }) =>
+    $alert === 'red'   ? theme.color.destructive + '33' :
+    $alert === 'amber' ? theme.color.warning + '40' :
+                         theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+`;
+
+const StatLabel = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const StatValue = styled.p<{ $tone?: 'destructive' | 'warning' | 'success' | 'default' }>`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme, $tone }) =>
+    $tone === 'destructive' ? theme.color.destructive :
+    $tone === 'warning'     ? theme.color.warning :
+    $tone === 'success'     ? theme.color.success :
+                              theme.color.foreground};
+`;
+
+const EscalationBanner = styled.div`
+  display: flex;
+  align-items: flex-start;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  border: 1px solid ${({ theme }) => theme.color.destructive + '4D'};
+  background: ${({ theme }) => theme.color.destructive + '10'};
+  & svg { width: 20px; height: 20px; color: ${({ theme }) => theme.color.destructive}; flex-shrink: 0; margin-top: 2px; }
+`;
+
+const EscTitle = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  color: ${({ theme }) => theme.color.destructive};
+`;
+
+const EscBody = styled.p`
+  margin: 2px 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.destructive};
+`;
+
+const Toolbar = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const ViewToggle = styled.div`
+  display: inline-flex;
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  overflow: hidden;
+`;
+
+const ViewBtn = styled.button<{ $active: boolean }>`
+  height: 36px;
+  padding: 0 ${({ theme }) => theme.spacing[4]};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  background: ${({ theme, $active }) => ($active ? theme.color.muted : 'transparent')};
+  color: ${({ theme }) => theme.color.foreground};
+  border: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  & + & { border-left: 1px solid ${({ theme }) => theme.color.border}; }
+  &:hover { background: ${({ theme }) => theme.color.muted}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: -2px; }
+  & svg { width: 16px; height: 16px; }
+`;
+
+const ResultCount = styled.span`
+  margin-left: auto;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const ListItem = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} 0`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+
+  &:last-child { border-bottom: none; }
+`;
+
+const ListMeta = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const ListHeader = styled.div`
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const ListTitle = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+`;
+
+const ListSub = styled.p`
+  margin: 2px 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const FyChip = styled.span`
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme }) => theme.color.muted};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+`;
+
+const Disclaimer = styled.p`
+  margin: 0;
+  text-align: center;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+/* ── Calendar ───────────────────────────────────────────────────────── */
+
+const CalendarHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+`;
+
+const CalNav = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: transparent;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  border: none;
+  cursor: pointer;
+  &:hover { background: ${({ theme }) => theme.color.muted}; color: ${({ theme }) => theme.color.foreground}; }
+  & svg { width: 16px; height: 16px; }
+`;
+
+const CalTitle = styled.h3`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.lg};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+`;
+
+const CalGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: ${({ theme }) => theme.spacing[3]};
+`;
+
+const CalDayLabel = styled.div`
+  text-align: center;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  padding: ${({ theme }) => theme.spacing[1]};
+`;
+
+const CalCell = styled.div<{ $hasOverdue: boolean; $hasDue: boolean }>`
+  padding: ${({ theme }) => theme.spacing[1]};
+  min-height: 64px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  border: 1px solid;
+  ${({ theme, $hasOverdue, $hasDue }) => $hasOverdue ? css`
+    background: ${theme.color.destructive + '10'};
+    border-color: ${theme.color.destructive + '33'};
+  ` : $hasDue ? css`
+    background: ${theme.color.warning + '15'};
+    border-color: ${theme.color.warning + '40'};
+  ` : css`
+    border-color: ${theme.color.border};
+    background: transparent;
+  `}
+`;
+
+const CalCellTitle = styled.div`
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  margin-bottom: 2px;
+`;
+
+const CalEvent = styled.div`
+  font-size: 10px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+`;
+
+const CalMore = styled.div`
+  font-size: 10px;
+  color: ${({ theme }) => theme.color.primary};
+`;
+
+const FormGrid = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+`;
+
+const FormFull = styled.div`
+  grid-column: 1 / -1;
+`;
+
+/* ── Page ───────────────────────────────────────────────────────────── */
 
 export function CompliancePage() {
   const [statusFilter, setStatusFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [fyFilter, setFyFilter] = useState('all');
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const queryClient = useQueryClient();
@@ -33,121 +340,476 @@ export function CompliancePage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['compliance-events'] }),
   });
 
-  const markFiled = useMutation({
-    mutationFn: (eventId: string) => api.patch(`/compliance/events/${eventId}`, { status: 'filed', filed_on: format(new Date(), 'yyyy-MM-dd') }),
+  const updateEventStatus = useMutation({
+    mutationFn: ({ eventId, status }: { eventId: string; status: string }) =>
+      api.patch(`/compliance/events/${eventId}`, {
+        status,
+        ...(status === 'filed' ? { filed_on: format(new Date(), 'yyyy-MM-dd') } : {}),
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['compliance-events'] }),
   });
 
+  const availableFYs = ['all', ...Array.from(new Set(events.map(e => getFinancialYear(e.due_date)))).sort().reverse()];
+  const filteredEvents = events.filter(e => {
+    if (!matchesTypeFilter(e, typeFilter)) return false;
+    if (fyFilter !== 'all' && getFinancialYear(e.due_date) !== fyFilter) return false;
+    return true;
+  });
+
+  const overdue  = events.filter(e => e.status === 'overdue').length;
+  const dueToday = events.filter(e => e.status === 'due').length;
+  const upcoming = events.filter(e => e.status === 'upcoming').length;
+  const filed    = events.filter(e => e.status === 'filed').length;
+
   const monthStart = startOfMonth(currentMonth);
-  const monthEnd = endOfMonth(currentMonth);
+  const monthEnd   = endOfMonth(currentMonth);
   const daysInMonth = eachDayOfInterval({ start: monthStart, end: monthEnd });
 
+  const severe = events.filter(e => {
+    if (e.status !== 'overdue') return false;
+    const daysOver = Math.floor((Date.now() - new Date(e.due_date).getTime()) / 86400000);
+    return daysOver >= 7;
+  });
+
   return (
-    <div className="p-8 space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center">
-              <Calendar className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">Compliance Calendar</h1>
-              <p className="text-muted-foreground text-sm">{events.length} compliance events</p>
-            </div>
-          </div>
-        </div>
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={() => setView(view === 'list' ? 'calendar' : 'list')}>
-            <Calendar className="h-4 w-4 mr-2" /> {view === 'list' ? 'Calendar' : 'List'} View
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => generateAll.mutate()} disabled={generateAll.isPending}>
-            <RefreshCw className={`h-4 w-4 mr-2 ${generateAll.isPending ? 'animate-spin' : ''}`} />
+    <Shell>
+      <PageHeader
+        icon={<Calendar />}
+        eyebrow="Regulatory Calendar"
+        title="Compliance"
+        subtitle="Deadlines, notices & filings"
+        actions={
+          <Button variant="outline" size="sm" onClick={() => generateAll.mutate()} loading={generateAll.isPending} startIcon={<RefreshCw />}>
             Generate Deadlines
           </Button>
-        </div>
-      </div>
+        }
+      />
 
-      <div className="flex gap-2">
-        <Select value={statusFilter} onValueChange={(v) => v && setStatusFilter(v)}>
-          <SelectTrigger className="w-40"><SelectValue placeholder="Status" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All</SelectItem>
-            <SelectItem value="upcoming">Upcoming</SelectItem>
-            <SelectItem value="due">Due Today</SelectItem>
-            <SelectItem value="overdue">Overdue</SelectItem>
-            <SelectItem value="filed">Filed</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      {view === 'calendar' ? (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <Button variant="ghost" size="sm" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1))}>
-                ←
-              </Button>
-              <CardTitle>{format(currentMonth, 'MMMM yyyy')}</CardTitle>
-              <Button variant="ghost" size="sm" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1))}>
-                →
-              </Button>
-            </div>
-          </CardHeader>
-          <CardContent>
-            <div className="grid grid-cols-7 gap-1 text-center text-xs text-muted-foreground mb-2">
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => <div key={d} className="py-1">{d}</div>)}
-            </div>
-            <div className="grid grid-cols-7 gap-1">
-              {Array.from({ length: monthStart.getDay() }).map((_, i) => <div key={`empty-${i}`} />)}
-              {daysInMonth.map((day) => {
-                const dayEvents = events.filter(e => isSameDay(parseISO(e.due_date), day));
-                const hasOverdue = dayEvents.some(e => e.status === 'overdue');
-                const hasDue = dayEvents.some(e => e.status === 'due');
-                return (
-                  <div key={day.toISOString()} className={`p-1 min-h-16 border rounded text-xs ${hasOverdue ? 'bg-red-50 border-red-200' : hasDue ? 'bg-yellow-50 border-yellow-200' : 'border-border'}`}>
-                    <div className="font-medium">{format(day, 'd')}</div>
-                    {dayEvents.slice(0, 2).map(e => (
-                      <div key={e.id} className="truncate text-[10px] text-muted-foreground" title={e.title}>{e.title.slice(0, 15)}</div>
-                    ))}
-                    {dayEvents.length > 2 && <div className="text-[10px] text-primary">+{dayEvents.length - 2} more</div>}
-                  </div>
-                );
-              })}
-            </div>
-          </CardContent>
-        </Card>
-      ) : (
-        <Card>
-          <CardContent className="pt-6">
-            {isLoading ? <TableSkeleton rows={6} /> : events.length === 0 ? (
-              <p className="text-muted-foreground">No compliance events. Click "Generate Deadlines" to create them from client profiles.</p>
-            ) : (
-              <div className="space-y-2">
-                {events.map((e) => (
-                  <div key={e.id} className="flex items-center justify-between py-3 border-b border-border last:border-0">
-                    <div className="flex-1">
-                      <p className="text-sm font-medium">{e.title}</p>
-                      <p className="text-xs text-muted-foreground">{e.client_name} — Due: {e.due_date}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <StatusBadge status={e.status} />
-                      {e.status !== 'filed' && (
-                        <Button size="sm" variant="ghost" onClick={() => markFiled.mutate(e.id)} title="Mark as filed">
-                          <CheckCircle className="h-4 w-4 text-success" />
-                        </Button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
+      {events.length > 0 && (
+        <StatGrid>
+          <StatBox $alert={overdue > 0 ? 'red' : 'none'}>
+            <StatLabel>Overdue</StatLabel>
+            <StatValue $tone={overdue > 0 ? 'destructive' : 'default'}>{overdue}</StatValue>
+          </StatBox>
+          <StatBox $alert={dueToday > 0 ? 'amber' : 'none'}>
+            <StatLabel>Due Today</StatLabel>
+            <StatValue $tone={dueToday > 0 ? 'warning' : 'default'}>{dueToday}</StatValue>
+          </StatBox>
+          <StatBox>
+            <StatLabel>Upcoming</StatLabel>
+            <StatValue>{upcoming}</StatValue>
+          </StatBox>
+          <StatBox>
+            <StatLabel>Filed</StatLabel>
+            <StatValue $tone="success">{filed}</StatValue>
+          </StatBox>
+        </StatGrid>
       )}
 
-      <p className="text-xs text-muted-foreground text-center">
-        Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals; the government revises and extends dates.
-      </p>
-    </div>
+      <Tabs defaultValue="deadlines" variant="underline">
+        <TabsList>
+          <TabsTrigger value="deadlines">
+            <Calendar style={{ width: 16, height: 16 }} />
+            Deadlines
+            {overdue > 0 && <Badge tone="destructive" size="sm">{overdue}</Badge>}
+          </TabsTrigger>
+          <TabsTrigger value="notices">
+            <FileWarning style={{ width: 16, height: 16 }} />
+            Notices
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="deadlines">
+          <Stack gap={4}>
+            {severe.length > 0 && (
+              <EscalationBanner>
+                <AlertTriangle />
+                <div style={{ flex: 1 }}>
+                  <EscTitle>
+                    {severe.length} filing{severe.length > 1 ? 's' : ''} severely overdue (&gt;7 days)
+                  </EscTitle>
+                  <EscBody>
+                    {severe.slice(0, 3).map(e => e.client_name || e.title).join(', ')}
+                    {severe.length > 3 && ` and ${severe.length - 3} more`}
+                    {' '}— immediate action required to avoid penalties.
+                  </EscBody>
+                </div>
+                <Button size="sm" variant="outline" onClick={() => setStatusFilter('overdue')}>View All</Button>
+              </EscalationBanner>
+            )}
+
+            <Toolbar>
+              <ViewToggle role="tablist" aria-label="View mode">
+                <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
+                <ViewBtn type="button" $active={view === 'calendar'} onClick={() => setView('calendar')} aria-selected={view === 'calendar'}>
+                  <Calendar />Calendar
+                </ViewBtn>
+              </ViewToggle>
+
+              <div style={{ width: 160 }}>
+                <Select
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: 'all',      label: 'All Statuses' },
+                    { value: 'upcoming', label: 'Upcoming' },
+                    { value: 'due',      label: 'Due Today' },
+                    { value: 'overdue',  label: 'Overdue' },
+                    { value: 'filed',    label: 'Filed' },
+                  ]}
+                  aria-label="Status filter"
+                />
+              </div>
+
+              <div style={{ width: 176 }}>
+                <Select
+                  value={typeFilter}
+                  onChange={setTypeFilter}
+                  options={COMPLIANCE_TYPES}
+                  aria-label="Compliance type filter"
+                />
+              </div>
+
+              <div style={{ width: 144 }}>
+                <Select
+                  value={fyFilter}
+                  onChange={setFyFilter}
+                  options={availableFYs.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
+                  aria-label="Financial year filter"
+                />
+              </div>
+
+              {(typeFilter !== 'all' || fyFilter !== 'all') && (
+                <Button variant="ghost" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); }}>
+                  Clear filters
+                </Button>
+              )}
+
+              <ResultCount>{filteredEvents.length} of {events.length} events</ResultCount>
+            </Toolbar>
+
+            {view === 'calendar' ? (
+              <Card noPadding>
+                <CalendarHeader>
+                  <CalNav type="button" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1))} aria-label="Previous month">
+                    <ChevronLeft />
+                  </CalNav>
+                  <CalTitle>{format(currentMonth, 'MMMM yyyy')}</CalTitle>
+                  <CalNav type="button" onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1))} aria-label="Next month">
+                    <ChevronRight />
+                  </CalNav>
+                </CalendarHeader>
+                <CalGrid>
+                  {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => <CalDayLabel key={d}>{d}</CalDayLabel>)}
+                </CalGrid>
+                <CalGrid style={{ paddingTop: 0 }}>
+                  {Array.from({ length: monthStart.getDay() }).map((_, i) => <div key={`empty-${i}`} />)}
+                  {daysInMonth.map((day) => {
+                    const dayEvents = filteredEvents.filter(e => isSameDay(parseISO(e.due_date), day));
+                    const hasOverdue = dayEvents.some(e => e.status === 'overdue');
+                    const hasDue = dayEvents.some(e => e.status === 'due');
+                    return (
+                      <CalCell key={day.toISOString()} $hasOverdue={hasOverdue} $hasDue={hasDue}>
+                        <CalCellTitle>{format(day, 'd')}</CalCellTitle>
+                        {dayEvents.slice(0, 2).map(e => (
+                          <CalEvent key={e.id} title={e.title}>{e.title.slice(0, 15)}</CalEvent>
+                        ))}
+                        {dayEvents.length > 2 && <CalMore>+{dayEvents.length - 2} more</CalMore>}
+                      </CalCell>
+                    );
+                  })}
+                </CalGrid>
+              </Card>
+            ) : (
+              <Card>
+                {isLoading ? (
+                  <Stack gap={2}>
+                    {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} height={48} />)}
+                  </Stack>
+                ) : filteredEvents.length === 0 ? (
+                  <EmptyState
+                    icon={<Calendar />}
+                    title={events.length === 0 ? 'No compliance events' : 'No matches'}
+                    description={events.length === 0
+                      ? "Click 'Generate Deadlines' above to auto-create due dates from each client's compliance profile."
+                      : 'No events match the selected filters.'}
+                    action={(typeFilter !== 'all' || fyFilter !== 'all') ? (
+                      <Button variant="outline" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); }}>
+                        Clear filters
+                      </Button>
+                    ) : undefined}
+                  />
+                ) : (
+                  <Stack gap={0}>
+                    {filteredEvents.map((e) => (
+                      <ListItem key={e.id}>
+                        <ListMeta>
+                          <ListHeader>
+                            <ListTitle>{e.title}</ListTitle>
+                            <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
+                          </ListHeader>
+                          <ListSub>{e.client_name} — Due: {e.due_date}</ListSub>
+                        </ListMeta>
+                        <Select
+                          value={e.status}
+                          onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
+                          options={[
+                            { value: 'upcoming', label: 'Upcoming' },
+                            { value: 'due',      label: 'Due Today' },
+                            { value: 'overdue',  label: 'Overdue' },
+                            { value: 'filed',    label: 'Filed ✓' },
+                            { value: 'na',       label: 'N/A' },
+                          ]}
+                          aria-label="Compliance event status"
+                          size="sm"
+                          fullWidth={false}
+                        />
+                      </ListItem>
+                    ))}
+                  </Stack>
+                )}
+              </Card>
+            )}
+
+            <Disclaimer>
+              Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals; the government revises and extends dates.
+            </Disclaimer>
+          </Stack>
+        </TabsContent>
+
+        <TabsContent value="notices">
+          <NoticesTab />
+        </TabsContent>
+      </Tabs>
+    </Shell>
+  );
+}
+
+/* ── Notices tab ────────────────────────────────────────────────────── */
+
+interface Notice {
+  id: string;
+  client_id: string;
+  client_name: string;
+  notice_type: string;
+  authority: string;
+  notice_date: string;
+  response_due: string | null;
+  status: string;
+  reference_no: string | null;
+  subject: string;
+  notes: string | null;
+  created_at: string;
+}
+
+const NOTICE_TONE_MAP: Record<string, 'destructive' | 'warning' | 'info' | 'success'> = {
+  open:         'destructive',
+  in_progress:  'warning',
+  responded:    'info',
+  closed:       'success',
+};
+
+function NoticesTab() {
+  const queryClient = useQueryClient();
+  const [showAdd, setShowAdd] = useState(false);
+  const [statusFilter, setStatusFilter] = useState('all');
+
+  const { data: notices = [], isLoading } = useQuery<Notice[]>({
+    queryKey: ['notices', statusFilter],
+    queryFn: () => api.get(`/compliance/notices${statusFilter !== 'all' ? `?status=${statusFilter}` : ''}`),
+  });
+
+  const filtered = statusFilter === 'all' ? notices : notices.filter(n => n.status === statusFilter);
+
+  return (
+    <Stack gap={4}>
+      <Stack direction="row" justify="between" wrap gap={3}>
+        <Stack direction="row" align="center" gap={2}>
+          <div style={{ width: 176 }}>
+            <Select
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: 'all',         label: 'All Notices' },
+                { value: 'open',        label: 'Open' },
+                { value: 'in_progress', label: 'In Progress' },
+                { value: 'responded',   label: 'Responded' },
+                { value: 'closed',      label: 'Closed' },
+              ]}
+              aria-label="Notice status"
+            />
+          </div>
+          <span style={{ fontSize: 12, color: 'var(--ledgr-muted, #6b7280)' }}>{filtered.length} notices</span>
+        </Stack>
+        <Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Log Notice</Button>
+      </Stack>
+
+      <Card>
+        {isLoading ? (
+          <Stack gap={2}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={64} />)}</Stack>
+        ) : filtered.length === 0 ? (
+          <EmptyState
+            icon={<AlertTriangle />}
+            title="No notices logged"
+            description="Track government notices, scrutiny cases, and demand orders here."
+            action={<Button size="sm" variant="outline" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Log First Notice</Button>}
+          />
+        ) : (
+          <Stack gap={0}>
+            {filtered.map(n => (
+              <NoticeRow key={n.id} notice={n} onUpdate={() => queryClient.invalidateQueries({ queryKey: ['notices'] })} />
+            ))}
+          </Stack>
+        )}
+      </Card>
+
+      <AddNoticeDialog open={showAdd} onClose={() => setShowAdd(false)} onSaved={() => { queryClient.invalidateQueries({ queryKey: ['notices'] }); setShowAdd(false); }} />
+    </Stack>
+  );
+}
+
+const NoticeRowRoot = styled.div<{ $overdue: boolean }>`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[1]}`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme, $overdue }) => $overdue ? theme.color.destructive + '08' : 'transparent'};
+
+  &:last-child { border-bottom: none; }
+`;
+
+function NoticeRow({ notice, onUpdate }: { notice: Notice; onUpdate: () => void }) {
+  const isOverdue = !!(notice.response_due && new Date(notice.response_due) < new Date() && notice.status !== 'closed');
+  const updateStatus = useMutation({
+    mutationFn: (status: string) => api.patch(`/compliance/notices/${notice.id}`, { status }),
+    onSuccess: onUpdate,
+  });
+
+  return (
+    <NoticeRowRoot $overdue={isOverdue}>
+      <Stack gap={1} style={{ flex: 1 }}>
+        <ListHeader>
+          <ListTitle>{notice.subject || `${notice.notice_type} Notice`}</ListTitle>
+          <Badge tone={NOTICE_TONE_MAP[notice.status] ?? 'neutral'} size="sm" dot>
+            {notice.status.replace('_', ' ')}
+          </Badge>
+          <FyChip>{notice.notice_type}</FyChip>
+          {isOverdue && <Badge tone="destructive" size="sm">OVERDUE</Badge>}
+        </ListHeader>
+        <ListSub>
+          {notice.client_name} · {notice.authority}
+          {notice.reference_no && ` · Ref: ${notice.reference_no}`}
+        </ListSub>
+        <ListSub>
+          Received: {notice.notice_date}
+          {notice.response_due && ` · Due: ${notice.response_due}`}
+        </ListSub>
+      </Stack>
+      {notice.status !== 'closed' && (
+        <Stack direction="row" gap={1} style={{ marginLeft: 16 }}>
+          {notice.status === 'open' && (
+            <Button size="sm" variant="ghost" onClick={() => updateStatus.mutate('in_progress')}>Start</Button>
+          )}
+          {notice.status === 'in_progress' && (
+            <Button size="sm" variant="ghost" onClick={() => updateStatus.mutate('responded')}>Mark Responded</Button>
+          )}
+          {notice.status === 'responded' && (
+            <Button size="sm" variant="ghost" onClick={() => updateStatus.mutate('closed')}>Close</Button>
+          )}
+        </Stack>
+      )}
+    </NoticeRowRoot>
+  );
+}
+
+function AddNoticeDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: () => void }) {
+  const { data: clients = [] } = useQuery<Array<{ id: string; name: string }>>({
+    queryKey: ['clients-simple'],
+    queryFn: () => api.get('/clients?search='),
+  });
+
+  const [form, setForm] = useState({
+    client_id: '', notice_type: 'GST', authority: '',
+    notice_date: format(new Date(), 'yyyy-MM-dd'),
+    response_due: '', reference_no: '', subject: '', notes: '',
+  });
+
+  const mutation = useMutation({
+    mutationFn: (data: typeof form) => api.post('/compliance/notices', {
+      ...data,
+      response_due: data.response_due || null,
+      reference_no: data.reference_no || null,
+      notes: data.notes || null,
+    }),
+    onSuccess: onSaved,
+  });
+
+  const set = (k: keyof typeof form, v: string) => setForm(f => ({ ...f, [k]: v }));
+
+  return (
+    <Dialog open={open} onOpenChange={onClose} title="Log Government Notice" size="md">
+      <form onSubmit={e => { e.preventDefault(); mutation.mutate(form); }}>
+        <Stack gap={4}>
+          <FormGrid>
+            <FormFull>
+              <Stack gap={1}>
+                <Label required>Client</Label>
+                <Select
+                  value={form.client_id}
+                  onChange={(v) => set('client_id', v)}
+                  options={clients.map(c => ({ value: c.id, label: c.name }))}
+                  placeholder="Select client"
+                />
+              </Stack>
+            </FormFull>
+
+            <Stack gap={1}>
+              <Label>Notice Type</Label>
+              <Select
+                value={form.notice_type}
+                onChange={(v) => set('notice_type', v)}
+                options={NOTICE_TYPES.map(t => ({ value: t, label: t }))}
+              />
+            </Stack>
+
+            <Stack gap={1}>
+              <Label>Authority / Dept</Label>
+              <Input value={form.authority} onChange={e => set('authority', e.target.value)} placeholder="e.g. CGST Mumbai" />
+            </Stack>
+
+            <Stack gap={1}>
+              <Label>Notice Date</Label>
+              <DatePicker value={form.notice_date} onChange={(v) => set('notice_date', v)} aria-label="Notice date" />
+            </Stack>
+
+            <Stack gap={1}>
+              <Label>Response Due</Label>
+              <DatePicker value={form.response_due} onChange={(v) => set('response_due', v)} aria-label="Response due date" />
+            </Stack>
+          </FormGrid>
+
+          <Stack gap={1}>
+            <Label>Subject / Description</Label>
+            <Input value={form.subject} onChange={e => set('subject', e.target.value)} placeholder="Brief description of the notice" />
+          </Stack>
+
+          <Stack gap={1}>
+            <Label>Reference / DIN No.</Label>
+            <Input value={form.reference_no} onChange={e => set('reference_no', e.target.value)} placeholder="Notice reference number" style={{ fontFamily: 'monospace' }} />
+          </Stack>
+
+          <Stack gap={1}>
+            <Label>Internal Notes</Label>
+            <Textarea value={form.notes} onChange={e => set('notes', e.target.value)} placeholder="Action taken, status, team notes…" rows={3} />
+          </Stack>
+
+          <Stack direction="row" justify="end" gap={2}>
+            <Button type="button" variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+            <Button type="submit" size="sm" loading={mutation.isPending} disabled={!form.client_id}>Log Notice</Button>
+          </Stack>
+        </Stack>
+      </form>
+    </Dialog>
   );
 }

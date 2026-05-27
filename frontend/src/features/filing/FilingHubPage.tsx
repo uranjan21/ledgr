@@ -1,54 +1,55 @@
 /**
- * GST Filing Hub — The central workflow tracker for GST filing cycles.
- * One row per client per period. Status flows:
+ * GST Filing Hub — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
+ * One row per client per period. Status flow:
  *   pending_data → data_requested → data_received → data_verified → filing_in_progress → filed
  */
 import { useState, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/api/client';
-import type { GSTFilingCycle, FilingSummary } from '@/types';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { Textarea } from '@/components/ui/textarea';
+import styled, { keyframes, css } from 'styled-components';
+import {
+  Button, Input, Label, Textarea,
+  Select, Dialog, Tooltip, Checkbox,
+  SegmentedControl, EmptyState, Skeleton, Stack, Badge,
+  PageHeader,
+} from '@ledgr/ui';
 import {
   FileText, Phone, MessageSquare, ExternalLink, Search,
-  ChevronDown, CheckCircle2, RefreshCw, AlertCircle,
+  CheckCircle2, RefreshCw, AlertCircle,
   Zap, BarChart3, Plus, Send, Clock,
 } from 'lucide-react';
-
-// ── Constants ─────────────────────────────────────────────────────────────────
+import { api } from '@/api/client';
+import type { GSTFilingCycle, FilingSummary } from '@/types';
 
 const GST_PORTAL_URL = 'https://www.gst.gov.in/';
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; dot: string }> = {
-  pending_data:       { label: 'Pending Data',     color: 'bg-gray-100 text-gray-600',      dot: 'bg-gray-400' },
-  data_requested:     { label: 'Requested',         color: 'bg-amber-100 text-amber-700',    dot: 'bg-amber-400' },
-  data_received:      { label: 'Data Received',     color: 'bg-blue-100 text-blue-700',      dot: 'bg-blue-500' },
-  data_verified:      { label: 'Verified',          color: 'bg-indigo-100 text-indigo-700',  dot: 'bg-indigo-500' },
-  filing_in_progress: { label: 'Filing…',          color: 'bg-orange-100 text-orange-700',  dot: 'bg-orange-500 animate-pulse' },
-  filed:              { label: 'Filed ✓',           color: 'bg-green-100 text-green-700',    dot: 'bg-green-500' },
+/* ── Constants ──────────────────────────────────────────────────────── */
+
+type FilingStatusTone = 'neutral' | 'warning' | 'info' | 'primary' | 'accent' | 'success';
+type DocStatusTone    = 'destructive' | 'warning' | 'success';
+
+const STATUS_CONFIG: Record<string, { label: string; tone: FilingStatusTone }> = {
+  pending_data:       { label: 'Pending Data',  tone: 'neutral' },
+  data_requested:     { label: 'Requested',     tone: 'warning' },
+  data_received:      { label: 'Data Received', tone: 'info' },
+  data_verified:      { label: 'Verified',      tone: 'primary' },
+  filing_in_progress: { label: 'Filing…',      tone: 'accent' },
+  filed:              { label: 'Filed ✓',       tone: 'success' },
 };
 
-const DOC_STATUS_CONFIG: Record<string, { label: string; color: string }> = {
-  not_received:       { label: 'Not Received',  color: 'text-red-500' },
-  partially_received: { label: 'Partial',       color: 'text-amber-600' },
-  received:           { label: 'Received ✓',   color: 'text-green-600' },
+const DOC_STATUS_CONFIG: Record<string, { label: string; tone: DocStatusTone }> = {
+  not_received:       { label: 'Not Received',  tone: 'destructive' },
+  partially_received: { label: 'Partial',       tone: 'warning' },
+  received:           { label: 'Received ✓',   tone: 'success' },
 };
 
-const PRIORITY_CONFIG: Record<string, { label: string; dot: string }> = {
-  high:   { label: 'High',   dot: '🔴' },
-  medium: { label: 'Medium', dot: '🟡' },
-  low:    { label: 'Low',    dot: '🟢' },
+const PRIORITY_TONE: Record<string, 'destructive' | 'warning' | 'success'> = {
+  high: 'destructive', medium: 'warning', low: 'success',
 };
 
-const FREQ_LABELS: Record<string, string> = {
-  monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annually',
+const PRIORITY_LABEL: Record<string, string> = {
+  high: 'High', medium: 'Medium', low: 'Low',
 };
 
-// Period helpers
 function currentMonthPeriod() {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
@@ -64,33 +65,318 @@ function currentFYPeriod() {
   return m >= 3 ? `${y}-${y + 1 - 2000}` : `${y - 1}-${y - 2000}`;
 }
 
-// ── Sub-components ────────────────────────────────────────────────────────────
+/* ── Styled atoms ───────────────────────────────────────────────────── */
 
-function StatCard({ label, value, color }: { label: string; value: number; color: string }) {
-  return (
-    <div className="bg-card border border-border rounded-xl px-4 py-3 flex flex-col gap-1">
-      <p className="text-xs text-muted-foreground font-medium">{label}</p>
-      <p className={`text-2xl font-bold ${color}`}>{value}</p>
-    </div>
-  );
-}
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
 
-function StatusBadge({ status }: { status: string }) {
-  const cfg = STATUS_CONFIG[status] ?? { label: status, color: 'bg-gray-100 text-gray-600', dot: 'bg-gray-400' };
-  return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-0.5 rounded-full ${cfg.color}`}>
-      <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${cfg.dot}`} />
-      {cfg.label}
-    </span>
-  );
-}
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
 
-// ── Main Component ────────────────────────────────────────────────────────────
+const StatGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) { grid-template-columns: repeat(4, 1fr); }
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) { grid-template-columns: repeat(7, 1fr); }
+`;
+
+const StatBox = styled.div`
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+`;
+
+const StatLabel = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const StatValue = styled.p<{ $tone: 'neutral' | 'muted' | 'warning' | 'info' | 'primary' | 'accent' | 'success' }>`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme, $tone }) => ({
+    neutral: theme.color.foreground,
+    muted:   theme.color.mutedForeground,
+    warning: theme.color.warning,
+    info:    theme.color.info,
+    primary: theme.color.primary,
+    accent:  theme.color.accent,
+    success: theme.color.success,
+  }[$tone])};
+`;
+
+const Toolbar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  flex-wrap: wrap;
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+  flex: 1;
+  min-width: 12rem;
+`;
+
+const SearchIcon = styled(Search)`
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  pointer-events: none;
+`;
+
+const SelectedBar = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  margin-left: auto;
+`;
+
+const TableShell = styled.div`
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+`;
+
+const TableScroll = styled.div`
+  overflow-x: auto;
+`;
+
+const COLS = '32px 2fr 80px 140px 160px 110px 180px';
+
+const TableHeader = styled.div`
+  display: grid;
+  grid-template-columns: ${COLS};
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '80'};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  min-width: 860px;
+`;
+
+const TableRow = styled.div<{ $selected: boolean }>`
+  display: grid;
+  grid-template-columns: ${COLS};
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: center;
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
+  min-width: 860px;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '15' : theme.color.muted + '40'}; }
+`;
+
+const ClientName = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  line-height: 1.2;
+`;
+
+const Mobile = styled.p`
+  margin: 2px 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  & svg { width: 12px; height: 12px; }
+`;
+
+const ReturnType = styled.span`
+  font-size: 10px;
+  font-family: ${({ theme }) => theme.typography.fontFamily.mono};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  background: ${({ theme }) => theme.color.muted};
+  padding: 1px 4px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+`;
+
+const Reminders = styled.div<{ $heavy: boolean }>`
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme, $heavy }) => $heavy ? theme.color.destructive : theme.color.mutedForeground};
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  & svg { width: 12px; height: 12px; }
+`;
+
+const ActionsCell = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 6px;
+`;
+
+const ActionBtn = styled.button<{ $tone: 'primary' | 'success' | 'warning' }>`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  ${({ theme, $tone }) => ({
+    primary: css`&:hover { color: ${theme.color.primary}; background: ${theme.color.primary + '15'}; }`,
+    success: css`&:hover { color: ${theme.color.success}; background: ${theme.color.success + '15'}; }`,
+    warning: css`&:hover { color: ${theme.color.warning}; background: ${theme.color.warning + '15'}; }`,
+  }[$tone])}
+
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+  & svg { width: 16px; height: 16px; }
+`;
+
+const DoneIndicator = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.success};
+  & svg { width: 14px; height: 14px; }
+`;
+
+const FooterRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.muted + '60'};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+
+  & .pct { color: ${({ theme }) => theme.color.success}; font-weight: ${({ theme }) => theme.typography.fontWeight.medium}; }
+`;
+
+const SuccessBanner = styled.div`
+  border-radius: ${({ theme }) => theme.radii.lg};
+  background: ${({ theme }) => theme.color.success + '15'};
+  border: 1px solid ${({ theme }) => theme.color.success + '40'};
+  padding: ${({ theme }) => theme.spacing[4]};
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  & svg { width: 32px; height: 32px; color: ${({ theme }) => theme.color.success}; }
+  & strong { color: ${({ theme }) => theme.color.success}; }
+  & p { margin: 0; font-size: ${({ theme }) => theme.typography.fontSize.xs}; color: ${({ theme }) => theme.color.success}; }
+`;
+
+const InfoNote = styled.div`
+  background: ${({ theme }) => theme.color.info + '0F'};
+  border: 1px solid ${({ theme }) => theme.color.info + '33'};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing[3]};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.info};
+`;
+
+const SelectedClientsBox = styled.div`
+  background: ${({ theme }) => theme.color.success + '08'};
+  border: 1px solid ${({ theme }) => theme.color.success + '40'};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing[3]};
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+`;
+
+const ChipList = styled.div`
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 5rem;
+  overflow-y: auto;
+`;
+
+const ContactCard = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  padding: ${({ theme }) => theme.spacing[3]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const MsgPreview = styled.pre`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: pre-wrap;
+  background: ${({ theme }) => theme.color.muted + '60'};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing[2]};
+  max-height: 7rem;
+  overflow-y: auto;
+`;
+
+const WhatsAppBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  background: ${({ theme }) => theme.color.success};
+  color: ${({ theme }) => theme.color.successForeground};
+  padding: ${({ theme }) => `${theme.spacing[1]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: none;
+  cursor: pointer;
+  & svg { width: 14px; height: 14px; }
+  &:hover { filter: brightness(0.95); }
+`;
+
+const spin = keyframes`from { transform: rotate(0deg); } to { transform: rotate(360deg); }`;
+
+const Spinner = styled.span`
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: ${spin} 0.6s linear infinite;
+`;
+
+/* ── Main Page ──────────────────────────────────────────────────────── */
 
 export function FilingHubPage() {
   const queryClient = useQueryClient();
 
-  // Period & frequency state
   const [activeFreq, setActiveFreq] = useState<'monthly' | 'quarterly' | 'annually'>('monthly');
   const [period, setPeriod] = useState(currentMonthPeriod());
   const [search, setSearch] = useState('');
@@ -100,7 +386,6 @@ export function FilingHubPage() {
   const [showGenerate, setShowGenerate] = useState(false);
   const [showBulkReminder, setShowBulkReminder] = useState(false);
 
-  // When tab changes, update default period
   const switchFreq = (f: 'monthly' | 'quarterly' | 'annually') => {
     setActiveFreq(f);
     setSelected(new Set());
@@ -109,7 +394,6 @@ export function FilingHubPage() {
     else setPeriod(currentFYPeriod());
   };
 
-  // Data
   const { data: cycles = [], isLoading } = useQuery<GSTFilingCycle[]>({
     queryKey: ['gst-filing', period, activeFreq],
     queryFn: () => api.get(`/gst-filing?period=${period}&frequency=${activeFreq}`),
@@ -120,7 +404,6 @@ export function FilingHubPage() {
     queryFn: () => api.get(`/gst-filing/summary?period=${period}`),
   });
 
-  // Filtered list
   const filtered = useMemo(() => {
     return cycles.filter(c => {
       if (search && !c.client_name?.toLowerCase().includes(search.toLowerCase())) return false;
@@ -130,23 +413,24 @@ export function FilingHubPage() {
     });
   }, [cycles, search, statusFilter, priorityFilter]);
 
-  // Status update mutation
   const updateCycle = useMutation({
     mutationFn: ({ id, status, doc_status }: { id: string; status?: string; doc_status?: string }) =>
       api.patch(`/gst-filing/${id}`, { status, doc_status }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['gst-filing'] }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+      queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
+    },
   });
 
-  // Open GST portal mutation
   const openPortal = useMutation({
     mutationFn: (cycleId: string) => api.post(`/gst-filing/${cycleId}/open-portal`, {}),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+      queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
       window.open(GST_PORTAL_URL, '_blank');
     },
   });
 
-  // Select all toggle
   const allSelected = filtered.length > 0 && filtered.every(c => selected.has(c.id));
   const toggleAll = () => {
     if (allSelected) setSelected(new Set());
@@ -154,165 +438,152 @@ export function FilingHubPage() {
   };
   const toggleOne = (id: string) => {
     const s = new Set(selected);
-    s.has(id) ? s.delete(id) : s.add(id);
+    if (s.has(id)) s.delete(id);
+    else s.add(id);
     setSelected(s);
   };
 
   const selectedCycles = filtered.filter(c => selected.has(c.id));
 
   return (
-    <div className="p-6 space-y-5 h-full overflow-auto">
-      {/* ── Page Header ── */}
-      <div className="flex items-start justify-between">
-        <div>
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-xl bg-primary/10 flex items-center justify-center">
-              <BarChart3 className="h-5 w-5 text-primary" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold">GST Filing Hub</h1>
-              <p className="text-muted-foreground text-sm">Track data collection, filing status, and bulk communications for all GST clients.</p>
-            </div>
-          </div>
-        </div>
-        <Button onClick={() => setShowGenerate(true)}>
-          <Plus className="h-4 w-4 mr-2" /> Generate Cycles
-        </Button>
-      </div>
+    <Shell>
+      <PageHeader
+        icon={<BarChart3 />}
+        eyebrow="GST Compliance"
+        title="Filing Hub"
+        subtitle="Track data collection, filing status, and bulk communications for all GST clients."
+        actions={<Button startIcon={<Plus />} onClick={() => setShowGenerate(true)}>Generate Cycles</Button>}
+      />
 
-      {/* ── Summary Stats ── */}
       {summary && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
-          <StatCard label="Total" value={summary.total} color="text-foreground" />
-          <StatCard label="Pending Data" value={summary.pending_data} color="text-gray-500" />
-          <StatCard label="Requested" value={summary.data_requested} color="text-amber-600" />
-          <StatCard label="Received" value={summary.data_received} color="text-blue-600" />
-          <StatCard label="Verified" value={summary.data_verified} color="text-indigo-600" />
-          <StatCard label="In Progress" value={summary.filing_in_progress} color="text-orange-600" />
-          <StatCard label="Filed ✓" value={summary.filed} color="text-green-600" />
-        </div>
+        <StatGrid>
+          <StatBox><StatLabel>Total</StatLabel><StatValue $tone="neutral">{summary.total}</StatValue></StatBox>
+          <StatBox><StatLabel>Pending Data</StatLabel><StatValue $tone="muted">{summary.pending_data}</StatValue></StatBox>
+          <StatBox><StatLabel>Requested</StatLabel><StatValue $tone="warning">{summary.data_requested}</StatValue></StatBox>
+          <StatBox><StatLabel>Received</StatLabel><StatValue $tone="info">{summary.data_received}</StatValue></StatBox>
+          <StatBox><StatLabel>Verified</StatLabel><StatValue $tone="primary">{summary.data_verified}</StatValue></StatBox>
+          <StatBox><StatLabel>In Progress</StatLabel><StatValue $tone="accent">{summary.filing_in_progress}</StatValue></StatBox>
+          <StatBox><StatLabel>Filed ✓</StatLabel><StatValue $tone="success">{summary.filed}</StatValue></StatBox>
+        </StatGrid>
       )}
 
-      {/* ── Frequency Tabs + Period picker ── */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-1 bg-muted rounded-xl p-1">
-          {(['monthly', 'quarterly', 'annually'] as const).map(f => (
-            <button
-              key={f}
-              onClick={() => switchFreq(f)}
-              className={`px-4 py-1.5 rounded-lg text-sm font-medium transition-all ${
-                activeFreq === f
-                  ? 'bg-background shadow-sm text-foreground'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              {FREQ_LABELS[f]}
-            </button>
-          ))}
-        </div>
-        <div className="flex items-center gap-2">
-          <Label className="text-xs text-muted-foreground">Period</Label>
+      <Toolbar>
+        <SegmentedControl
+          value={activeFreq}
+          onChange={(v) => switchFreq(v as typeof activeFreq)}
+          aria-label="Filing frequency"
+          options={[
+            { value: 'monthly',   label: 'Monthly' },
+            { value: 'quarterly', label: 'Quarterly' },
+            { value: 'annually',  label: 'Annually' },
+          ]}
+        />
+        <Stack direction="row" align="center" gap={2}>
+          <Label style={{ fontSize: 11, color: 'var(--ledgr-muted)' }}>Period</Label>
+          <div style={{ width: 128 }}>
+            <Input value={period} onChange={e => setPeriod(e.target.value)} placeholder="2026-01" />
+          </div>
+        </Stack>
+      </Toolbar>
+
+      <Toolbar>
+        <SearchWrap>
+          <SearchIcon aria-hidden="true" />
           <Input
-            value={period}
-            onChange={e => setPeriod(e.target.value)}
-            className="w-32 h-8 text-sm"
-            placeholder="2026-01"
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search client…"
+            style={{ paddingLeft: 36 }}
+            aria-label="Search clients"
+          />
+        </SearchWrap>
+        <div style={{ width: 160 }}>
+          <Select
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={[
+              { value: 'all', label: 'All statuses' },
+              ...Object.entries(STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label })),
+            ]}
+            aria-label="Filing status filter"
           />
         </div>
-      </div>
-
-      {/* ── Filters + Bulk actions ── */}
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative flex-1 min-w-48">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-          <Input value={search} onChange={e => setSearch(e.target.value)}
-            placeholder="Search client…" className="pl-9 h-8 text-sm" />
+        <div style={{ width: 144 }}>
+          <Select
+            value={priorityFilter}
+            onChange={setPriorityFilter}
+            options={[
+              { value: 'all',    label: 'All priority' },
+              { value: 'high',   label: 'High' },
+              { value: 'medium', label: 'Medium' },
+              { value: 'low',    label: 'Low' },
+            ]}
+            aria-label="Priority filter"
+          />
         </div>
-        <Select value={statusFilter} onValueChange={v => v && setStatusFilter(v)}>
-          <SelectTrigger className="h-8 w-40 text-sm"><SelectValue placeholder="All statuses" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-              <SelectItem key={k} value={k}>{v.label}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select value={priorityFilter} onValueChange={v => v && setPriorityFilter(v)}>
-          <SelectTrigger className="h-8 w-36 text-sm"><SelectValue placeholder="All priority" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All priority</SelectItem>
-            <SelectItem value="high">🔴 High</SelectItem>
-            <SelectItem value="medium">🟡 Medium</SelectItem>
-            <SelectItem value="low">🟢 Low</SelectItem>
-          </SelectContent>
-        </Select>
 
         {selected.size > 0 && (
-          <div className="flex items-center gap-2 ml-auto">
-            <span className="text-xs text-muted-foreground">{selected.size} selected</span>
-            <Button size="sm" variant="outline" onClick={() => setShowBulkReminder(true)}
-              className="h-8 text-xs gap-1.5">
-              <Send className="h-3.5 w-3.5" /> Bulk Reminder
+          <SelectedBar>
+            <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
+            <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>
+              Bulk Reminder
             </Button>
-          </div>
+          </SelectedBar>
         )}
-      </div>
+      </Toolbar>
 
-      {/* ── Table ── */}
-      <div className="bg-card border border-border rounded-xl overflow-hidden">
-        {/* Table header */}
-        <div className="grid grid-cols-[32px_2fr_80px_120px_120px_110px_160px] gap-2 px-4 py-2.5 bg-muted/50 border-b border-border text-xs font-semibold text-muted-foreground uppercase tracking-wide">
-          <div>
-            <input type="checkbox" checked={allSelected} onChange={toggleAll}
-              className="rounded border-border" />
-          </div>
-          <div>Client</div>
-          <div>Priority</div>
-          <div>Doc Status</div>
-          <div>Filing Status</div>
-          <div>Reminders</div>
-          <div>Actions</div>
-        </div>
+      <TableShell>
+        <TableScroll>
+          <TableHeader>
+            <Checkbox checked={allSelected} onChange={toggleAll} aria-label="Select all visible cycles" size="sm" />
+            <div>Client</div>
+            <div>Priority</div>
+            <div>Doc Status</div>
+            <div>Filing Status</div>
+            <div>Reminders</div>
+            <div>Actions</div>
+          </TableHeader>
 
-        {isLoading ? (
-          <div className="py-16 text-center text-muted-foreground text-sm">Loading cycles…</div>
-        ) : filtered.length === 0 ? (
-          <div className="py-16 text-center space-y-3">
-            <FileText className="h-8 w-8 text-muted-foreground/30 mx-auto" />
-            <p className="text-sm text-muted-foreground">
-              {cycles.length === 0
-                ? `No cycles for ${period}. Click "Generate Cycles" to create them.`
-                : 'No clients match the current filter.'}
-            </p>
-          </div>
-        ) : (
-          <div className="divide-y divide-border">
-            {filtered.map(cycle => (
-              <CycleRow
-                key={cycle.id}
-                cycle={cycle}
-                selected={selected.has(cycle.id)}
-                onToggle={() => toggleOne(cycle.id)}
-                onStatusChange={(status) => updateCycle.mutate({ id: cycle.id, status })}
-                onDocStatusChange={(doc_status) => updateCycle.mutate({ id: cycle.id, doc_status })}
-                onOpenPortal={() => openPortal.mutate(cycle.id)}
-              />
-            ))}
-          </div>
-        )}
+          {isLoading ? (
+            <Stack gap={2} style={{ padding: 16 }}>{[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} height={48} />)}</Stack>
+          ) : filtered.length === 0 ? (
+            <EmptyState
+              icon={<FileText />}
+              title={cycles.length === 0 ? `No filing cycles for ${period}` : 'No matches'}
+              description={cycles.length === 0
+                ? 'Click "Generate Cycles" to create one filing cycle per client whose GST frequency matches the selected period.'
+                : 'Try adjusting your search or filters.'}
+              action={cycles.length === 0
+                ? <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)}>Generate Cycles</Button>
+                : undefined}
+            />
+          ) : (
+            <div>
+              {filtered.map(cycle => (
+                <CycleRow
+                  key={cycle.id}
+                  cycle={cycle}
+                  selected={selected.has(cycle.id)}
+                  onToggle={() => toggleOne(cycle.id)}
+                  onStatusChange={(status) => updateCycle.mutate({ id: cycle.id, status })}
+                  onDocStatusChange={(doc_status) => updateCycle.mutate({ id: cycle.id, doc_status })}
+                  onOpenPortal={() => openPortal.mutate(cycle.id)}
+                />
+              ))}
+            </div>
+          )}
+        </TableScroll>
 
-        {/* Footer summary */}
         {filtered.length > 0 && (
-          <div className="px-4 py-2.5 border-t border-border bg-muted/30 flex items-center justify-between text-xs text-muted-foreground">
+          <FooterRow>
             <span>{filtered.length} clients · {filtered.filter(c => c.status === 'filed').length} filed</span>
-            <span className="text-green-600 font-medium">
+            <span className="pct">
               {Math.round((filtered.filter(c => c.status === 'filed').length / Math.max(filtered.length, 1)) * 100)}% complete
             </span>
-          </div>
+          </FooterRow>
         )}
-      </div>
+      </TableShell>
 
-      {/* ── Dialogs ── */}
       <GenerateCyclesDialog
         open={showGenerate}
         defaultFreq={activeFreq}
@@ -320,6 +591,7 @@ export function FilingHubPage() {
         onClose={() => setShowGenerate(false)}
         onGenerated={() => {
           queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+          queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
           setShowGenerate(false);
         }}
       />
@@ -330,15 +602,16 @@ export function FilingHubPage() {
         onClose={() => setShowBulkReminder(false)}
         onSent={() => {
           queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+          queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
           setShowBulkReminder(false);
           setSelected(new Set());
         }}
       />
-    </div>
+    </Shell>
   );
 }
 
-// ── Cycle Row ─────────────────────────────────────────────────────────────────
+/* ── Cycle Row ──────────────────────────────────────────────────────── */
 
 function CycleRow({
   cycle, selected, onToggle, onStatusChange, onDocStatusChange, onOpenPortal,
@@ -350,12 +623,6 @@ function CycleRow({
   onDocStatusChange: (s: string) => void;
   onOpenPortal: () => void;
 }) {
-  const [showStatusMenu, setShowStatusMenu] = useState(false);
-  const [showDocMenu, setShowDocMenu] = useState(false);
-
-  const docCfg = DOC_STATUS_CONFIG[cycle.doc_status] ?? DOC_STATUS_CONFIG.not_received;
-  const priorCfg = PRIORITY_CONFIG[cycle.client_priority] ?? PRIORITY_CONFIG.medium;
-
   const nextStatus: Record<string, string> = {
     pending_data: 'data_requested',
     data_requested: 'data_received',
@@ -366,130 +633,92 @@ function CycleRow({
   };
 
   return (
-    <div className={`grid grid-cols-[32px_2fr_80px_120px_120px_110px_160px] gap-2 px-4 py-3 items-center text-sm hover:bg-muted/20 transition-colors ${selected ? 'bg-primary/5' : ''}`}>
-      {/* Checkbox */}
-      <input type="checkbox" checked={selected} onChange={onToggle} className="rounded border-border" />
+    <TableRow $selected={selected}>
+      <Checkbox checked={selected} onChange={onToggle} aria-label={`Select ${cycle.client_name}`} size="sm" />
 
-      {/* Client */}
+      <div style={{ minWidth: 0 }}>
+        <ClientName>{cycle.client_name}</ClientName>
+        {cycle.client_mobile && <Mobile><Phone />{cycle.client_mobile}</Mobile>}
+        {cycle.return_type && <ReturnType>{cycle.return_type}</ReturnType>}
+      </div>
+
       <div>
-        <p className="font-medium leading-tight">{cycle.client_name}</p>
-        {cycle.client_mobile && (
-          <p className="text-xs text-muted-foreground flex items-center gap-1 mt-0.5">
-            <Phone className="h-3 w-3" />{cycle.client_mobile}
-          </p>
-        )}
-        {cycle.return_type && (
-          <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1 rounded">{cycle.return_type}</span>
-        )}
+        <Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>
+          {PRIORITY_LABEL[cycle.client_priority] ?? cycle.client_priority}
+        </Badge>
       </div>
 
-      {/* Priority */}
-      <div className="text-xs font-medium">{priorCfg.dot} {priorCfg.label}</div>
-
-      {/* Doc Status — click to cycle */}
-      <div className="relative">
-        <button
-          onClick={() => setShowDocMenu(!showDocMenu)}
-          className={`text-xs font-medium flex items-center gap-1 hover:opacity-70 ${docCfg.color}`}
-        >
-          {docCfg.label} <ChevronDown className="h-3 w-3" />
-        </button>
-        {showDocMenu && (
-          <div className="absolute top-6 left-0 z-20 bg-card border border-border rounded-lg shadow-lg py-1 w-40">
-            {Object.entries(DOC_STATUS_CONFIG).map(([k, v]) => (
-              <button
-                key={k}
-                onClick={() => { onDocStatusChange(k); setShowDocMenu(false); }}
-                className={`w-full text-left px-3 py-1.5 text-xs hover:bg-muted ${v.color}`}
-              >
-                {v.label}
-              </button>
-            ))}
-          </div>
-        )}
+      <div>
+        <Select
+          value={cycle.doc_status}
+          onChange={onDocStatusChange}
+          options={Object.entries(DOC_STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))}
+          aria-label="Document status"
+          size="sm"
+          fullWidth={false}
+        />
       </div>
 
-      {/* Filing Status — click to cycle */}
-      <div className="relative">
-        <button onClick={() => setShowStatusMenu(!showStatusMenu)}>
-          <StatusBadge status={cycle.status} />
-        </button>
-        {showStatusMenu && (
-          <div className="absolute top-7 left-0 z-20 bg-card border border-border rounded-lg shadow-lg py-1 w-48">
-            {Object.entries(STATUS_CONFIG).map(([k, v]) => (
-              <button
-                key={k}
-                onClick={() => { onStatusChange(k); setShowStatusMenu(false); }}
-                className="w-full text-left px-3 py-1.5 text-xs hover:bg-muted flex items-center gap-2"
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${v.dot}`} />{v.label}
-              </button>
-            ))}
-          </div>
-        )}
+      <div>
+        <Select
+          value={cycle.status}
+          onChange={onStatusChange}
+          options={Object.entries(STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))}
+          aria-label="Filing status"
+          size="sm"
+          fullWidth={false}
+        />
       </div>
 
-      {/* Reminders */}
-      <div className="text-xs text-muted-foreground">
+      <Reminders $heavy={cycle.reminder_count >= 2}>
         {cycle.reminder_count > 0 ? (
-          <span className={`flex items-center gap-1 ${cycle.reminder_count >= 2 ? 'text-red-500' : ''}`}>
-            <MessageSquare className="h-3 w-3" /> {cycle.reminder_count}×
-            {cycle.reminder_count >= 2 && <AlertCircle className="h-3 w-3" />}
-          </span>
+          <>
+            <MessageSquare /> {cycle.reminder_count}×
+            {cycle.reminder_count >= 2 && <AlertCircle />}
+          </>
         ) : (
-          <span className="text-muted-foreground/40">—</span>
+          <span style={{ color: 'var(--ledgr-muted)', opacity: 0.5 }}>—</span>
         )}
-      </div>
+      </Reminders>
 
-      {/* Actions */}
-      <div className="flex items-center gap-1.5">
-        {/* Quick advance */}
+      <ActionsCell>
         {cycle.status !== 'filed' && (
-          <button
-            onClick={() => onStatusChange(nextStatus[cycle.status])}
-            title={`Advance to: ${STATUS_CONFIG[nextStatus[cycle.status]]?.label}`}
-            className="p-1 rounded hover:bg-primary/10 text-muted-foreground hover:text-primary transition-colors"
-          >
-            <CheckCircle2 className="h-4 w-4" />
-          </button>
+          <Tooltip content={`Advance to: ${STATUS_CONFIG[nextStatus[cycle.status]]?.label}`}>
+            <ActionBtn $tone="primary" onClick={() => onStatusChange(nextStatus[cycle.status])} aria-label="Advance status">
+              <CheckCircle2 />
+            </ActionBtn>
+          </Tooltip>
         )}
-
-        {/* WhatsApp reminder */}
         {cycle.client_mobile && (
-          <a
-            href={`https://wa.me/${cycle.client_mobile.replace(/[^0-9]/g, '')}?text=Dear+${encodeURIComponent(cycle.client_name || 'Client')}%2C+please+share+your+GST+documents+for+${encodeURIComponent(cycle.period)}.+Thank+you.`}
-            target="_blank"
-            rel="noopener noreferrer"
-            title="Send WhatsApp reminder"
-            className="p-1 rounded hover:bg-green-100 text-muted-foreground hover:text-green-700 transition-colors"
-          >
-            <MessageSquare className="h-4 w-4" />
-          </a>
+          <Tooltip content="Send WhatsApp reminder">
+            <ActionBtn
+              as="a"
+              $tone="success"
+              href={`https://wa.me/${cycle.client_mobile.replace(/[^0-9]/g, '')}?text=Dear+${encodeURIComponent(cycle.client_name || 'Client')}%2C+please+share+your+GST+documents+for+${encodeURIComponent(cycle.period)}.+Thank+you.`}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label="Send WhatsApp reminder"
+            >
+              <MessageSquare />
+            </ActionBtn>
+          </Tooltip>
         )}
-
-        {/* Open GST portal (marks in-progress) */}
         {['data_verified', 'filing_in_progress'].includes(cycle.status) && (
-          <button
-            onClick={onOpenPortal}
-            title="Open GST Portal & mark In Progress"
-            className="p-1 rounded hover:bg-orange-100 text-muted-foreground hover:text-orange-600 transition-colors"
-          >
-            <ExternalLink className="h-4 w-4" />
-          </button>
+          <Tooltip content="Open GST Portal & mark In Progress">
+            <ActionBtn $tone="warning" onClick={onOpenPortal} aria-label="Open GST portal">
+              <ExternalLink />
+            </ActionBtn>
+          </Tooltip>
         )}
-
-        {/* Filed indicator */}
         {cycle.status === 'filed' && (
-          <span className="text-green-500 flex items-center gap-1 text-[11px] font-medium">
-            <CheckCircle2 className="h-3.5 w-3.5" /> Done
-          </span>
+          <DoneIndicator><CheckCircle2 />Done</DoneIndicator>
         )}
-      </div>
-    </div>
+      </ActionsCell>
+    </TableRow>
   );
 }
 
-// ── Generate Cycles Dialog ────────────────────────────────────────────────────
+/* ── Generate Cycles Dialog ─────────────────────────────────────────── */
 
 function GenerateCyclesDialog({
   open, defaultFreq, defaultPeriod, onClose, onGenerated,
@@ -513,77 +742,70 @@ function GenerateCyclesDialog({
       frequency: form.frequency,
       return_type: form.return_type || null,
     }),
-    onSuccess: (data) => {
-      setResult({ count: data.length });
-    },
+    onSuccess: (data) => setResult({ count: data.length }),
   });
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Zap className="h-4 w-4 text-primary" /> Generate Filing Cycles
-          </DialogTitle>
-        </DialogHeader>
-        {result ? (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-green-50 border border-green-200 p-4 text-center space-y-1">
-              <CheckCircle2 className="h-8 w-8 text-green-500 mx-auto" />
-              <p className="font-semibold text-green-800">{result.count} cycles created / verified</p>
-              <p className="text-xs text-green-600">
-                Cycles already existing were skipped. New clients got fresh cycles.
-              </p>
-            </div>
-            <div className="flex gap-2 justify-end">
-              <Button variant="outline" onClick={onClose}>Close</Button>
-              <Button onClick={onGenerated}>View Cycles</Button>
-            </div>
-          </div>
-        ) : (
-          <form onSubmit={e => { e.preventDefault(); generate.mutate(); }} className="space-y-4">
-            <p className="text-sm text-muted-foreground">
+    <Dialog
+      open={open}
+      onOpenChange={onClose}
+      title={<Stack direction="row" align="center" gap={2}><Zap style={{ width: 18, height: 18, color: 'var(--ledgr-primary)' }} />Generate Filing Cycles</Stack>}
+      size="sm"
+    >
+      {result ? (
+        <Stack gap={4}>
+          <SuccessBanner>
+            <CheckCircle2 />
+            <strong>{result.count} cycles created / verified</strong>
+            <p>Cycles already existing were skipped. New clients got fresh cycles.</p>
+          </SuccessBanner>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" onClick={onClose}>Close</Button>
+            <Button onClick={onGenerated}>View Cycles</Button>
+          </Stack>
+        </Stack>
+      ) : (
+        <form onSubmit={e => { e.preventDefault(); generate.mutate(); }}>
+          <Stack gap={4}>
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted)' }}>
               Creates one filing cycle per client whose <strong>GST Frequency</strong> matches the selected frequency.
               Existing cycles for the same period are skipped (idempotent).
             </p>
-            <div className="space-y-2">
+            <Stack gap={1}>
               <Label>Frequency</Label>
-              <Select value={form.frequency} onValueChange={v => v && setForm({ ...form, frequency: v })}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="monthly">Monthly (e.g. GSTR-3B)</SelectItem>
-                  <SelectItem value="quarterly">Quarterly (e.g. GSTR-1)</SelectItem>
-                  <SelectItem value="annually">Annually (e.g. GSTR-9)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
+              <Select
+                value={form.frequency}
+                onChange={(v) => setForm({ ...form, frequency: v })}
+                options={[
+                  { value: 'monthly',   label: 'Monthly (e.g. GSTR-3B)' },
+                  { value: 'quarterly', label: 'Quarterly (e.g. GSTR-1)' },
+                  { value: 'annually',  label: 'Annually (e.g. GSTR-9)' },
+                ]}
+              />
+            </Stack>
+            <Stack gap={1}>
               <Label>Period</Label>
-              <Input value={form.period} onChange={e => setForm({ ...form, period: e.target.value })}
-                placeholder="2026-01 / 2026-Q1 / 2025-26" />
-              <p className="text-[11px] text-muted-foreground">
-                Monthly: 2026-01 · Quarterly: 2026-Q2 · Annual: 2025-26
-              </p>
-            </div>
-            <div className="space-y-2">
+              <Input value={form.period} onChange={e => setForm({ ...form, period: e.target.value })} placeholder="2026-01 / 2026-Q1 / 2025-26" />
+              <p style={{ margin: 0, fontSize: 11, color: 'var(--ledgr-muted)' }}>Monthly: 2026-01 · Quarterly: 2026-Q2 · Annual: 2025-26</p>
+            </Stack>
+            <Stack gap={1}>
               <Label>Return Type (optional)</Label>
-              <Input value={form.return_type} onChange={e => setForm({ ...form, return_type: e.target.value })}
-                placeholder="GSTR-3B, GSTR-1, GSTR-9…" />
-            </div>
-            <div className="flex gap-2 justify-end">
+              <Input value={form.return_type} onChange={e => setForm({ ...form, return_type: e.target.value })} placeholder="GSTR-3B, GSTR-1, GSTR-9…" />
+            </Stack>
+            <Stack direction="row" justify="end" gap={2}>
               <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-              <Button type="submit" disabled={generate.isPending}>
-                {generate.isPending ? <><RefreshCw className="h-3.5 w-3.5 mr-2 animate-spin" />Generating…</> : 'Generate'}
+              <Button type="submit" loading={generate.isPending} startIcon={generate.isPending ? <Spinner /> : undefined}>
+                Generate
               </Button>
-            </div>
-          </form>
-        )}
-      </DialogContent>
+            </Stack>
+          </Stack>
+        </form>
+      )}
     </Dialog>
   );
 }
 
-// ── Bulk Reminder Dialog ──────────────────────────────────────────────────────
+/* ── Bulk Reminder Dialog ───────────────────────────────────────────── */
 
 const DEFAULT_TEMPLATE = `Dear {client_name},
 
@@ -612,14 +834,14 @@ function BulkReminderDialog({
   const [openedCount, setOpenedCount] = useState(0);
 
   const sendMutation = useMutation({
-    mutationFn: () => api.post<{ updated: number; contacts: { client_name: string; mobile: string; message: string }[] }>('/gst-filing/bulk-reminder', {
-      cycle_ids: cycles.map(c => c.id),
-      channel: 'whatsapp',
-      message_template: template,
-    }),
-    onSuccess: (data) => {
-      setSentContacts(data.contacts);
-    },
+    mutationFn: () => api.post<{ updated: number; contacts: { client_name: string; mobile: string; message: string }[] }>(
+      '/gst-filing/bulk-reminder', {
+        cycle_ids: cycles.map(c => c.id),
+        channel: 'whatsapp',
+        message_template: template,
+      },
+    ),
+    onSuccess: (data) => setSentContacts(data.contacts),
   });
 
   const openWhatsApp = (mobile: string, msg: string) => {
@@ -632,90 +854,84 @@ function BulkReminderDialog({
   if (!open) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onClose}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <MessageSquare className="h-4 w-4 text-green-600" />
-            Bulk WhatsApp Reminder — {cycles.length} clients
-          </DialogTitle>
-        </DialogHeader>
-
-        {sentContacts ? (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <p className="text-sm text-muted-foreground">
-                Messages generated. Open WhatsApp for each client to send. ({openedCount}/{sentContacts.length} opened)
-              </p>
-              <Button size="sm" variant="outline" onClick={onSent}>Done</Button>
-            </div>
-            <div className="space-y-2 max-h-[400px] overflow-y-auto pr-1">
-              {sentContacts.map((c, i) => (
-                <div key={i} className="rounded-xl border border-border p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <p className="font-medium text-sm">{c.client_name}</p>
-                      <p className="text-xs text-muted-foreground">{c.mobile || 'No mobile'}</p>
-                    </div>
-                    {c.mobile ? (
-                      <button
-                        onClick={() => openWhatsApp(c.mobile, c.message)}
-                        className="flex items-center gap-1.5 text-xs bg-green-600 text-white px-3 py-1.5 rounded-lg hover:bg-green-700 transition-colors"
-                      >
-                        <MessageSquare className="h-3.5 w-3.5" /> Open WhatsApp
-                      </button>
-                    ) : (
-                      <span className="text-xs text-red-500">No mobile</span>
-                    )}
+    <Dialog
+      open={open}
+      onOpenChange={onClose}
+      title={<Stack direction="row" align="center" gap={2}><MessageSquare style={{ width: 18, height: 18, color: 'var(--ledgr-success)' }} />Bulk WhatsApp Reminder — {cycles.length} clients</Stack>}
+      size="lg"
+    >
+      {sentContacts ? (
+        <Stack gap={4}>
+          <Stack direction="row" justify="between" align="center">
+            <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted)' }}>
+              Messages generated. Open WhatsApp for each client to send. ({openedCount}/{sentContacts.length} opened)
+            </p>
+            <Button size="sm" variant="outline" onClick={onSent}>Done</Button>
+          </Stack>
+          <Stack gap={2} style={{ maxHeight: 400, overflowY: 'auto', paddingRight: 4 }}>
+            {sentContacts.map((c, i) => (
+              <ContactCard key={i}>
+                <Stack direction="row" justify="between" align="center">
+                  <div>
+                    <strong style={{ fontSize: 14 }}>{c.client_name}</strong>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted)' }}>{c.mobile || 'No mobile'}</p>
                   </div>
-                  <pre className="text-xs text-muted-foreground whitespace-pre-wrap bg-muted/50 rounded-lg p-2 max-h-28 overflow-y-auto font-sans">
-                    {c.message}
-                  </pre>
-                </div>
+                  {c.mobile ? (
+                    <WhatsAppBtn onClick={() => openWhatsApp(c.mobile, c.message)}>
+                      <MessageSquare />Open WhatsApp
+                    </WhatsAppBtn>
+                  ) : (
+                    <span style={{ fontSize: 12, color: 'var(--ledgr-destructive)' }}>No mobile</span>
+                  )}
+                </Stack>
+                <MsgPreview>{c.message}</MsgPreview>
+              </ContactCard>
+            ))}
+          </Stack>
+        </Stack>
+      ) : (
+        <Stack gap={4}>
+          <InfoNote>
+            <strong>Variables:</strong> {'{client_name}'} · {'{period}'} · {'{return_type}'} · {'{frequency}'}
+          </InfoNote>
+          <SelectedClientsBox>
+            <p style={{ margin: 0, fontSize: 12, fontWeight: 600, color: 'var(--ledgr-success)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <Clock style={{ width: 12, height: 12 }} />Selected clients ({cycles.length})
+            </p>
+            <ChipList>
+              {cycles.map(c => (
+                <Badge key={c.id} tone="success" size="sm">
+                  {c.client_name} {c.client_mobile ? '✓' : '⚠'}
+                </Badge>
               ))}
-            </div>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            <div className="rounded-xl bg-blue-50 border border-blue-100 p-3 text-xs text-blue-800">
-              <strong>Variables:</strong> {'{client_name}'} · {'{period}'} · {'{return_type}'} · {'{frequency}'}
-            </div>
-            <div className="rounded-xl border border-green-200 bg-green-50/50 p-3 space-y-1.5">
-              <p className="text-xs font-semibold text-green-800 flex items-center gap-1">
-                <Clock className="h-3 w-3" /> Selected clients ({cycles.length})
+            </ChipList>
+            {cycles.some(c => !c.client_mobile) && (
+              <p style={{ margin: 0, fontSize: 11, color: 'var(--ledgr-warning)' }}>
+                Some clients have no mobile — they'll be skipped on WhatsApp.
               </p>
-              <div className="flex flex-wrap gap-1.5 max-h-20 overflow-y-auto">
-                {cycles.map(c => (
-                  <span key={c.id} className="text-[11px] bg-green-100 text-green-800 px-2 py-0.5 rounded-full">
-                    {c.client_name} {c.client_mobile ? '✓' : '⚠️'}
-                  </span>
-                ))}
-              </div>
-              {cycles.some(c => !c.client_mobile) && (
-                <p className="text-[11px] text-amber-600">⚠️ Some clients have no mobile — they'll be skipped on WhatsApp.</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label>Message Template</Label>
-              <Textarea
-                value={template}
-                onChange={e => setTemplate(e.target.value)}
-                rows={10}
-                className="text-sm font-mono resize-none"
-              />
-            </div>
-            <div className="flex gap-2 justify-end">
-              <Button variant="outline" onClick={onClose}>Cancel</Button>
-              <Button onClick={() => sendMutation.mutate()} disabled={sendMutation.isPending}
-                className="bg-green-600 hover:bg-green-700">
-                {sendMutation.isPending
-                  ? <><RefreshCw className="h-3.5 w-3.5 mr-2 animate-spin" />Generating…</>
-                  : <><Send className="h-3.5 w-3.5 mr-2" />Generate Messages</>}
-              </Button>
-            </div>
-          </div>
-        )}
-      </DialogContent>
+            )}
+          </SelectedClientsBox>
+          <Stack gap={1}>
+            <Label>Message Template</Label>
+            <Textarea
+              value={template}
+              onChange={e => setTemplate(e.target.value)}
+              rows={10}
+              style={{ fontFamily: 'monospace', resize: 'none' }}
+            />
+          </Stack>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button
+              loading={sendMutation.isPending}
+              startIcon={sendMutation.isPending ? undefined : <Send />}
+              onClick={() => sendMutation.mutate()}
+            >
+              Generate Messages
+            </Button>
+          </Stack>
+        </Stack>
+      )}
     </Dialog>
   );
 }

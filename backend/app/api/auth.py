@@ -2,8 +2,10 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core.config import settings
 from app.core.database import get_session
 from app.core.deps import get_current_user
+from app.core.rate_limit import RateLimiter, rate_limit_dep
 from app.core.security import create_access_token, hash_password, verify_password
 from app.models.firm import Firm
 from app.models.user import User
@@ -11,8 +13,17 @@ from app.schemas.auth import FirmRegister, LoginRequest, TokenResponse
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
+# Per-IP rate limiter for credential-bearing endpoints.
+_auth_limiter = RateLimiter(max_calls=settings.AUTH_RATE_LIMIT_PER_MIN, period_seconds=60)
+_auth_rate_limit = Depends(rate_limit_dep(_auth_limiter))
 
-@router.post("/register", response_model=TokenResponse, status_code=status.HTTP_201_CREATED)
+
+@router.post(
+    "/register",
+    response_model=TokenResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[_auth_rate_limit],
+)
 async def register_firm(body: FirmRegister, session: AsyncSession = Depends(get_session)):
     # Check email uniqueness
     existing = await session.execute(select(User).where(User.email == body.email))
@@ -41,7 +52,7 @@ async def register_firm(body: FirmRegister, session: AsyncSession = Depends(get_
     )
 
 
-@router.post("/login", response_model=TokenResponse)
+@router.post("/login", response_model=TokenResponse, dependencies=[_auth_rate_limit])
 async def login(body: LoginRequest, session: AsyncSession = Depends(get_session)):
     result = await session.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
