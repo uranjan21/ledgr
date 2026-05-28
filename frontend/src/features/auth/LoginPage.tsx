@@ -11,7 +11,6 @@ import {
   Input,
   Label,
   Checkbox,
-  SegmentedControl,
   Stack,
   toast,
 } from '@ledgr/ui';
@@ -348,6 +347,49 @@ const SoonChip = styled.span`
   border-radius: ${({ theme }) => theme.radii.sm};
   background: ${({ theme }) => theme.color.muted};
   color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+/* ── Auth tab switcher ──────────────────────────────────────────────── */
+const AuthTabsRoot = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radii.xl};
+  border: 1px solid ${({ theme }) => theme.color.border};
+`;
+
+const AuthTabBtn = styled.button<{ $active: boolean }>`
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 40px;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ $active, theme }) => ($active ? theme.typography.fontWeight.semibold : theme.typography.fontWeight.medium)};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  border: none;
+  cursor: pointer;
+  transition:
+    background ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+    color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+    box-shadow ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  background: ${({ $active, theme }) => ($active ? theme.color.primary : 'transparent')};
+  color: ${({ $active, theme }) => ($active ? theme.color.primaryForeground : theme.color.mutedForeground)};
+  box-shadow: ${({ $active, theme }) => ($active ? theme.shadow.sm : 'none')};
+
+  &:focus-visible {
+    outline: 2px solid ${({ theme }) => theme.color.ring};
+    outline-offset: 2px;
+  }
+
+  &:hover:not([data-active='true']) {
+    background: ${({ theme }) => theme.color.card};
+    color: ${({ theme }) => theme.color.foreground};
+  }
 `;
 
 const FormField = styled.div`
@@ -835,15 +877,28 @@ export function LoginPage() {
 
         <FormBody>
           <FormCol>
-            <SegmentedControl
-              value={mode}
-              onChange={(v) => setMode(v)}
-              options={[
-                { value: 'login',    label: 'Sign In' },
-                { value: 'register', label: 'Create Account' },
-              ]}
-              aria-label="Authentication mode"
-            />
+            <AuthTabsRoot role="tablist" aria-label="Authentication mode">
+              <AuthTabBtn
+                type="button"
+                role="tab"
+                $active={mode === 'login'}
+                data-active={mode === 'login' || undefined}
+                aria-selected={mode === 'login'}
+                onClick={() => setMode('login')}
+              >
+                Sign In
+              </AuthTabBtn>
+              <AuthTabBtn
+                type="button"
+                role="tab"
+                $active={mode === 'register'}
+                data-active={mode === 'register' || undefined}
+                aria-selected={mode === 'register'}
+                onClick={() => setMode('register')}
+              >
+                Create Account
+              </AuthTabBtn>
+            </AuthTabsRoot>
 
             <AnimatePresence mode="wait">
               {mode === 'login' ? (

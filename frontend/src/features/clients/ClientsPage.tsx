@@ -497,8 +497,10 @@ export function ClientsPage() {
                       <ClientSub>{CLIENT_TYPES[client.client_type]}</ClientSub>
                     </div>
                   </Stack>
-                  <Stack gap={1} align="end">
-                    <Badge tone={client.status === 'active' ? 'success' : 'neutral'} size="sm">{client.status}</Badge>
+                  <Stack direction="row" gap={1} align="center">
+                    <Badge tone={client.status === 'active' ? 'success' : 'neutral'} size="sm">
+                      {client.status.charAt(0).toUpperCase() + client.status.slice(1)}
+                    </Badge>
                     {client.priority && PRIORITY_TONE[client.priority] && (
                       <Badge tone={PRIORITY_TONE[client.priority]} size="sm" dot>
                         {client.priority.charAt(0).toUpperCase() + client.priority.slice(1)}

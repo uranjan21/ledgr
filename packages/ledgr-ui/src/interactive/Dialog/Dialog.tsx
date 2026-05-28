@@ -49,6 +49,7 @@ const Surface = styled.div<{ $size: DialogSize }>`
   position: fixed;
   top: 50%;
   left: 50%;
+  transform: translate(-50%, -50%);
   z-index: ${({ theme }) => theme.zIndex.modal};
   width: 90vw;
   max-width: ${({ $size }) => sizeMap[$size]};

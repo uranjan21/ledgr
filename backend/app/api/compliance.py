@@ -19,6 +19,7 @@ router = APIRouter(prefix="/compliance", tags=["compliance"])
 async def list_events(
     client_id: UUID | None = None,
     status_filter: str | None = None,
+    kinds: str | None = None,          # comma-separated: tds_payment,tds_return
     start_date: date | None = None,
     end_date: date | None = None,
     session: AsyncSession = Depends(get_session),
@@ -31,6 +32,10 @@ async def list_events(
         q = q.where(ComplianceEvent.client_id == client_id)
     if status_filter:
         q = q.where(ComplianceEvent.status == status_filter)
+    if kinds:
+        kind_list = [k.strip() for k in kinds.split(",") if k.strip()]
+        if kind_list:
+            q = q.where(ComplianceEvent.kind.in_(kind_list))
     if start_date:
         q = q.where(ComplianceEvent.due_date >= start_date)
     if end_date:

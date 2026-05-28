@@ -604,6 +604,7 @@ function RecurringRow({ rb }: { rb: RecurringBilling }) {
       <Cell style={{
         color: isDue && rb.is_active ? 'var(--ledgr-destructive)' : 'var(--ledgr-muted)',
         fontWeight: isDue && rb.is_active ? 600 : 400,
+        whiteSpace: 'nowrap',
       }}>
         {rb.next_billing_date}
         {isDue && rb.is_active && <AlertCircle style={{ display: 'inline', marginLeft: 4, width: 12, height: 12 }} />}

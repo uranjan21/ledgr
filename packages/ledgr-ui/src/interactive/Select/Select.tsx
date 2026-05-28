@@ -185,7 +185,8 @@ export function Select({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({ top: 0, left: 0, width: 0 });
+  // start off-screen so no flash before positioning effect runs
+  const [pos, setPos] = useState<{ top: number; left: number; width: number }>({ top: -9999, left: -9999, width: 0 });
   const listboxId = useId();
 
   // Resolve selected option from prop options
@@ -194,16 +195,27 @@ export function Select({
     [options, current],
   );
 
-  // Position the surface
+  // Position the surface after it's been committed to the DOM
   useLayoutEffect(() => {
     if (!open || !triggerRef.current) return;
-    const rect = triggerRef.current.getBoundingClientRect();
-    const surfaceH = 280;
+    const trigger = triggerRef.current;
+    const rect = trigger.getBoundingClientRect();
+
+    // surfaceRef is populated because Portal commits in the same React batch
+    const actualH = surfaceRef.current?.offsetHeight ?? 280;
     const spaceBelow = window.innerHeight - rect.bottom;
-    const top = spaceBelow < surfaceH + 16 && rect.top > surfaceH
-      ? rect.top - surfaceH - 4
-      : rect.bottom + 4;
+    const spaceAbove = rect.top;
+
+    const top = spaceBelow < actualH + 8 && spaceAbove >= actualH + 8
+      ? rect.top - actualH - 4   // flip above trigger
+      : rect.bottom + 4;          // default: below trigger
+
     setPos({ top, left: rect.left, width: rect.width });
+  }, [open]); // only re-run when open changes
+
+  // reset pos when closed so next open starts off-screen
+  useLayoutEffect(() => {
+    if (!open) setPos({ top: -9999, left: -9999, width: 0 });
   }, [open]);
 
   useOnClickOutside(surfaceRef, (e) => {

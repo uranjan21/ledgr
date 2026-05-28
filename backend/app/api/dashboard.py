@@ -11,6 +11,7 @@ from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
 from app.models.compliance import ComplianceEvent
 from app.models.document import Document
+from app.models.gst_filing import GSTFilingCycle
 from app.models.invoice import Invoice
 from app.models.task import Task
 from app.models.user import User
@@ -50,6 +51,34 @@ async def get_dashboard(
         Document.firm_id == firm_id, Document.ai_summary == None
     )
     docs_pending = (await session.execute(docs_pending_q)).scalar() or 0
+
+    # Filing completion this month
+    current_period_monthly = today.strftime("%Y-%m")
+    filings_done_q = select(func.count()).select_from(GSTFilingCycle).where(
+        GSTFilingCycle.firm_id == firm_id,
+        GSTFilingCycle.status == "filed",
+        GSTFilingCycle.filed_at >= month_start,
+    )
+    filings_done = (await session.execute(filings_done_q)).scalar() or 0
+
+    filings_total_q = select(func.count()).select_from(GSTFilingCycle).where(
+        GSTFilingCycle.firm_id == firm_id,
+        GSTFilingCycle.period == current_period_monthly,
+    )
+    filings_total = (await session.execute(filings_total_q)).scalar() or 0
+
+    # Unpaid / outstanding invoices (draft + sent, not paid)
+    unpaid_amount_q = select(func.coalesce(func.sum(Invoice.total), 0)).where(
+        Invoice.firm_id == firm_id,
+        Invoice.status.in_(["draft", "sent"]),
+    )
+    unpaid_amount = float((await session.execute(unpaid_amount_q)).scalar() or 0)
+
+    unpaid_count_q = select(func.count()).select_from(Invoice).where(
+        Invoice.firm_id == firm_id,
+        Invoice.status.in_(["draft", "sent"]),
+    )
+    unpaid_count = (await session.execute(unpaid_count_q)).scalar() or 0
 
     deadlines_today_q = (
         select(ComplianceEvent, Client.name)
@@ -109,6 +138,10 @@ async def get_dashboard(
             tasks_done_this_week=tasks_done,
             revenue_billed_this_month=float(revenue),
             documents_pending_review=docs_pending,
+            filings_done_this_month=filings_done,
+            filings_total_this_month=filings_total,
+            unpaid_invoices_amount=unpaid_amount,
+            unpaid_invoices_count=unpaid_count,
         ),
         deadlines_today=deadlines_today,
         overdue_deadlines=overdue_deadlines,

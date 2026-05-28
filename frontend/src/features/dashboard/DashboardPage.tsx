@@ -12,7 +12,7 @@ import {
 } from '@ledgr/ui';
 import {
   CheckCircle, AlertTriangle, Clock, Sparkles, CheckSquare, Calendar,
-  Users, IndianRupee, FileText,
+  Users, IndianRupee, FileText, BarChart3, TrendingUp,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
@@ -132,14 +132,42 @@ const GhostChip = styled.span`
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
 `;
 
-const StatGrid = styled.div<{ $cols: 2 | 3 | 4 }>`
+const StatGrid = styled.div<{ $cols: 2 | 3 | 4 | 6 }>`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: ${({ theme }) => theme.spacing[3]};
 
   @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-template-columns: repeat(${({ $cols }) => Math.min($cols, 4)}, 1fr);
+  }
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) {
     grid-template-columns: repeat(${({ $cols }) => $cols}, 1fr);
   }
+`;
+
+const FilingProgressBar = styled.div<{ $pct: number }>`
+  position: relative;
+  height: 4px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: 2px;
+  margin-top: ${({ theme }) => theme.spacing[2]};
+  overflow: hidden;
+
+  &::after {
+    content: '';
+    position: absolute;
+    left: 0; top: 0; bottom: 0;
+    width: ${({ $pct }) => `${$pct}%`};
+    background: ${({ theme }) => theme.color.success};
+    border-radius: 2px;
+    transition: width 0.6s ease;
+  }
+`;
+
+const FilingStatLabel = styled.p`
+  margin: 2px 0 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const TwoCol = styled.div`
@@ -331,6 +359,68 @@ function OwnerDashboard() {
         <StatCard label="Tasks Done (week)"     value={data.stats.tasks_done_this_week}                          icon={<CheckSquare />}  tone="success" />
         <StatCard label="Revenue (month)"       value={`₹${data.stats.revenue_billed_this_month.toLocaleString()}`} icon={<IndianRupee />}  tone="warning" />
         <StatCard label="Docs Pending"          value={data.stats.documents_pending_review}                      icon={<FileText />}     tone="primary" />
+      </StatGrid>
+
+      {/* Filing completion + receivables row */}
+      <StatGrid $cols={6} style={{ gridTemplateColumns: undefined }}>
+        {/* Filing completion — custom card with progress bar */}
+        <div style={{
+          gridColumn: 'span 2',
+          background: 'var(--ledgr-card)',
+          border: '1px solid var(--ledgr-border)',
+          borderRadius: 12,
+          padding: '12px 16px',
+        }}>
+          <Stack direction="row" align="center" gap={2} style={{ marginBottom: 6 }}>
+            <BarChart3 style={{ width: 14, height: 14, color: 'var(--ledgr-primary)' }} />
+            <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ledgr-muted)' }}>
+              GST Filings (this month)
+            </span>
+          </Stack>
+          <p style={{ margin: 0, fontFamily: 'var(--ledgr-font-serif)', fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: 'var(--ledgr-success)' }}>
+            {data.stats.filings_done_this_month}
+            <span style={{ fontSize: 14, fontFamily: 'var(--ledgr-font-sans)', fontWeight: 400, color: 'var(--ledgr-muted)', marginLeft: 4 }}>
+              / {data.stats.filings_total_this_month || '—'}
+            </span>
+          </p>
+          {data.stats.filings_total_this_month > 0 && (
+            <>
+              <FilingProgressBar
+                $pct={Math.round((data.stats.filings_done_this_month / data.stats.filings_total_this_month) * 100)}
+              />
+              <FilingStatLabel>
+                {Math.round((data.stats.filings_done_this_month / data.stats.filings_total_this_month) * 100)}% complete
+              </FilingStatLabel>
+            </>
+          )}
+          {data.stats.filings_total_this_month === 0 && (
+            <FilingStatLabel>No cycles generated yet · <a href="/filing" style={{ color: 'var(--ledgr-primary)', textDecoration: 'none' }}>Go to Filing Hub →</a></FilingStatLabel>
+          )}
+        </div>
+
+        {/* Unpaid invoices */}
+        <div style={{
+          gridColumn: 'span 2',
+          background: data.stats.unpaid_invoices_count > 0 ? 'var(--ledgr-warning)10' : 'var(--ledgr-card)',
+          border: `1px solid ${data.stats.unpaid_invoices_count > 0 ? 'var(--ledgr-warning)40' : 'var(--ledgr-border)'}`,
+          borderRadius: 12,
+          padding: '12px 16px',
+        }}>
+          <Stack direction="row" align="center" gap={2} style={{ marginBottom: 6 }}>
+            <TrendingUp style={{ width: 14, height: 14, color: data.stats.unpaid_invoices_count > 0 ? 'var(--ledgr-warning)' : 'var(--ledgr-muted)' }} />
+            <span style={{ fontSize: 11, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--ledgr-muted)' }}>
+              Outstanding Invoices
+            </span>
+          </Stack>
+          <p style={{ margin: 0, fontFamily: 'var(--ledgr-font-serif)', fontSize: 28, fontWeight: 700, fontVariantNumeric: 'tabular-nums', color: data.stats.unpaid_invoices_count > 0 ? 'var(--ledgr-warning)' : 'var(--ledgr-success)' }}>
+            {data.stats.unpaid_invoices_count > 0 ? `₹${data.stats.unpaid_invoices_amount.toLocaleString('en-IN')}` : '₹0'}
+          </p>
+          <FilingStatLabel>
+            {data.stats.unpaid_invoices_count > 0
+              ? <>{data.stats.unpaid_invoices_count} invoice{data.stats.unpaid_invoices_count !== 1 ? 's' : ''} unpaid · <a href="/billing" style={{ color: 'var(--ledgr-warning)', textDecoration: 'none' }}>Collect →</a></>
+              : 'All invoices settled ✓'}
+          </FilingStatLabel>
+        </div>
       </StatGrid>
 
       {(brief || briefLoading) && (

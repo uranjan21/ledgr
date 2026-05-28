@@ -4,7 +4,7 @@ import { api } from '@/api/client';
 import type { DocumentChecklistItem, Client } from '@/types';
 import styled, { css } from 'styled-components';
 import {
-  Card, Badge, Button, Input, Select, Dialog, Tooltip, Stack, EmptyState, Skeleton,
+  Card, Badge, Button, Input, Select, Dialog, Tooltip, Stack, EmptyState, Skeleton, SegmentedControl,
 } from '@ledgr/ui';
 import {
   ClipboardList, CheckCircle2, Clock, Bell, BanIcon, Search,
@@ -154,16 +154,42 @@ const ProgressHint = styled.p`
 // ── Toolbar ───────────────────────────────────────────────────────────────────
 const Toolbar = styled.div`
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const FilterRow = styled.div`
+  /* Desktop default: single flex row */
+  display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[2]};
+
+  /* Mobile only: search full-width, two selects side-by-side below */
+  @media (max-width: 639px) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+
+    & > *:first-child {
+      grid-column: 1 / -1;
+    }
+  }
+`;
+
+const ActionRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  flex-wrap: wrap;
 `;
 
 const SearchWrap = styled.div`
   position: relative;
   flex: 1;
-  min-width: 192px;
-  max-width: 256px;
+  min-width: 0;
+
+  @media (min-width: 640px) {
+    max-width: 256px;
+  }
 
   svg {
     position: absolute;
@@ -172,41 +198,11 @@ const SearchWrap = styled.div`
     transform: translateY(-50%);
     width: 14px;
     height: 14px;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     pointer-events: none;
   }
 `;
 
-const ViewToggle = styled.div`
-  display: flex;
-  gap: 2px;
-  padding: 2px;
-  background: ${({ theme }) => theme.color.muted};
-  border-radius: ${({ theme }) => theme.radius.lg};
-`;
-
-const ViewBtn = styled.button<{ $active: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border-radius: ${({ theme }) => theme.radius.md};
-  border: none;
-  cursor: pointer;
-  font-size: 0.75rem;
-  font-weight: 500;
-  transition: all 150ms ease;
-
-  ${({ $active, theme }) =>
-    $active
-      ? css`background: ${theme.color.surface}; box-shadow: ${theme.shadow.sm}; color: ${theme.color.text};`
-      : css`background: transparent; color: ${theme.color.textMuted}; &:hover { color: ${theme.color.text}; }`}
-
-  svg {
-    width: 14px;
-    height: 14px;
-  }
-`;
 
 // ── Status chip ───────────────────────────────────────────────────────────────
 const StatusChip = styled.span<{ $status: string }>`
@@ -864,7 +860,7 @@ export function CollectionTracker() {
         </Tooltip>
         <Tooltip content="Reminders sent, awaiting client response" side="bottom">
           <KpiCard>
-            <KpiIcon $tone="info"><Bell /></KpiIcon>
+            <KpiIcon $tone="primary"><Bell /></KpiIcon>
             <div><KpiValue>{reminded}</KpiValue><KpiLabel>Reminded</KpiLabel></div>
           </KpiCard>
         </Tooltip>
@@ -884,77 +880,85 @@ export function CollectionTracker() {
 
       {/* Toolbar */}
       <Toolbar>
-        <SearchWrap>
-          <Search />
-          <Input
-            placeholder="Search client or document…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
+        {/* Row 1: search + filters — all same size (sm = 32px) */}
+        <FilterRow>
+          <SearchWrap>
+            <Search />
+            <Input
+              placeholder="Search client or document…"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              size="sm"
+              startAdornment={<span />}
+              style={{ paddingLeft: 32 }}
+            />
+          </SearchWrap>
+
+          <Select
+            value={statusFilter}
+            onChange={setStatusFilter}
+            fullWidth={false}
             size="sm"
-            startAdornment={<span />}
-            style={{ paddingLeft: 32 }}
+            options={[
+              { value: 'all',            label: 'All Status' },
+              { value: 'pending',        label: 'Pending' },
+              { value: 'received',       label: 'Received' },
+              { value: 'reminded',       label: 'Reminded' },
+              { value: 'not_applicable', label: 'N/A' },
+            ]}
+            style={{ width: 148 }}
           />
-        </SearchWrap>
 
-        <Select
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { value: 'all',            label: 'All Status' },
-            { value: 'pending',        label: 'Pending' },
-            { value: 'received',       label: 'Received' },
-            { value: 'reminded',       label: 'Reminded' },
-            { value: 'not_applicable', label: 'N/A' },
-          ]}
-          style={{ width: 144 }}
-        />
+          <Select
+            value={period}
+            onChange={setPeriod}
+            fullWidth={false}
+            size="sm"
+            options={[
+              { value: 'FY 2025-26', label: 'FY 2025-26' },
+              { value: 'FY 2024-25', label: 'FY 2024-25' },
+              { value: 'Q1 2025',    label: 'Q1 2025' },
+              { value: 'Q2 2025',    label: 'Q2 2025' },
+            ]}
+            style={{ width: 140 }}
+          />
+        </FilterRow>
 
-        <Select
-          value={period}
-          onChange={setPeriod}
-          options={[
-            { value: 'FY 2025-26', label: 'FY 2025-26' },
-            { value: 'FY 2024-25', label: 'FY 2024-25' },
-            { value: 'Q1 2025',    label: 'Q1 2025' },
-            { value: 'Q2 2025',    label: 'Q2 2025' },
-          ]}
-          style={{ width: 144 }}
-        />
+        {/* Row 2: view toggle + action buttons */}
+        <ActionRow>
+          <SegmentedControl
+            value={viewMode}
+            onChange={setViewMode}
+            size="sm"
+            aria-label="View mode"
+            options={[
+              { value: 'list',   icon: <Users size={14} />,        label: 'By Client' },
+              { value: 'matrix', icon: <ClipboardList size={14} />, label: 'Matrix' },
+            ]}
+          />
 
-        <ViewToggle>
-          <Tooltip content="Documents grouped by client, collapsible" side="bottom">
-            <ViewBtn $active={viewMode === 'list'} onClick={() => setViewMode('list')}>
-              <Users /> <span>By Client</span>
-            </ViewBtn>
-          </Tooltip>
-          <Tooltip content="All clients vs. documents — click any cell to update status" side="bottom">
-            <ViewBtn $active={viewMode === 'matrix'} onClick={() => setViewMode('matrix')}>
-              <ClipboardList /> <span>Matrix</span>
-            </ViewBtn>
-          </Tooltip>
-        </ViewToggle>
-
-        <Stack direction="row" gap="xs" style={{ marginLeft: 'auto' }}>
-          <Tooltip content="Creates standard document requirements for all active clients" side="bottom">
-            <Button variant="outline" size="sm" onClick={() => setShowGenerateDialog(true)}>
-              <Sparkles size={14} style={{ marginRight: 6 }} /> Generate Checklist
-            </Button>
-          </Tooltip>
-          <Tooltip
-            content={pendingItems.length > 0
-              ? `${pendingItems.length} pending documents across clients will be reminded`
-              : 'No pending documents to remind — all collected!'}
-            side="bottom"
-          >
-            <Button size="sm" onClick={() => setShowReminderDialog(true)} disabled={pendingItems.length === 0}>
-              <Send size={14} style={{ marginRight: 6 }} />
-              Bulk Remind
-              {pendingItems.length > 0 && (
-                <Badge tone="neutral" size="sm" style={{ marginLeft: 6 }}>{pendingItems.length}</Badge>
-              )}
-            </Button>
-          </Tooltip>
-        </Stack>
+          <Stack direction="row" gap={2} style={{ marginLeft: 'auto' }}>
+            <Tooltip content="Creates standard document requirements for all active clients" side="bottom">
+              <Button variant="outline" size="sm" onClick={() => setShowGenerateDialog(true)}>
+                <Sparkles size={14} style={{ marginRight: 6 }} /> Generate Checklist
+              </Button>
+            </Tooltip>
+            <Tooltip
+              content={pendingItems.length > 0
+                ? `${pendingItems.length} pending documents across clients will be reminded`
+                : 'No pending documents to remind — all collected!'}
+              side="bottom"
+            >
+              <Button size="sm" onClick={() => setShowReminderDialog(true)} disabled={pendingItems.length === 0}>
+                <Send size={14} style={{ marginRight: 6 }} />
+                Bulk Remind
+                {pendingItems.length > 0 && (
+                  <Badge tone="neutral" size="sm" style={{ marginLeft: 6 }}>{pendingItems.length}</Badge>
+                )}
+              </Button>
+            </Tooltip>
+          </Stack>
+        </ActionRow>
       </Toolbar>
 
       {/* Content */}

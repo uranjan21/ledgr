@@ -161,6 +161,10 @@ export interface DashboardStats {
   tasks_done_this_week: number;
   revenue_billed_this_month: number;
   documents_pending_review: number;
+  filings_done_this_month: number;
+  filings_total_this_month: number;
+  unpaid_invoices_amount: number;
+  unpaid_invoices_count: number;
 }
 
 export interface DashboardResponse {
@@ -218,6 +222,10 @@ export interface GSTFilingCycle {
   filed_at: string | null;
   created_at: string;
   updated_at: string;
+  // Populated on just-filed responses
+  auto_invoice_id: string | null;
+  auto_invoice_number: string | null;
+  auto_invoice_total: number | null;
 }
 
 export interface FilingSummary {

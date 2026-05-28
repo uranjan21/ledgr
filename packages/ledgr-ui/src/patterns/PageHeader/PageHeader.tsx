@@ -17,10 +17,15 @@ export interface PageHeaderProps {
 
 const Root = styled.header`
   display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: ${({ theme }) => theme.spacing[4]};
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: ${({ theme }) => theme.spacing[4]};
+  }
 `;
 
 const Left = styled.div`
@@ -72,11 +77,16 @@ const Eyebrow = styled.span`
 
 const Title = styled.h1`
   font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
+  font-size: ${({ theme }) => theme.typography.fontSize.xl};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
   color: ${({ theme }) => theme.color.foreground};
   line-height: ${({ theme }) => theme.typography.lineHeight.tight};
   margin: 0;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
+    white-space: nowrap;
+  }
 `;
 
 const Subtitle = styled.p`

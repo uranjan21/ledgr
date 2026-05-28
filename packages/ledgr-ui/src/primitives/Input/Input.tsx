@@ -1,7 +1,6 @@
 import { forwardRef } from 'react';
 import type { InputHTMLAttributes, ReactNode } from 'react';
 import styled, { css } from 'styled-components';
-import { focusRing } from '../../utils/focusRing';
 
 export type InputSize = 'sm' | 'md' | 'lg';
 
@@ -69,9 +68,9 @@ const StyledInput = styled.input`
   height: 100%;
   background: transparent;
   border: none;
+  outline: none;
   font-family: ${({ theme }) => theme.typography.fontFamily.sans};
   color: ${({ theme }) => theme.color.foreground};
-  ${focusRing}
 
   &::placeholder {
     color: ${({ theme }) => theme.color.mutedForeground};

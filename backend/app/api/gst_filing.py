@@ -2,18 +2,21 @@
 GST Filing Hub API
 Manages GSTFilingCycle records — the central workflow tracker for GST filing.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
+from app.models.client_message import ClientMessage
 from app.models.gst_filing import GSTFilingCycle
+from app.models.invoice import Invoice
 from app.models.user import User
 from app.models.communication_log import CommunicationLog
 from app.models.reminder_template import ReminderTemplate
@@ -44,6 +47,10 @@ class CycleRead(BaseModel):
     filed_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    # Populated when filing auto-creates an invoice
+    auto_invoice_id: UUID | None = None
+    auto_invoice_number: str | None = None
+    auto_invoice_total: float | None = None
 
 
 class CycleUpdate(BaseModel):
@@ -101,6 +108,98 @@ async def _enrich(cycle: GSTFilingCycle, session: AsyncSession) -> CycleRead:
         client_mobile=client.mobile if client else None,
         client_priority=client.priority if client else "medium",
     )
+
+
+async def _auto_invoice_and_message(
+    cycle: GSTFilingCycle,
+    client: Client,
+    firm_id: UUID,
+    session: AsyncSession,
+) -> Invoice | None:
+    """
+    Called when filing status → 'filed'.
+    Auto-creates a draft invoice and a draft success message for the client.
+    Returns the created invoice (or None if billing_amount not set).
+    Idempotent: skips if an invoice for this cycle period already exists.
+    """
+    if not client.billing_amount or client.billing_amount <= 0:
+        return None
+
+    # Idempotency: check for existing invoice with same description this period
+    period_desc = f"GST Filing – {cycle.period}"
+    existing_q = select(Invoice).where(
+        Invoice.firm_id == firm_id,
+        Invoice.client_id == client.id,
+    )
+    existing_invoices = (await session.execute(existing_q)).scalars().all()
+    for inv in existing_invoices:
+        for item in inv.line_items:
+            if item.get("description") == period_desc:
+                return inv  # already created
+
+    # Generate invoice number: INV-YYMM-NNN
+    today = date.today()
+    prefix = f"INV-{today.strftime('%y%m')}"
+    count_q = select(func.count()).select_from(Invoice).where(
+        Invoice.firm_id == firm_id,
+        Invoice.number.startswith(prefix),
+    )
+    count = (await session.execute(count_q)).scalar() or 0
+    inv_number = f"{prefix}-{count + 1:03d}"
+
+    amount = float(client.billing_amount)
+    gst_pct = 0.18
+    gst_amt = round(amount * gst_pct, 2)
+    total = round(amount + gst_amt, 2)
+    due_on = today + timedelta(days=15)
+
+    invoice = Invoice(
+        firm_id=firm_id,
+        client_id=client.id,
+        number=inv_number,
+        line_items=[{
+            "description": period_desc,
+            "quantity": 1,
+            "rate": amount,
+            "amount": amount,
+        }],
+        subtotal=amount,
+        gst_amount=gst_amt,
+        total=total,
+        status="draft",
+        issued_on=today,
+        due_on=due_on,
+    )
+    session.add(invoice)
+    await session.flush()  # get invoice.id
+
+    # Draft success message for CA to review + send
+    msg_body = (
+        f"Dear {client.name},\n\n"
+        f"Your GST return ({cycle.return_type or 'GSTR'}) for the period "
+        f"{cycle.period} has been filed successfully.\n\n"
+        f"Invoice: {inv_number}\n"
+        f"Professional Fees: ₹{amount:,.2f}\n"
+        f"GST (18%): ₹{gst_amt:,.2f}\n"
+        f"Total: ₹{total:,.2f}\n"
+        f"Due by: {due_on.strftime('%d %b %Y')}\n\n"
+        f"Please arrange payment at your earliest convenience.\n\n"
+        f"Thank you for your continued trust."
+    )
+    msg = ClientMessage(
+        firm_id=firm_id,
+        client_id=client.id,
+        channel=client.preferred_communication_channel or "whatsapp",
+        trigger="work_done",
+        subject=f"GST Filing Complete – {cycle.period}",
+        body=msg_body,
+        status="draft",
+        ai_generated=False,
+        context_note=f"Auto-generated on filing completion. Invoice: {inv_number}",
+    )
+    session.add(msg)
+
+    return invoice
 
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -209,14 +308,24 @@ async def update_cycle(
     # Auto-set timestamps when status changes
     if body.status == "filing_in_progress" and not cycle.portal_opened_at:
         cycle.portal_opened_at = datetime.now(timezone.utc)
+
+    auto_invoice: Invoice | None = None
     if body.status == "filed" and not cycle.filed_at:
         cycle.filed_at = datetime.now(timezone.utc)
+        client = await session.get(Client, cycle.client_id)
+        if client:
+            auto_invoice = await _auto_invoice_and_message(cycle, client, firm_id, session)
 
     cycle.updated_at = datetime.now(timezone.utc)
     session.add(cycle)
     await session.commit()
     await session.refresh(cycle)
-    return await _enrich(cycle, session)
+    enriched = await _enrich(cycle, session)
+    if auto_invoice:
+        enriched.auto_invoice_id = auto_invoice.id
+        enriched.auto_invoice_number = auto_invoice.number
+        enriched.auto_invoice_total = auto_invoice.total
+    return enriched
 
 
 @router.post("/{cycle_id}/open-portal", response_model=CycleRead)
@@ -337,15 +446,27 @@ async def confirm_email_received(
         raise HTTPException(status_code=404, detail="Cycle not found")
 
     cycle.confirmation_email_received_at = body.confirmation_email_received_at
+    auto_invoice: Invoice | None = None
     if body.confirmation_email_received_at:
+        was_already_filed = cycle.status == "filed"
         cycle.status = "filed"
-        cycle.filed_at = datetime.now(timezone.utc)
+        if not cycle.filed_at:
+            cycle.filed_at = datetime.now(timezone.utc)
+        if not was_already_filed:
+            client = await session.get(Client, cycle.client_id)
+            if client:
+                auto_invoice = await _auto_invoice_and_message(cycle, client, firm_id, session)
 
     cycle.updated_at = datetime.now(timezone.utc)
     session.add(cycle)
     await session.commit()
     await session.refresh(cycle)
-    return await _enrich(cycle, session)
+    enriched = await _enrich(cycle, session)
+    if auto_invoice:
+        enriched.auto_invoice_id = auto_invoice.id
+        enriched.auto_invoice_number = auto_invoice.number
+        enriched.auto_invoice_total = auto_invoice.total
+    return enriched
 
 
 @router.get("/summary/consolidated", response_model=list[ConsolidatedSummary])
