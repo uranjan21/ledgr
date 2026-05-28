@@ -14,7 +14,7 @@ import {
   Upload, FileText, Sparkles, Brain, Trash2, Search, Table,
   Code, X, Download, File, ChevronDown, ChevronRight, Edit2,
   Image, FileSpreadsheet, FileType, AlertCircle, CheckCircle2, Clock,
-  ClipboardList,
+  ClipboardList, RefreshCw,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { Document as Doc, Client } from '@/types';
@@ -57,7 +57,7 @@ const DOC_CLASS_META: Record<string, { label: string; tone: 'destructive' | 'inf
 };
 
 function DocClassChip({ cls }: { cls: string | null }) {
-  if (!cls) return <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>—</span>;
+  if (!cls) return <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>—</span>;
   const meta = DOC_CLASS_META[cls] ?? { label: cls.replace(/_/g, ' '), tone: 'neutral' as const };
   return <Badge tone={meta.tone} size="sm">{meta.label}</Badge>;
 }
@@ -67,7 +67,7 @@ function FileIcon({ mime }: { mime: string | null }) {
   if (mime?.includes('pdf'))   return <FileType {...common} color="#dc2626" />;
   if (mime?.startsWith('image')) return <Image {...common} color="#2563eb" />;
   if (mime?.includes('sheet') || mime?.includes('excel')) return <FileSpreadsheet {...common} color="#16a34a" />;
-  return <FileText {...common} color="var(--ledgr-muted, #6b7280)" />;
+  return <FileText {...common} color="var(--ledgr-muted-foreground, #5a6a63)" />;
 }
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
@@ -156,10 +156,15 @@ const AccentButton = styled.button<{ $disabled?: boolean }>`
   border-radius: ${({ theme }) => theme.radii.md};
   cursor: pointer;
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  white-space: nowrap;
 
   &:hover:not(:disabled) { background: ${({ theme }) => theme.palette.gold[400]}; }
-  &:disabled { opacity: 0.5; cursor: not-allowed; }
+  &:active:not(:disabled) { transform: scale(0.97); }
+  &:disabled { opacity: 0.6; cursor: not-allowed; }
   & svg { width: 16px; height: 16px; }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+  &[data-loading="true"] svg { animation: spin 0.8s linear infinite; }
 `;
 
 const HeroControls = styled.div`
@@ -182,8 +187,24 @@ const HeroSelectWrap = styled.div`
 const Toolbar = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
+  gap: ${({ theme }) => theme.spacing[2]};
   flex-wrap: wrap;
+
+  @media (min-width: 640px) {
+    gap: ${({ theme }) => theme.spacing[3]};
+  }
+`;
+
+const ToolbarDivider = styled.div`
+  width: 1px;
+  height: 20px;
+  background: ${({ theme }) => theme.color.border};
+  flex-shrink: 0;
+  display: none;
+
+  @media (min-width: 640px) {
+    display: block;
+  }
 `;
 
 const SearchWrap = styled.div`
@@ -221,10 +242,15 @@ const TableShell = styled.div`
   border-radius: ${({ theme }) => theme.radii.lg};
   overflow: hidden;
   box-shadow: ${({ theme }) => theme.shadow.xs};
+  max-height: 600px;
+  display: flex;
+  flex-direction: column;
 `;
 
 const TableScroll = styled.div`
   overflow-x: auto;
+  overflow-y: auto;
+  flex: 1;
 `;
 
 const StyledTable = styled.table`
@@ -235,13 +261,17 @@ const StyledTable = styled.table`
 
 const Th = styled.th<{ $narrow?: boolean }>`
   padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
-  background: ${({ theme }) => theme.color.muted + '80'};
+  background: ${({ theme }) => theme.color.muted + 'CC'};
   text-align: left;
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   text-transform: uppercase;
   letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
   color: ${({ theme }) => theme.color.mutedForeground};
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
   ${({ $narrow }) => $narrow && css`width: 32px; padding-left: 12px; padding-right: 4px;`}
 `;
 
@@ -272,7 +302,7 @@ const FileNameCell = styled.div`
 const FileName = styled.span`
   font-size: ${({ theme }) => theme.typography.fontSize.base};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  max-width: 12rem;
+  max-width: 20rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -300,15 +330,16 @@ const AnalyzeBtn = styled.button`
   align-items: center;
   gap: 4px;
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  color: ${({ theme }) => theme.color.mutedForeground};
-  background: transparent;
-  border: none;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.primary};
+  background: ${({ theme }) => theme.color.primary + '10'};
+  border: 1px solid ${({ theme }) => theme.color.primary + '33'};
   padding: 2px 8px;
   border-radius: ${({ theme }) => theme.radii.sm};
   cursor: pointer;
   transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
-  &:hover { color: ${({ theme }) => theme.color.primary}; background: ${({ theme }) => theme.color.primary + '15'}; }
+  &:hover { background: ${({ theme }) => theme.color.primary + '20'}; border-color: ${({ theme }) => theme.color.primary + '55'}; }
   & svg { width: 12px; height: 12px; }
 `;
 
@@ -352,8 +383,9 @@ const PanelHeader = styled.div`
   justify-content: space-between;
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme }) => theme.color.card};
+  background: ${({ theme }) => theme.color.muted + '40'};
   flex-shrink: 0;
+  gap: ${({ theme }) => theme.spacing[2]};
 `;
 
 const PanelHeaderLeft = styled.div`
@@ -361,6 +393,8 @@ const PanelHeaderLeft = styled.div`
   align-items: center;
   gap: ${({ theme }) => theme.spacing[2]};
   min-width: 0;
+  flex: 1;
+  overflow: hidden;
 `;
 
 const PanelTitle = styled.span`
@@ -374,16 +408,23 @@ const PanelTitle = styled.span`
 const PropertyStrip = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing[4]};
+  gap: ${({ theme }) => theme.spacing[3]};
   padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted + '30'};
+  background: ${({ theme }) => theme.color.card};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   color: ${({ theme }) => theme.color.mutedForeground};
   flex-wrap: wrap;
   & strong { color: ${({ theme }) => theme.color.foreground}; font-weight: ${({ theme }) => theme.typography.fontWeight.medium}; }
-  & .check { display: inline-flex; align-items: center; gap: 4px; color: ${({ theme }) => theme.color.success}; }
+  & .check { display: inline-flex; align-items: center; gap: 4px; color: ${({ theme }) => theme.color.success}; font-weight: ${({ theme }) => theme.typography.fontWeight.medium}; }
   & svg { width: 12px; height: 12px; }
+
+  /* Pill-style separators between meta items */
+  & > span + span::before {
+    content: '·';
+    margin-right: ${({ theme }) => theme.spacing[3]};
+    color: ${({ theme }) => theme.color.border};
+  }
 `;
 
 const PanelBody = styled.div`
@@ -428,13 +469,16 @@ const PreviewFallback = styled.div`
   & .download:hover { text-decoration: underline; }
 `;
 
+const DataTableWrap = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  overflow: hidden;
+`;
+
 const DataTable = styled.table`
   width: 100%;
   border-collapse: collapse;
   font-size: ${({ theme }) => theme.typography.fontSize.base};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.md};
-  overflow: hidden;
 
   & th { padding: ${({ theme }) => `${theme.spacing[1]} ${theme.spacing[3]}`}; background: ${({ theme }) => theme.color.muted + '80'}; font-size: 11px; font-weight: 600; color: ${({ theme }) => theme.color.mutedForeground}; text-align: left; text-transform: uppercase; letter-spacing: 0.04em; }
   & td { padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`}; border-top: 1px solid ${({ theme }) => theme.color.border}; }
@@ -457,7 +501,7 @@ const JsonBox = styled.pre`
 
 const Aside = styled.p`
   margin: ${({ theme }) => theme.spacing[2]} 0 0;
-  font-size: 10px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
   font-style: italic;
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
@@ -468,8 +512,11 @@ const PanelButton = styled.button<{ $variant: 'outline' | 'primary' | 'destructi
   gap: 4px;
   padding: 4px 10px;
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   border-radius: ${({ theme }) => theme.radii.md};
   cursor: pointer;
+  white-space: nowrap;           /* prevent button label line-breaks */
+  flex-shrink: 0;
   transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
   text-decoration: none;
 
@@ -481,7 +528,12 @@ const PanelButton = styled.button<{ $variant: 'outline' | 'primary' | 'destructi
   }[$variant])}
 
   &:disabled { opacity: 0.5; cursor: not-allowed; }
-  & svg { width: 12px; height: 12px; }
+  & svg { width: 12px; height: 12px; flex-shrink: 0; }
+
+  /* On very narrow viewports (phone, sheet at 100vw), hide text — icons only */
+  & .btn-label {
+    @media (max-width: 479px) { display: none; }
+  }
 `;
 
 const CloseBtn = styled.button`
@@ -571,28 +623,28 @@ function DocDetailPanel({
             <PanelTitle>{doc.filename}</PanelTitle>
             <DocClassChip cls={doc.doc_class} />
           </PanelHeaderLeft>
-          <Stack direction="row" align="center" gap={1}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, flexWrap: 'nowrap' }}>
             <PanelButton as="a" $variant="outline" href={previewUrl} download={doc.filename} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-              <Download />Download
+              <Download /><span className="btn-label">Download</span>
             </PanelButton>
             {!doc.ai_summary ? (
               <PanelButton type="button" $variant="primary" disabled={extractPending} onClick={onExtract}>
-                <Sparkles />{extractPending ? 'Analyzing…' : 'Analyze'}
+                <Sparkles /><span className="btn-label">{extractPending ? 'Analyzing…' : 'Analyze'}</span>
               </PanelButton>
             ) : (
               <PanelButton type="button" $variant="muted" disabled={extractPending} onClick={onExtract}>
-                <Brain />Re-analyze
+                <Brain /><span className="btn-label">Re&#8209;analyze</span>
               </PanelButton>
             )}
             {canDelete && (
               <PanelButton type="button" $variant="destructive" onClick={onDelete}>
-                <Trash2 />Delete
+                <Trash2 /><span className="btn-label">Delete</span>
               </PanelButton>
             )}
             <CloseBtn type="button" onClick={onClose} aria-label="Close detail panel">
               <X />
             </CloseBtn>
-          </Stack>
+          </div>
         </PanelHeader>
 
         <PropertyStrip>
@@ -611,7 +663,7 @@ function DocDetailPanel({
             ) : (
               <PreviewFallback>
                 <FileText />
-                <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted)' }}>{doc.mime_type ?? 'Unknown format'}</p>
+                <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted-foreground)' }}>{doc.mime_type ?? 'Unknown format'}</p>
                 <a className="download" href={previewUrl} download={doc.filename}>
                   <Download style={{ width: 16, height: 16 }} />Download to view
                 </a>
@@ -628,7 +680,7 @@ function DocDetailPanel({
             {doc.ai_summary ? (
               <p style={{ margin: 0, fontSize: 14, lineHeight: 1.6 }}>{doc.ai_summary}</p>
             ) : (
-              <Stack direction="row" align="center" gap={2} style={{ fontSize: 14, color: 'var(--ledgr-muted)', padding: '4px 0' }}>
+              <Stack direction="row" align="center" gap={2} style={{ fontSize: 14, color: 'var(--ledgr-muted-foreground)', padding: '4px 0' }}>
                 <AlertCircle style={{ width: 16, height: 16, flexShrink: 0 }} />
                 <span>No AI analysis yet. Click <strong>Analyze</strong> to extract data from this document.</span>
               </Stack>
@@ -643,7 +695,7 @@ function DocDetailPanel({
             badge={displayEntries.length > 0 ? <Badge tone="primary" size="sm">{displayEntries.length} fields</Badge> : undefined}
           >
             {displayEntries.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted)' }}>No fields extracted yet.</p>
+              <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted-foreground)' }}>No fields extracted yet.</p>
             ) : (
               <Stack gap={2}>
                 <Stack direction="row" justify="between" align="center">
@@ -679,17 +731,19 @@ function DocDetailPanel({
                     </Stack>
                   </Stack>
                 ) : dataView === 'table' ? (
-                  <DataTable>
-                    <thead><tr><th className="key">Property</th><th>Value</th></tr></thead>
-                    <tbody>
-                      {displayEntries.map(([k, v]) => (
-                        <tr key={k}>
-                          <td className="key">{k.replace(/_/g, ' ')}</td>
-                          <td className="val">{String(v)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </DataTable>
+                  <DataTableWrap>
+                    <DataTable>
+                      <thead><tr><th className="key">Property</th><th>Value</th></tr></thead>
+                      <tbody>
+                        {displayEntries.map(([k, v]) => (
+                          <tr key={k}>
+                            <td className="key">{k.replace(/_/g, ' ')}</td>
+                            <td className="val">{String(v)}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </DataTable>
+                  </DataTableWrap>
                 ) : (
                   <JsonBox>{JSON.stringify(fields, null, 2)}</JsonBox>
                 )}
@@ -809,7 +863,11 @@ export function DocumentsPage() {
             <HeroTitle>
               <FileText />Documents
             </HeroTitle>
-            <HeroSubtitle>{docs.length} document{docs.length !== 1 ? 's' : ''} · PDF, images, spreadsheets, Word and more</HeroSubtitle>
+            <HeroSubtitle>
+              {selectedClient !== 'all'
+                ? `${docs.length} document${docs.length !== 1 ? 's' : ''} for ${clients.find(c => c.id === selectedClient)?.name ?? 'selected client'}`
+                : `${docs.length} document${docs.length !== 1 ? 's' : ''} across all clients · PDF, images, spreadsheets & more`}
+            </HeroSubtitle>
           </div>
           {activeTab === 'documents' && (
             <HeroControls>
@@ -828,8 +886,11 @@ export function DocumentsPage() {
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 disabled={selectedClient === 'all' || upload.isPending}
+                data-loading={upload.isPending ? 'true' : undefined}
+                title={selectedClient === 'all' ? 'Select a client first' : 'Upload document'}
               >
-                <Upload />{upload.isPending ? 'Uploading…' : 'Upload'}
+                {upload.isPending ? <RefreshCw /> : <Upload />}
+                {upload.isPending ? 'Uploading…' : 'Upload'}
               </AccentButton>
             </HeroControls>
           )}
@@ -865,7 +926,7 @@ export function DocumentsPage() {
                 />
               </SearchWrap>
               {docs.length > 0 && (
-                <div style={{ width: 144 }}>
+                <div style={{ width: 148 }}>
                   <Select
                     value={fyFilter}
                     onChange={setFyFilter}
@@ -875,8 +936,9 @@ export function DocumentsPage() {
                   />
                 </div>
               )}
-              <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>
-                {filteredDocs.length} item{filteredDocs.length !== 1 ? 's' : ''}
+              <ToolbarDivider />
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+                {filteredDocs.length}{fyFilter !== 'all' && filteredDocs.length !== docs.length ? ` of ${docs.length}` : ''} doc{filteredDocs.length !== 1 ? 's' : ''}
               </span>
             </Toolbar>
 
@@ -929,10 +991,10 @@ export function DocumentsPage() {
                               <FileName>{doc.filename}</FileName>
                             </FileNameCell>
                           </Td>
-                          <Td style={{ color: 'var(--ledgr-muted)' }}>{clients.find(c => c.id === doc.client_id)?.name ?? '—'}</Td>
+                          <Td style={{ color: 'var(--ledgr-muted-foreground)' }}>{clients.find(c => c.id === doc.client_id)?.name ?? '—'}</Td>
                           <Td><DocClassChip cls={doc.doc_class} /></Td>
-                          <Td style={{ color: 'var(--ledgr-muted)', fontVariantNumeric: 'tabular-nums' }}>{sizeStr(doc.size)}</Td>
-                          <Td style={{ color: 'var(--ledgr-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                          <Td style={{ color: 'var(--ledgr-muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>{sizeStr(doc.size)}</Td>
+                          <Td style={{ color: 'var(--ledgr-muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
                             {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
                           </Td>
                           <Td>

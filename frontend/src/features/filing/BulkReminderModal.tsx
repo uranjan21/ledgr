@@ -16,7 +16,7 @@ interface BulkReminderModalProps {
 const Label = styled.label`
   font-size: 0.875rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   display: block;
   margin-bottom: ${({ theme }) => theme.spacing[2]};
 `;
@@ -28,7 +28,7 @@ const StyledTextarea = styled.textarea`
   border-radius: ${({ theme }) => theme.radius.md};
   border: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.background};
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   font-size: 0.875rem;
   font-family: inherit;
   line-height: 1.5;
@@ -37,7 +37,7 @@ const StyledTextarea = styled.textarea`
   box-sizing: border-box;
 
   &::placeholder {
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
   }
 
   &:focus {
@@ -65,7 +65,7 @@ const PreviewBody = styled.div`
   border-radius: ${({ theme }) => theme.radius.md};
   padding: ${({ theme }) => theme.spacing[3]};
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   white-space: pre-wrap;
 `;
 

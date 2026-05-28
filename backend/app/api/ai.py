@@ -7,11 +7,65 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
+from app.core.ai_limiter import ai_limit
 from app.models.ai_interaction import AIInteraction
 from app.models.user import User
 from app.core.config import settings
 
 router = APIRouter(prefix="/ai", tags=["ai"])
+
+
+@router.get("/usage")
+async def get_ai_usage(
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """Return today's AI usage for the current user and the firm, plus the limits."""
+    from datetime import datetime, timezone, timedelta
+    from sqlalchemy import func, select
+    from app.models.ai_interaction import AIInteraction
+
+    now = datetime.now(timezone.utc)
+    start_of_day = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    start_of_hour = now.replace(minute=0, second=0, microsecond=0)
+
+    async def _count(kind: str, user_scoped: bool, since: datetime) -> int:
+        q = select(func.count()).select_from(AIInteraction).where(
+            AIInteraction.created_at >= since,
+            AIInteraction.kind == kind,
+        )
+        if user_scoped:
+            q = q.where(AIInteraction.user_id == user.id)
+        else:
+            q = q.where(AIInteraction.firm_id == firm_id)
+        return (await session.execute(q)).scalar() or 0
+
+    async def _tokens_firm(since: datetime) -> int:
+        q = select(func.coalesce(func.sum(AIInteraction.tokens), 0)).where(
+            AIInteraction.firm_id == firm_id,
+            AIInteraction.created_at >= since,
+        )
+        return (await session.execute(q)).scalar() or 0
+
+    s = settings
+    return {
+        "user": {
+            "chat":      {"used": await _count("chat",       True, start_of_day), "limit": s.AI_LIMIT_CHAT_DAILY,       "window": "day"},
+            "chat_hour": {"used": await _count("chat",       True, start_of_hour), "limit": s.AI_LIMIT_CHAT_HOURLY,     "window": "hour"},
+            "brief":     {"used": await _count("brief",      True, start_of_day), "limit": s.AI_LIMIT_BRIEF_DAILY,      "window": "day"},
+            "extraction":{"used": await _count("extraction", True, start_of_day), "limit": s.AI_LIMIT_EXTRACTION_DAILY, "window": "day"},
+            "qa":        {"used": await _count("qa",         True, start_of_day), "limit": s.AI_LIMIT_QA_DAILY,         "window": "day"},
+        },
+        "firm": {
+            "tokens": {
+                "used":  await _tokens_firm(start_of_day),
+                "limit": s.AI_FIRM_TOKEN_BUDGET_DAILY,
+                "window": "day",
+            },
+        },
+        "resets_at": (start_of_day + timedelta(days=1)).isoformat(),
+    }
 
 
 class ChatRequest(BaseModel):
@@ -35,10 +89,15 @@ async def get_daily_brief(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    await ai_limit.check("brief", user.id, firm_id, session)
+
     from app.ai.daily_brief import generate_daily_brief
     brief, tokens = await generate_daily_brief(firm_id, session)
 
-    interaction = AIInteraction(firm_id=firm_id, user_id=user.id, kind="brief", prompt="daily_brief", response=str(brief), tokens=tokens)
+    interaction = AIInteraction(
+        firm_id=firm_id, user_id=user.id, kind="brief",
+        prompt="daily_brief", response=str(brief), tokens=tokens,
+    )
     session.add(interaction)
     await session.commit()
 
@@ -52,10 +111,18 @@ async def chat(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
-    from app.ai.copilot import firm_copilot
-    response_text, tokens = await firm_copilot(firm_id, body.message, body.history, session, user_role=user.role)
+    ai_limit.validate_chat(body)
+    await ai_limit.check("chat", user.id, firm_id, session)
 
-    interaction = AIInteraction(firm_id=firm_id, user_id=user.id, kind="chat", prompt=body.message, response=response_text, tokens=tokens)
+    from app.ai.copilot import firm_copilot
+    response_text, tokens = await firm_copilot(
+        firm_id, body.message, body.history, session, user_role=user.role
+    )
+
+    interaction = AIInteraction(
+        firm_id=firm_id, user_id=user.id, kind="chat",
+        prompt=body.message[:500], response=response_text, tokens=tokens,
+    )
     session.add(interaction)
     await session.commit()
 
@@ -68,10 +135,15 @@ async def get_backlog_plan(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    await ai_limit.check("backlog", user.id, firm_id, session)
+
     from app.ai.backlog_planner import plan_backlog
     plan, tokens = await plan_backlog(firm_id, session)
 
-    interaction = AIInteraction(firm_id=firm_id, user_id=user.id, kind="chat", prompt="backlog_plan", response=str(plan), tokens=tokens)
+    interaction = AIInteraction(
+        firm_id=firm_id, user_id=user.id, kind="chat",
+        prompt="backlog_plan", response=str(plan), tokens=tokens,
+    )
     session.add(interaction)
     await session.commit()
 
@@ -85,10 +157,16 @@ async def draft_reminder(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    ai_limit.validate_reminder(body)
+    await ai_limit.check("reminder", user.id, firm_id, session)
+
     from app.ai.reminder_drafter import draft_client_reminder
     draft, tokens = await draft_client_reminder(body.client_id, body.context, session)
 
-    interaction = AIInteraction(firm_id=firm_id, user_id=user.id, kind="chat", prompt=f"reminder:{body.client_id}", response=draft, tokens=tokens)
+    interaction = AIInteraction(
+        firm_id=firm_id, user_id=user.id, kind="chat",
+        prompt=f"reminder:{body.client_id}", response=draft, tokens=tokens,
+    )
     session.add(interaction)
     await session.commit()
 
@@ -102,6 +180,8 @@ async def extract_doc(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    await ai_limit.check("extraction", user.id, firm_id, session)
+
     from app.models.document import Document
     doc = await session.get(Document, document_id)
     if not doc or doc.firm_id != firm_id:
@@ -114,7 +194,6 @@ async def extract_doc(
             file_content = local_path.read_bytes()
     else:
         try:
-            from app.core.config import settings
             from supabase import create_client
             sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
             file_content = sb.storage.from_("documents").download(doc.storage_path)
@@ -122,13 +201,22 @@ async def extract_doc(
             pass
 
     if not file_content:
-        raise HTTPException(status_code=400, detail="Could not retrieve file content. Re-upload this document so Ledgr can store it locally or in Supabase Storage before AI analysis.")
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "Could not retrieve file content. Re-upload this document so Ledgr can store it "
+                "locally or in Supabase Storage before AI analysis."
+            ),
+        )
 
     from app.ai.document_extraction import extract_document
     try:
         result = await extract_document(document_id, file_content, session)
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"AI extraction failed: {type(exc).__name__}: {str(exc)[:240]}") from exc
+        raise HTTPException(
+            status_code=502,
+            detail=f"AI extraction failed: {type(exc).__name__}: {str(exc)[:240]}",
+        ) from exc
 
     interaction = AIInteraction(
         firm_id=firm_id, user_id=user.id, kind="extraction",
@@ -147,12 +235,20 @@ async def document_qa(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    ai_limit.validate_qa(body)
+    await ai_limit.check("qa", user.id, firm_id, session)
+
     from app.models.document import Document
     doc = await session.get(Document, body.document_id)
     if not doc or doc.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    context = f"Document: {doc.filename}\nClass: {doc.doc_class}\nSummary: {doc.ai_summary}\nExtracted fields: {doc.extracted_fields}"
+    context = (
+        f"Document: {doc.filename}\n"
+        f"Class: {doc.doc_class}\n"
+        f"Summary: {doc.ai_summary}\n"
+        f"Extracted fields: {doc.extracted_fields}"
+    )
 
     from app.ai.claude_client import call_claude
     prompt = f"""Based on this document information, answer the user's question.
@@ -166,7 +262,10 @@ DISCLAIMER: This is AI-extracted information. Always verify against the original
 
     response_text, tokens = await call_claude(prompt, model=settings.ANTHROPIC_SMALL_MODEL)
 
-    interaction = AIInteraction(firm_id=firm_id, user_id=user.id, kind="qa", prompt=body.question, response=response_text, tokens=tokens)
+    interaction = AIInteraction(
+        firm_id=firm_id, user_id=user.id, kind="qa",
+        prompt=body.question[:500], response=response_text, tokens=tokens,
+    )
     session.add(interaction)
     await session.commit()
 

@@ -1,4 +1,5 @@
 import json
+import logging
 from datetime import date, timedelta
 from uuid import UUID
 
@@ -8,6 +9,8 @@ from sqlmodel import select
 
 from app.ai.claude_client import call_claude
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 from app.models.client import Client
 from app.models.compliance import ComplianceEvent
 from app.models.document import Document
@@ -93,7 +96,8 @@ Only output valid JSON, no markdown."""
 
     try:
         text, tokens = await call_claude(prompt, model=settings.ANTHROPIC_SMALL_MODEL)
-    except Exception:
+    except Exception as exc:
+        logger.error("Daily brief AI call failed: %s: %s", type(exc).__name__, exc)
         return fallback, 0
 
     try:

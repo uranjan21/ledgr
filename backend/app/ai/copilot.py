@@ -1,6 +1,9 @@
 import json
+import logging
 from datetime import date, timedelta
 from uuid import UUID
+
+logger = logging.getLogger(__name__)
 
 from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -188,8 +191,14 @@ async def firm_copilot(firm_id: UUID, user_message: str, history: list[dict], se
     for _ in range(5):
         try:
             response, tokens = await call_claude_with_tools(messages, COPILOT_TOOLS, system=system)
-        except Exception:
-            return await fallback_copilot_answer(firm_id, user_message, session), total_tokens
+        except RuntimeError as exc:
+            # API key not configured
+            logger.error("Copilot: AI client not available — %s", exc)
+            return f"⚠️ AI is not configured: {exc}", total_tokens
+        except Exception as exc:
+            # Network error, auth failure, model error, etc.
+            logger.exception("Copilot: AI call failed — %s: %s", type(exc).__name__, exc)
+            return f"⚠️ AI service error ({type(exc).__name__}): {str(exc)[:200]}", total_tokens
         total_tokens += tokens
 
         if response.stop_reason == "end_turn":

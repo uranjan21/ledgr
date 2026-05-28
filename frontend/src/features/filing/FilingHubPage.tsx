@@ -12,6 +12,7 @@
  * created server-side. The UI surfaces a success dialog with WhatsApp compose.
  */
 import React, { useState, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled, { keyframes, css } from 'styled-components';
 import {
@@ -23,7 +24,7 @@ import {
 import {
   FileText, Phone, MessageSquare, ExternalLink, Search,
   CheckCircle2, AlertCircle, Circle, Send as SendIcon,
-  ShieldCheck, Loader2, XCircle,
+  ShieldCheck, Loader2, XCircle, Lock,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, X,
   Upload, Mail, CreditCard, Percent, Building2, Calculator,
 } from 'lucide-react';
@@ -90,6 +91,38 @@ const NEXT_STATUS: Record<string, string> = {
   filing_in_progress: 'filed',
   filed:              'filed',
 };
+
+/* ── Doc-status ↔ filing-status dependency (mirrors backend logic) ──── */
+
+const DOC_STATUS_RANK: Record<string, number> = {
+  not_received:       0,
+  partially_received: 1,
+  received:           2,
+};
+
+/** Minimum doc_status rank required before each filing status can be set */
+const FILING_STATUS_MIN_DOC_RANK: Record<string, number> = {
+  pending_data:       0,
+  data_requested:     0,
+  data_received:      1,   // need at least partially_received
+  data_verified:      2,   // need fully received
+  filing_in_progress: 2,
+  filed:              2,
+};
+
+function isStatusReachable(filingStatus: string, docStatus: string): boolean {
+  const minRank  = FILING_STATUS_MIN_DOC_RANK[filingStatus] ?? 0;
+  const haveRank = DOC_STATUS_RANK[docStatus] ?? 0;
+  return haveRank >= minRank;
+}
+
+function docGateReason(filingStatus: string, docStatus: string): string | null {
+  if (isStatusReachable(filingStatus, docStatus)) return null;
+  const minRank = FILING_STATUS_MIN_DOC_RANK[filingStatus] ?? 0;
+  return minRank === 1
+    ? 'Documents must be at least partially received'
+    : 'Documents must be fully received';
+}
 
 /** Normalize ComplianceEvent statuses to our 6-state workflow */
 function normalizeStatus(s: string): string {
@@ -279,17 +312,33 @@ const StripLbl = styled.span`
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
-const Toolbar = styled.div`
+/* ── Toolbar (2-row responsive layout) ─────────────────────────────── */
+
+const ToolbarWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const ToolbarRow = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
+  gap: ${({ theme }) => theme.spacing[2]};
   flex-wrap: wrap;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    gap: ${({ theme }) => theme.spacing[3]};
+  }
 `;
 
 const SearchWrap = styled.div`
   position: relative;
-  flex: 1;
-  min-width: 12rem;
+  flex: 1 1 100%;            /* own full row on mobile */
+  min-width: 160px;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex: 1 1 200px;         /* shares row with FreqGroup on desktop */
+  }
 `;
 
 const SearchIcon = styled(Search)`
@@ -303,11 +352,118 @@ const SearchIcon = styled(Search)`
   pointer-events: none;
 `;
 
+/**
+ * FreqGroup — keeps SegmentedControl + period input on the same line.
+ * On mobile: takes its own full row (flex:1) so the SegmentedControl
+ * doesn't overflow; SegCtrlWrap expands to fill remaining width.
+ * On desktop: flex:none alongside SearchWrap.
+ */
+const FreqGroup = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  flex: 1;                   /* fills its row on mobile */
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex: none;
+    flex-shrink: 0;
+  }
+`;
+
+/**
+ * Allows SegmentedControl to fill remaining FreqGroup width on mobile.
+ * SegmentedControl uses `display: inline-flex` internally, so we target
+ * it via `className` prop + the `& [role="tablist"]` selector.
+ */
+const SegCtrlWrap = styled.div`
+  flex: 1;
+  min-width: 0;
+  /* force the inline-flex Root to stretch to our width */
+  & [role="tablist"] {
+    display: flex;
+    width: 100%;
+    & button { flex: 1; justify-content: center; }
+  }
+`;
+
+/**
+ * FilterGroup — contains status + priority selects.
+ * On mobile: both expand to fill the row equally.
+ * On desktop: fixed widths with spacer pushing the action button right.
+ */
+const FilterGroup = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  flex: 1;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex: none;
+    gap: ${({ theme }) => theme.spacing[2]};
+  }
+`;
+
+const FilterItem = styled.div`
+  flex: 1;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex: none;
+    width: 160px;
+  }
+`;
+
+const FilterItemSm = styled.div`
+  flex: 1;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    flex: none;
+    width: 148px;
+  }
+`;
+
+const ToolbarSpacer = styled.div`
+  display: none;
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    display: block;
+    flex: 1;
+  }
+`;
+
 const SelectedBar = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[2]};
-  margin-left: auto;
+`;
+
+/* ── Tab description note ───────────────────────────────────────────── */
+
+const TabNote = styled.div`
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing[4]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '60'};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  flex-wrap: wrap;
+`;
+
+const TabNoteText = styled.div``;
+
+const TabNoteEyebrow = styled.p`
+  margin: 0 0 2px;
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const TabNoteDesc = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  color: ${({ theme }) => theme.color.foreground};
 `;
 
 const TableShell = styled.div`
@@ -321,7 +477,8 @@ const TableScroll = styled.div`
   overflow-x: auto;
 `;
 
-const GST_COLS  = '32px 2fr 80px 140px 160px 110px 180px';
+/* Priority badge is now inline inside the client cell — no separate column needed */
+const GST_COLS  = '32px 2fr 140px 160px 110px 180px';
 const COMP_COLS = '32px 2fr 120px 160px 180px';
 
 const TableHeader = styled.div<{ $cols: string }>`
@@ -336,7 +493,7 @@ const TableHeader = styled.div<{ $cols: string }>`
   text-transform: uppercase;
   letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
   color: ${({ theme }) => theme.color.mutedForeground};
-  min-width: 700px;
+  min-width: 620px;
 `;
 
 const TableRow = styled.div<{ $selected: boolean; $cols: string }>`
@@ -344,10 +501,10 @@ const TableRow = styled.div<{ $selected: boolean; $cols: string }>`
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[2]};
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  align-items: center;
+  align-items: start;        /* top-align cells — prevents badge from floating into multi-line names */
   border-top: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
-  min-width: 700px;
+  min-width: 620px;
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
   &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '15' : theme.color.muted + '40'}; }
 `;
@@ -840,68 +997,103 @@ function GSTHub() {
 
   return (
     <Stack gap={5}>
+      {/* GST tab description + portal shortcut */}
+      <TabNote>
+        <TabNoteText>
+          <TabNoteEyebrow>GST Compliance</TabNoteEyebrow>
+          <TabNoteDesc>Track GSTR-1, GSTR-3B, GSTR-9 filing cycles for all GST-registered clients. Manage data collection, verification, and filing in one workflow.</TabNoteDesc>
+        </TabNoteText>
+        <Button
+          as="a"
+          href={PORTAL_URLS.gst}
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="outline"
+          size="sm"
+          startIcon={<ExternalLink style={{ width: 13, height: 13 }} />}
+        >
+          Open GST Portal
+        </Button>
+      </TabNote>
+
       {summary && (
         <FilingProgressStrip data={summary} />
       )}
 
-      <Toolbar>
-        <SearchWrap>
-          <SearchIcon aria-hidden="true" />
-          <Input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search client…"
-            style={{ paddingLeft: 36 }}
-          />
-        </SearchWrap>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', flexWrap: 'wrap' }}>
-          <SegmentedControl
-            value={activeFreq}
-            onChange={(v) => switchFreq(v as typeof activeFreq)}
-            aria-label="Filing frequency"
-            options={[
-              { value: 'monthly',   label: 'Monthly' },
-              { value: 'quarterly', label: 'Quarterly' },
-              { value: 'annually',  label: 'Annually' },
-            ]}
-          />
-          <div style={{ width: 124 }}>
-            <Input value={period} onChange={e => setPeriod(e.target.value)} placeholder="2026-01" />
-          </div>
-          <div style={{ width: 156 }}>
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={STATUS_FILTER_OPTIONS}
+      <ToolbarWrap>
+        {/* Row 1: Search + frequency + period */}
+        <ToolbarRow>
+          <SearchWrap>
+            <SearchIcon aria-hidden="true" />
+            <Input
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              placeholder="Search client…"
+              style={{ paddingLeft: 36 }}
             />
-          </div>
-          <div style={{ width: 140 }}>
+          </SearchWrap>
+          <FreqGroup>
+            <SegCtrlWrap>
+              <SegmentedControl
+                value={activeFreq}
+                onChange={(v) => switchFreq(v as typeof activeFreq)}
+                aria-label="Filing frequency"
+                options={[
+                  { value: 'monthly',   label: 'Monthly' },
+                  { value: 'quarterly', label: 'Quarterly' },
+                  { value: 'annually',  label: 'Annually' },
+                ]}
+              />
+            </SegCtrlWrap>
+            <Tooltip content={activeFreq === 'monthly' ? 'Format: YYYY-MM (e.g. 2026-05)' : activeFreq === 'quarterly' ? 'Format: YYYY-Q# (e.g. 2026-Q2)' : 'Format: YY-YY (e.g. 25-26)'}>
+              <div style={{ width: 104, flexShrink: 0 }}>
+                <Input
+                  value={period}
+                  onChange={e => setPeriod(e.target.value)}
+                  placeholder={activeFreq === 'monthly' ? '2026-05' : activeFreq === 'quarterly' ? '2026-Q2' : '25-26'}
+                />
+              </div>
+            </Tooltip>
+          </FreqGroup>
+        </ToolbarRow>
+
+        {/* Row 2: Status + priority filters → actions */}
+        <ToolbarRow>
+          <FilterItem>
+            <Select value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
+          </FilterItem>
+          <FilterItemSm>
             <Select
               value={priorityFilter}
               onChange={setPriorityFilter}
-              options={[{ value: 'all', label: 'All priority' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]}
+              options={[
+                { value: 'all',    label: 'All priority' },
+                { value: 'high',   label: 'High' },
+                { value: 'medium', label: 'Medium' },
+                { value: 'low',    label: 'Low' },
+              ]}
             />
-          </div>
+          </FilterItemSm>
+          <ToolbarSpacer />
           {selected.size > 0 && (
             <SelectedBar>
-              <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{selected.size} selected</span>
               <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>
                 Bulk Reminder
               </Button>
             </SelectedBar>
           )}
-          <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)} style={{ flexShrink: 0 }}>
+          <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)}>
             Generate Cycles
           </Button>
-        </div>
-      </Toolbar>
+        </ToolbarRow>
+      </ToolbarWrap>
 
       <TableShell>
         <TableScroll>
           <TableHeader $cols={GST_COLS}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
-            <div>Priority</div>
             <div>Doc Status</div>
             <div>Filing Status</div>
             <div>Reminders</div>
@@ -976,8 +1168,13 @@ function GSTHub() {
         cycle={uploadCycle}
         onClose={() => setUploadCycle(null)}
         onUploaded={() => {
+          // Invalidate both the filing cycle list and the global documents list
+          // so ClientDetail's "Documents" tab reflects the new upload immediately.
+          // Do NOT close the dialog here — the dialog shows a success state with
+          // "Upload Another" / "Close" buttons; onClose() is called when user dismisses.
           queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
-          setUploadCycle(null);
+          queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
+          queryClient.invalidateQueries({ queryKey: ['documents'] });
         }}
       />
 
@@ -995,18 +1192,35 @@ function GSTCycleRow({
   onStatusChange: (s: string) => void; onDocStatusChange: (s: string) => void;
   onOpenPortal: () => void; onConfirmEmail: () => void; onUploadDoc: () => void;
 }) {
+  // Only show filing statuses that are reachable given the current doc_status
+  // (always include the current status itself so the select is never blank)
+  const reachableStatusOptions = STATUS_OPTIONS.filter(opt =>
+    isStatusReachable(opt.value, cycle.doc_status) || opt.value === cycle.status
+  );
+
+  const nextStatus = NEXT_STATUS[cycle.status];
+  const advanceBlocked = cycle.status !== 'filed' && !isStatusReachable(nextStatus, cycle.doc_status);
+  const advanceBlockReason = advanceBlocked ? docGateReason(nextStatus, cycle.doc_status) : null;
+
+  // Portal/confirm-email also gated
+  const portalBlocked  = !isStatusReachable('filing_in_progress', cycle.doc_status);
+  const confirmBlocked = !isStatusReachable('filed', cycle.doc_status);
+
   return (
     <TableRow $selected={selected} $cols={GST_COLS}>
-      <Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${cycle.client_name}`} />
+      <div style={{ paddingTop: 2 }}><Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${cycle.client_name}`} /></div>
+
       <div style={{ minWidth: 0 }}>
-        <ClientName>{cycle.client_name}</ClientName>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+          <ClientName>{cycle.client_name}</ClientName>
+          <Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>
+            {cycle.client_priority}
+          </Badge>
+        </div>
         {cycle.client_mobile && <Mobile><Phone />{cycle.client_mobile}</Mobile>}
       </div>
-      <div>
-        <Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>
-          {cycle.client_priority}
-        </Badge>
-      </div>
+
+      {/* Doc status — the gate controller */}
       <div>
         <Select
           value={cycle.doc_status}
@@ -1015,32 +1229,62 @@ function GSTCycleRow({
           size="sm" fullWidth={false}
         />
       </div>
-      <div>
+
+      {/* Filing status — gated by doc_status */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <Select
           value={cycle.status}
           onChange={onStatusChange}
-          options={STATUS_OPTIONS}
+          options={reachableStatusOptions}
           size="sm" fullWidth={false}
         />
+        {advanceBlocked && (
+          <Tooltip content={advanceBlockReason ?? 'Update document status to advance'}>
+            <Lock style={{ width: 11, height: 11, color: 'var(--ledgr-warning)', flexShrink: 0, cursor: 'help' }} />
+          </Tooltip>
+        )}
       </div>
-      <div style={{ fontSize: 12, color: cycle.reminder_count >= 2 ? 'var(--ledgr-destructive)' : 'var(--ledgr-muted)', display: 'flex', alignItems: 'center', gap: 4 }}>
-        {cycle.reminder_count > 0 ? <><MessageSquare style={{ width: 12, height: 12 }} />{cycle.reminder_count}×{cycle.reminder_count >= 2 && <AlertCircle style={{ width: 12, height: 12 }} />}</> : '—'}
+
+      <div style={{ fontSize: 12, color: cycle.reminder_count >= 2 ? 'var(--ledgr-destructive)' : 'var(--ledgr-muted-foreground)', display: 'flex', alignItems: 'center', gap: 4 }}>
+        {cycle.reminder_count > 0
+          ? <><MessageSquare style={{ width: 12, height: 12 }} />{cycle.reminder_count}×{cycle.reminder_count >= 2 && <AlertCircle style={{ width: 12, height: 12 }} />}</>
+          : '—'}
       </div>
+
       <ActionsCell>
+        {/* Advance-status button — locked when doc gate blocks next step */}
         {cycle.status !== 'filed' && (
-          <Tooltip content={`→ ${STATUS_CONFIG[NEXT_STATUS[cycle.status]]?.label}`}>
-            <ActionBtn $tone="primary" onClick={() => onStatusChange(NEXT_STATUS[cycle.status])} aria-label="Advance status">
-              <CheckCircle2 />
+          <Tooltip content={
+            advanceBlocked
+              ? `🔒 ${advanceBlockReason}`
+              : `→ ${STATUS_CONFIG[nextStatus]?.label}`
+          }>
+            <ActionBtn
+              $tone="primary"
+              onClick={advanceBlocked ? undefined : () => onStatusChange(nextStatus)}
+              aria-label={advanceBlocked ? 'Advance blocked — update document status first' : 'Advance filing status'}
+              style={advanceBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+            >
+              {advanceBlocked ? <Lock /> : <CheckCircle2 />}
             </ActionBtn>
           </Tooltip>
         )}
+
+        {/* Confirm portal email → filed */}
         {cycle.status === 'filing_in_progress' && (
-          <Tooltip content="Confirm portal email received → mark filed">
-            <ActionBtn $tone="success" onClick={onConfirmEmail} aria-label="Confirm email received">
+          <Tooltip content={confirmBlocked ? '🔒 Documents must be received to mark filed' : 'Confirm portal email received → mark filed'}>
+            <ActionBtn
+              $tone="success"
+              onClick={confirmBlocked ? undefined : onConfirmEmail}
+              aria-label="Confirm email received"
+              style={confirmBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+            >
               <Mail />
             </ActionBtn>
           </Tooltip>
         )}
+
+        {/* WhatsApp reminder */}
         {cycle.client_mobile && cycle.status !== 'filed' && (
           <Tooltip content="Send WhatsApp reminder">
             <ActionBtn
@@ -1053,16 +1297,27 @@ function GSTCycleRow({
             </ActionBtn>
           </Tooltip>
         )}
+
+        {/* Upload document */}
         <Tooltip content="Upload document for this cycle">
           <ActionBtn $tone="primary" onClick={onUploadDoc} aria-label="Upload document">
             <Upload />
           </ActionBtn>
         </Tooltip>
+
+        {/* Open GST portal — gated */}
         {['data_verified', 'filing_in_progress'].includes(cycle.status) && (
-          <Tooltip content="Open GST Portal">
-            <ActionBtn $tone="warning" onClick={onOpenPortal}><ExternalLink /></ActionBtn>
+          <Tooltip content={portalBlocked ? '🔒 Documents must be received before filing on portal' : 'Open GST Portal'}>
+            <ActionBtn
+              $tone="warning"
+              onClick={portalBlocked ? undefined : onOpenPortal}
+              style={portalBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+            >
+              <ExternalLink />
+            </ActionBtn>
           </Tooltip>
         )}
+
         {cycle.status === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
       </ActionsCell>
     </TableRow>
@@ -1120,6 +1375,25 @@ function ComplianceFilingHub({
 
   return (
     <Stack gap={5}>
+      {/* Tab description + portal shortcut */}
+      <TabNote>
+        <TabNoteText>
+          <TabNoteEyebrow>{config.eyebrow}</TabNoteEyebrow>
+          <TabNoteDesc>{config.description}</TabNoteDesc>
+        </TabNoteText>
+        <Button
+          as="a"
+          href={portalUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          variant="outline"
+          size="sm"
+          startIcon={<ExternalLink style={{ width: 13, height: 13 }} />}
+        >
+          {config.portalLabel}
+        </Button>
+      </TabNote>
+
       {events.length > 0 && (
         <FilingProgressStrip data={{
           total: events.length,
@@ -1132,27 +1406,24 @@ function ComplianceFilingHub({
         }} />
       )}
 
-      <Toolbar>
-        <SearchWrap>
-          <SearchIcon aria-hidden="true" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search client or filing…" style={{ paddingLeft: 36 }} />
-        </SearchWrap>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', flexWrap: 'wrap' }}>
-          <div style={{ width: 160 }}>
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={STATUS_FILTER_OPTIONS}
-            />
-          </div>
+      <ToolbarWrap>
+        <ToolbarRow>
+          <SearchWrap>
+            <SearchIcon aria-hidden="true" />
+            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search client or filing…" style={{ paddingLeft: 36 }} />
+          </SearchWrap>
+          <FilterItem>
+            <Select value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
+          </FilterItem>
+          <ToolbarSpacer />
           {selected.size > 0 && (
             <SelectedBar>
-              <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{selected.size} selected</span>
               <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>Bulk Reminder</Button>
             </SelectedBar>
           )}
-        </div>
-      </Toolbar>
+        </ToolbarRow>
+      </ToolbarWrap>
 
       <TableShell>
         <TableScroll>
@@ -1170,8 +1441,13 @@ function ComplianceFilingHub({
               icon={<FileText />}
               title={events.length === 0 ? `No ${config.label} deadlines found` : 'No matches'}
               description={events.length === 0
-                ? `Generate ${config.label} deadlines first from the client's Compliance tab, then come back here to track filing.`
+                ? `Generate ${config.label} deadlines from the Compliance page first, then track filing here.`
                 : 'Adjust search or filters.'}
+              action={events.length === 0 ? (
+                <Button as={Link} to="/compliance" variant="outline" size="sm" startIcon={<ExternalLink style={{ width: 14, height: 14 }} />}>
+                  Go to Compliance
+                </Button>
+              ) : undefined}
             />
           ) : (
             <div>
@@ -1236,7 +1512,7 @@ function ComplianceRow({
 
   return (
     <TableRow $selected={selected} $cols={COMP_COLS}>
-      <Checkbox checked={selected} onChange={onToggle} size="sm" />
+      <div style={{ paddingTop: 2 }}><Checkbox checked={selected} onChange={onToggle} size="sm" /></div>
       <div style={{ minWidth: 0 }}>
         <ClientName>{event.client_name}</ClientName>
         <SubTitle>{event.title}</SubTitle>
@@ -1310,7 +1586,10 @@ function DocUploadDialog({
       });
       return doc;
     },
-    onSuccess: () => setDone(true),
+    onSuccess: () => {
+      setDone(true);
+      onUploaded(); // invalidate queries in parent; dialog stays open for "Upload Another" / "Close" UX
+    },
   });
 
   if (!cycle) return null;

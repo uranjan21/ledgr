@@ -19,6 +19,7 @@ import { EmployeePage } from '@/features/admin/EmployeePage';
 import { PrivacyPage } from '@/features/legal/PrivacyPage';
 import { SupportPage } from '@/features/support/SupportPage';
 import { GuidePage } from '@/features/guide/GuidePage';
+import { AboutPage } from '@/features/about/AboutPage';
 import { FilingHubPage } from '@/features/filing/FilingHubPage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { ClientPortalPage } from '@/features/clients/ClientPortalPage';
@@ -94,8 +95,10 @@ export default function App() {
             <Route path="/reports" element={<ComingSoonPage />} />
             <Route path="/admin" element={<ComingSoonPage />} />
             <Route path="/admin/staff/:id" element={<ComingSoonPage />} />
+            <Route path="/settings" element={<SettingsPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/guide" element={<GuidePage />} />
+            <Route path="/about" element={<AboutPage />} />
           </Route>
           </Routes>
         </BrowserRouter>

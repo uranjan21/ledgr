@@ -58,7 +58,7 @@ const Sidebar = styled.aside`
   width: 224px;
   flex-shrink: 0;
   border-right: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme }) => theme.color.surface};
+  background: ${({ theme }) => theme.color.card};
   display: none;
   flex-direction: column;
 
@@ -98,7 +98,7 @@ const SearchWrap = styled.div`
     left: 10px;
     top: 50%;
     transform: translateY(-50%);
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     pointer-events: none;
   }
 `;
@@ -111,11 +111,11 @@ const SearchInput = styled.input`
   border-radius: ${({ theme }) => theme.radius.md};
   border: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.background};
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   outline: none;
 
   &::placeholder {
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
   }
 
   &:focus {
@@ -155,11 +155,11 @@ const NavBtn = styled.button<{ $active: boolean }>`
         `
       : css`
           background: transparent;
-          color: ${theme.color.textMuted};
+          color: ${theme.color.mutedForeground};
 
           &:hover {
             background: ${theme.color.muted};
-            color: ${theme.color.text};
+            color: ${theme.color.foreground};
           }
         `}
 
@@ -186,7 +186,7 @@ const SidebarFooter = styled.div`
     align-items: center;
     gap: ${({ theme }) => theme.spacing[2]};
     font-size: 0.75rem;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     text-decoration: none;
     transition: color 150ms ease;
 
@@ -214,8 +214,8 @@ const MobileSelect = styled.select`
   padding: 0 ${({ theme }) => theme.spacing[3]};
   border-radius: ${({ theme }) => theme.radius.xl};
   border: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme }) => theme.color.surface};
-  color: ${({ theme }) => theme.color.text};
+  background: ${({ theme }) => theme.color.card};
+  color: ${({ theme }) => theme.color.foreground};
   font-size: 0.875rem;
   margin-bottom: ${({ theme }) => theme.spacing[6]};
   outline: none;
@@ -265,7 +265,7 @@ const IconWrap = styled.div`
 const SectionTitle = styled.h2`
   font-size: 1.25rem;
   font-weight: 700;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0;
 `;
 
@@ -284,7 +284,7 @@ const NavLink = styled(Link)`
 
 const BodyText = styled.p`
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   line-height: 1.65;
   margin: 0;
 `;
@@ -375,13 +375,13 @@ const StepNum = styled.div`
 const StepTitle = styled.p`
   font-size: 0.875rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0 0 2px;
 `;
 
 const StepDesc = styled.p`
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
 `;
 
@@ -463,13 +463,13 @@ const FeatureIconWrap = styled.div`
 const CardTitle = styled.p`
   font-size: 0.875rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0 0 2px;
 `;
 
 const CardDesc = styled.p`
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
 `;
 
@@ -484,7 +484,7 @@ const InfoCardHeader = styled.div`
   background: ${({ theme }) => theme.color.muted};
   font-size: 0.75rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   text-transform: uppercase;
   letter-spacing: 0.05em;
 `;
@@ -504,7 +504,7 @@ const InfoCardRow = styled.div`
   svg {
     width: 16px;
     height: 16px;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     flex-shrink: 0;
     margin-top: 2px;
   }
@@ -515,7 +515,7 @@ const GridChip = styled.div`
   background: ${({ theme }) => theme.color.muted};
   border-radius: ${({ theme }) => theme.radius.lg};
   padding: 6px 10px;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   font-weight: 500;
 `;
 
@@ -544,13 +544,13 @@ const PropertyCard = styled.div`
 const PropTitle = styled.p`
   font-size: 0.75rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0 0 2px;
 `;
 
 const PropDesc = styled.p`
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
 `;
 
@@ -565,7 +565,7 @@ const CheckItem = styled.div`
   align-items: center;
   gap: 6px;
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
 
   svg {
     flex-shrink: 0;
@@ -670,7 +670,7 @@ const RoleBadge = styled.span<{ $tone: 'gold' | 'blue' | 'gray' }>`
     switch ($tone) {
       case 'gold':  return css`background: #e0c781; color: #3a2c08;`;
       case 'blue':  return css`background: ${theme.color.info}20; color: ${theme.color.info};`;
-      case 'gray':  return css`background: ${theme.color.muted}; color: ${theme.color.textMuted};`;
+      case 'gray':  return css`background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
     }
   }}
 `;
@@ -689,7 +689,7 @@ const PermLabel = styled.p<{ $type: 'can' | 'cannot' }>`
   font-size: 0.75rem;
   font-weight: 600;
   margin: 0 0 4px;
-  color: ${({ $type, theme }) => $type === 'can' ? theme.color.success : theme.color.danger};
+  color: ${({ $type, theme }) => $type === 'can' ? theme.color.success : theme.color.destructive};
 `;
 
 const PermItem = styled.li`
@@ -697,7 +697,7 @@ const PermItem = styled.li`
   align-items: flex-start;
   gap: 6px;
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   list-style: none;
   margin: 0;
   padding: 0;
@@ -733,7 +733,7 @@ const BulletItem = styled.li`
   align-items: flex-start;
   gap: ${({ theme }) => theme.spacing[2]};
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   list-style: none;
   padding: 0;
   margin: 0;
@@ -742,7 +742,7 @@ const BulletItem = styled.li`
     flex-shrink: 0;
     width: 14px;
     height: 14px;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     opacity: 0.5;
     margin-top: 2px;
   }
@@ -757,13 +757,13 @@ const SuggestionPill = styled.div`
   background: ${({ theme }) => theme.color.muted}60;
   border-radius: ${({ theme }) => theme.radius.lg};
   padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
 
   svg {
     flex-shrink: 0;
     width: 14px;
     height: 14px;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     opacity: 0.5;
   }
 `;
@@ -777,7 +777,7 @@ const AssistOpenCard = styled.div`
   border: 1px solid ${({ theme }) => theme.color.border};
   padding: 10px;
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
 
   svg {
     flex-shrink: 0;
@@ -802,7 +802,7 @@ const PrevBtn = styled.button`
   align-items: center;
   gap: 6px;
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   background: none;
   border: none;
   cursor: pointer;
@@ -810,7 +810,7 @@ const PrevBtn = styled.button`
   transition: color 150ms ease;
 
   &:hover {
-    color: ${({ theme }) => theme.color.text};
+    color: ${({ theme }) => theme.color.foreground};
   }
 `;
 

@@ -51,10 +51,10 @@ const Surface = styled.div<{ $side: SheetSide; $size: string }>`
 
   ${({ $side, $size }) => {
     switch ($side) {
-      case 'left':   return css`top: 0; left: 0; bottom: 0; width: ${$size};`;
-      case 'right':  return css`top: 0; right: 0; bottom: 0; width: ${$size};`;
-      case 'top':    return css`top: 0; left: 0; right: 0; height: ${$size};`;
-      case 'bottom': return css`bottom: 0; left: 0; right: 0; height: ${$size};`;
+      case 'left':   return css`top: 0; left: 0; bottom: 0; width: min(${$size}, 100vw);`;
+      case 'right':  return css`top: 0; right: 0; bottom: 0; width: min(${$size}, 100vw);`;
+      case 'top':    return css`top: 0; left: 0; right: 0; height: min(${$size}, 100vh);`;
+      case 'bottom': return css`bottom: 0; left: 0; right: 0; height: min(${$size}, 100vh);`;
     }
   }}
 `;

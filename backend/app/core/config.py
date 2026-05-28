@@ -8,7 +8,23 @@ Production safety:
 import logging
 import secrets
 import sys
-from pydantic_settings import BaseSettings
+from typing import Any, Tuple, Type
+
+from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
+
+
+class _SkipEmptyEnvSource(EnvSettingsSource):
+    """Env source that ignores empty-string environment variables.
+
+    Pydantic-settings v2 gives env vars higher priority than .env files.
+    When a shell or container has ``ANTHROPIC_API_KEY=""`` set (e.g. the
+    Claude Code sandbox), the empty value would silently override the real
+    key in .env.  This subclass drops empty strings so the .env file value
+    wins as intended.
+    """
+
+    def __call__(self) -> dict[str, Any]:
+        return {k: v for k, v in super().__call__().items() if v}
 
 logger = logging.getLogger(__name__)
 
@@ -26,14 +42,36 @@ class Settings(BaseSettings):
     JWT_EXPIRE_MINUTES: int = 1440
 
     ANTHROPIC_API_KEY: str = ""
-    ANTHROPIC_SMALL_MODEL: str = "claude-haiku-4-5-20251001"
-    ANTHROPIC_REASONING_MODEL: str = "claude-sonnet-4-6"
+    # Valid model IDs as of SDK 0.52.x — verified against anthropic.types.Model
+    ANTHROPIC_SMALL_MODEL: str = "claude-3-5-haiku-20241022"       # fast, cheap — classification/QA
+    ANTHROPIC_REASONING_MODEL: str = "claude-sonnet-4-20250514"    # capable — extraction/analysis
 
     BACKEND_CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000"
     ENVIRONMENT: str = "development"
 
-    # Rate limiting (auth endpoints). Override per-deployment.
+    # ── Auth rate limiting ─────────────────────────────────────────────────────
     AUTH_RATE_LIMIT_PER_MIN: int = 10
+
+    # ── AI usage limits ────────────────────────────────────────────────────────
+    # Per-user per-day call limits (0 = disabled).
+    AI_LIMIT_CHAT_DAILY: int = 15
+    AI_LIMIT_CHAT_HOURLY: int = 5
+    AI_LIMIT_BRIEF_DAILY: int = 3
+    AI_LIMIT_BACKLOG_DAILY: int = 3
+    AI_LIMIT_REMINDER_DAILY: int = 10
+    AI_LIMIT_EXTRACTION_DAILY: int = 5
+    AI_LIMIT_QA_DAILY: int = 20
+    AI_LIMIT_MULTIDOC_DAILY: int = 3
+
+    # Per-firm per-day token budget (sum of all users).  50k ≈ $0.25 haiku / $2.50 sonnet.
+    AI_FIRM_TOKEN_BUDGET_DAILY: int = 50_000
+
+    # Input size guards
+    AI_MAX_CHAT_MESSAGE_CHARS: int = 2_000
+    AI_MAX_CHAT_HISTORY_TURNS: int = 10
+    AI_MAX_QA_QUESTION_CHARS: int = 500
+    AI_MAX_REMINDER_CONTEXT_CHARS: int = 1_000
+    AI_MAX_MULTIDOC_PURPOSE_CHARS: int = 300
 
     # Storage / upload safety
     UPLOAD_MAX_BYTES: int = 25 * 1024 * 1024  # 25 MB
@@ -43,6 +81,20 @@ class Settings(BaseSettings):
     SEED_TOKEN: str = ""
 
     model_config = {"env_file": ".env", "extra": "ignore"}
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: Type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> Tuple[PydanticBaseSettingsSource, ...]:
+        # Replace the default env source with one that ignores empty strings,
+        # so ``ANTHROPIC_API_KEY=""`` in the shell doesn't shadow the .env value.
+        skip_empty_env = _SkipEmptyEnvSource(settings_cls)
+        return (init_settings, skip_empty_env, dotenv_settings, file_secret_settings)
 
     @property
     def is_production(self) -> bool:
@@ -80,6 +132,19 @@ def _validate_production_secrets() -> None:
 
 
 _validate_production_secrets()
+
+
+def _warn_missing_ai_key() -> None:
+    """Warn (not fail) if ANTHROPIC_API_KEY is absent — AI features will be degraded."""
+    if not settings.ANTHROPIC_API_KEY:
+        logger.warning(
+            "ANTHROPIC_API_KEY is not set. All AI features (document extraction, copilot, "
+            "daily brief, reminders) will return stub/fallback responses. "
+            "Set ANTHROPIC_API_KEY in your .env file to enable AI."
+        )
+
+
+_warn_missing_ai_key()
 
 
 def generate_jwt_secret() -> str:

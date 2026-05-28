@@ -22,12 +22,12 @@ const Header = styled.h3`
   align-items: center;
   gap: ${({ theme }) => theme.spacing[2]};
   margin: 0 0 ${({ theme }) => theme.spacing[3]};
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
 
   svg {
     width: 16px;
     height: 16px;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
   }
 `;
 
@@ -54,13 +54,13 @@ const LogHeader = styled.div`
 const LogMeta = styled.p`
   font-size: 0.875rem;
   font-weight: 500;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0 0 4px;
 `;
 
 const LogBody = styled.p`
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -73,7 +73,7 @@ const StatusIcon = styled.div<{ $responded: boolean }>`
   svg {
     width: 16px;
     height: 16px;
-    color: ${({ $responded, theme }) => $responded ? theme.color.success : theme.color.danger};
+    color: ${({ $responded, theme }) => $responded ? theme.color.success : theme.color.destructive};
   }
 `;
 
@@ -85,12 +85,12 @@ const RespondedText = styled.p`
 
 const EmptyText = styled.p`
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const LoadingText = styled.p`
   font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   padding: ${({ theme }) => theme.spacing[4]};
 `;
 

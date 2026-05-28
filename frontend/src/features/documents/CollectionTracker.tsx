@@ -40,70 +40,78 @@ const Wrap = styled.div`
   gap: ${({ theme }) => theme.spacing[5]};
 `;
 
-// ── KPI Row ───────────────────────────────────────────────────────────────────
-const KpiGrid = styled.div`
+// ── KPI Strip (matches CompliancePage / ClientDetailPage pattern) ─────────────
+const StatStrip = styled.div`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: ${({ theme }) => theme.spacing[3]};
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+  overflow: hidden;
 
-  @media (min-width: 768px) {
+  @media (min-width: 640px) {
     grid-template-columns: repeat(4, 1fr);
   }
 `;
 
-const KpiCard = styled.div`
+const StatCell = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => theme.spacing[4]};
-  border-radius: ${({ theme }) => theme.radius.xl};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme }) => theme.color.surface};
-  cursor: default;
-  transition: box-shadow 150ms ease;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
 
-  &:hover {
-    box-shadow: ${({ theme }) => theme.shadow.md};
+  /* Mobile 2-col: bottom row no bottom border, right column no right border */
+  &:nth-child(n+3) { border-bottom: none; }
+  &:nth-child(even) { border-right: none; }
+
+  @media (min-width: 640px) {
+    border-bottom: none;
+    &:nth-child(even) { border-right: 1px solid ${({ theme }) => theme.color.border}; }
+    &:last-child { border-right: none; }
   }
 `;
 
-const KpiIcon = styled.div<{ $tone: string }>`
-  width: 40px;
-  height: 40px;
-  border-radius: ${({ theme }) => theme.radius.xl};
+const StatIcon = styled.div<{ $tone: 'primary' | 'success' | 'warning' | 'info' | 'muted' }>`
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radii.md};
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  & svg { width: 15px; height: 15px; }
 
-  svg {
-    width: 20px;
-    height: 20px;
-  }
-
-  ${({ $tone, theme }) => {
-    switch ($tone) {
-      case 'primary': return css`background: ${theme.color.primary}18; color: ${theme.color.primary};`;
-      case 'success': return css`background: ${theme.color.success}18; color: ${theme.color.success};`;
-      case 'warning': return css`background: ${theme.color.warning}18; color: ${theme.color.warning};`;
-      case 'info':    return css`background: ${theme.color.info}18;    color: ${theme.color.info};`;
-      default:        return css`background: ${theme.color.muted};      color: ${theme.color.textMuted};`;
-    }
+  ${({ theme, $tone }) => {
+    if ($tone === 'muted') return css`background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
+    const colors: Record<string, string> = {
+      primary: theme.color.primary,
+      success: theme.color.success,
+      warning: theme.color.warning,
+      info:    theme.color.info,
+    };
+    const c = colors[$tone];
+    return css`background: ${c}18; color: ${c};`;
   }}
 `;
 
-const KpiValue = styled.p`
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: ${({ theme }) => theme.color.text};
+const StatCellValue = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.xl};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  line-height: 1;
   font-variant-numeric: tabular-nums;
-  margin: 0 0 2px;
+  color: ${({ theme }) => theme.color.foreground};
 `;
 
-const KpiLabel = styled.p`
-  font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
-  margin: 0;
+const StatCellLabel = styled.p`
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: nowrap;
 `;
 
 // ── Progress bar ──────────────────────────────────────────────────────────────
@@ -120,7 +128,7 @@ const ProgressHeader = styled.div`
   span:first-child {
     font-size: 0.875rem;
     font-weight: 500;
-    color: ${({ theme }) => theme.color.text};
+    color: ${({ theme }) => theme.color.foreground};
   }
 
   span:last-child {
@@ -148,7 +156,7 @@ const ProgressFill = styled.div<{ $pct: number }>`
 
 const ProgressHint = styled.p`
   font-size: 0.625rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 4px 0 0;
 `;
 
@@ -272,12 +280,12 @@ const ClientAvatar = styled.div`
 const ClientName = styled.span`
   font-size: 0.875rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
 `;
 
 const ClientCount = styled.span`
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin-left: 8px;
 `;
 
@@ -295,7 +303,7 @@ const GroupProgressFill = styled.div<{ $pct: number }>`
   background: ${({ $pct, theme }) =>
     $pct === 100 ? theme.color.success :
     $pct > 50    ? theme.color.warning :
-                   theme.color.danger};
+                   theme.color.destructive};
   border-radius: 9999px;
   transition: width 300ms ease;
 `;
@@ -303,7 +311,7 @@ const GroupProgressFill = styled.div<{ $pct: number }>`
 const PctText = styled.span`
   font-size: 0.75rem;
   font-weight: 500;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   width: 32px;
 `;
 
@@ -322,7 +330,7 @@ const ItemRow = styled.div`
   svg {
     width: 16px;
     height: 16px;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
     flex-shrink: 0;
   }
 `;
@@ -330,7 +338,7 @@ const ItemRow = styled.div`
 const ItemLabel = styled.p`
   font-size: 0.875rem;
   font-weight: 500;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
@@ -341,7 +349,7 @@ const ItemMeta = styled.p<{ $tone?: 'success' | 'muted' }>`
   font-size: 0.625rem;
   margin: 2px 0 0;
   color: ${({ $tone, theme }) =>
-    $tone === 'success' ? theme.color.success : theme.color.textMuted};
+    $tone === 'success' ? theme.color.success : theme.color.mutedForeground};
 `;
 
 const StatusCycleBtn = styled.button`
@@ -353,7 +361,7 @@ const StatusCycleBtn = styled.button`
   border-radius: ${({ theme }) => theme.radius.md};
   border: none;
   background: ${({ theme }) => theme.color.muted};
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   cursor: pointer;
   transition: background 150ms ease;
 
@@ -391,7 +399,7 @@ const MatrixTh = styled.th`
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   text-align: center;
   min-width: 88px;
 
@@ -414,7 +422,7 @@ const MatrixTd = styled.td`
     position: sticky;
     left: 0;
     z-index: 5;
-    background: ${({ theme }) => theme.color.surface};
+    background: ${({ theme }) => theme.color.card};
     text-align: left;
     padding-left: ${({ theme }) => theme.spacing[4]};
   }
@@ -424,7 +432,7 @@ const MatrixRow = styled.tr`
   &:hover ${MatrixTd} {
     background: ${({ theme }) => theme.color.muted}30;
     &:first-child {
-      background: ${({ theme }) => theme.color.surface};
+      background: ${({ theme }) => theme.color.card};
     }
   }
 `;
@@ -479,7 +487,7 @@ const LegendLabel = styled.span`
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const LegendItem = styled.span<{ $status: string }>`
@@ -521,7 +529,7 @@ const InfoBanner = styled.div<{ $tone: 'success' | 'warning' | 'info' }>`
 
 const HintText = styled.p`
   font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
   line-height: 1.5;
 `;
@@ -565,7 +573,7 @@ const ReminderAvatar = styled.div`
 const StyledLabel = styled.label`
   font-size: 0.875rem;
   font-weight: 500;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   display: block;
   margin-bottom: 4px;
 `;
@@ -577,7 +585,7 @@ const LoadingWrap = styled.div`
   justify-content: center;
   padding: ${({ theme }) => `${theme.spacing[12]} 0`};
   gap: ${({ theme }) => theme.spacing[2]};
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   font-size: 0.875rem;
 
   svg {
@@ -839,33 +847,45 @@ export function CollectionTracker() {
 
   return (
     <Wrap>
-      {/* KPI row */}
-      <KpiGrid>
+      {/* KPI strip — matches CompliancePage / ClientDetailPage pattern */}
+      <StatStrip>
         <Tooltip content="Total documents tracked across all clients for this period" side="bottom">
-          <KpiCard>
-            <KpiIcon $tone="primary"><Package /></KpiIcon>
-            <div><KpiValue>{total}</KpiValue><KpiLabel>Total Required</KpiLabel></div>
-          </KpiCard>
+          <StatCell>
+            <StatIcon $tone="primary"><Package /></StatIcon>
+            <div>
+              <StatCellValue>{total}</StatCellValue>
+              <StatCellLabel>Total Required</StatCellLabel>
+            </div>
+          </StatCell>
         </Tooltip>
         <Tooltip content="Documents already submitted by clients" side="bottom">
-          <KpiCard>
-            <KpiIcon $tone="success"><CheckCircle2 /></KpiIcon>
-            <div><KpiValue>{received}</KpiValue><KpiLabel>Received</KpiLabel></div>
-          </KpiCard>
+          <StatCell>
+            <StatIcon $tone="success"><CheckCircle2 /></StatIcon>
+            <div>
+              <StatCellValue>{received}</StatCellValue>
+              <StatCellLabel>Received</StatCellLabel>
+            </div>
+          </StatCell>
         </Tooltip>
         <Tooltip content="Documents not yet received — clients need to submit these" side="bottom">
-          <KpiCard>
-            <KpiIcon $tone="warning"><Clock /></KpiIcon>
-            <div><KpiValue>{pending}</KpiValue><KpiLabel>Pending</KpiLabel></div>
-          </KpiCard>
+          <StatCell>
+            <StatIcon $tone="warning"><Clock /></StatIcon>
+            <div>
+              <StatCellValue>{pending}</StatCellValue>
+              <StatCellLabel>Pending</StatCellLabel>
+            </div>
+          </StatCell>
         </Tooltip>
         <Tooltip content="Reminders sent, awaiting client response" side="bottom">
-          <KpiCard>
-            <KpiIcon $tone="primary"><Bell /></KpiIcon>
-            <div><KpiValue>{reminded}</KpiValue><KpiLabel>Reminded</KpiLabel></div>
-          </KpiCard>
+          <StatCell>
+            <StatIcon $tone="info"><Bell /></StatIcon>
+            <div>
+              <StatCellValue>{reminded}</StatCellValue>
+              <StatCellLabel>Reminded</StatCellLabel>
+            </div>
+          </StatCell>
         </Tooltip>
-      </KpiGrid>
+      </StatStrip>
 
       {/* Collection rate progress */}
       {total > 0 && (
@@ -890,7 +910,6 @@ export function CollectionTracker() {
               value={search}
               onChange={e => setSearch(e.target.value)}
               size="sm"
-              startAdornment={<span />}
               style={{ paddingLeft: 32 }}
             />
           </SearchWrap>
@@ -1030,7 +1049,7 @@ export function CollectionTracker() {
                   <ReminderAvatar>{d.client_name.charAt(0)}</ReminderAvatar>
                   <div>
                     <p style={{ fontSize: '0.875rem', fontWeight: 500, margin: '0 0 2px' }}>{d.client_name}</p>
-                    <p style={{ fontSize: '0.75rem', color: '#6b7280', margin: 0 }}>{d.documents.join(', ')}</p>
+                    <p style={{ fontSize: '0.75rem', color: 'var(--ledgr-muted-foreground)', margin: 0 }}>{d.documents.join(', ')}</p>
                   </div>
                 </ReminderDetail>
               ))}

@@ -11,9 +11,9 @@ import {
   Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog,
   PageHeader, EmptyState, Skeleton, Stack,
-  StatusBadge, Badge, DatePicker, StatCard,
+  StatusBadge, Badge, DatePicker,
 } from '@ledgr/ui';
-import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, Search, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { api } from '@/api/client';
 import type { ComplianceEvent } from '@/types';
 import {
@@ -65,14 +65,108 @@ const Shell = styled.div`
   }
 `;
 
-const StatGrid = styled.div`
+/* ── Stat strip (replaces 2×2 StatCard grid) ────────────────────────── */
+
+const StatStrip = styled.div`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: ${({ theme }) => theme.spacing[3]};
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+  overflow: hidden;
 
   @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
     grid-template-columns: repeat(4, 1fr);
   }
+`;
+
+const StatCell = styled.div<{ $tone?: 'destructive' | 'warning' | 'success' | 'muted' }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  &:last-child { border-right: none; }
+
+  /* 2-col layout on mobile: kill right border of 2nd column */
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    &:nth-child(2) { border-right: none; }
+    &:nth-child(3) { border-top: 1px solid ${({ theme }) => theme.color.border}; }
+    &:nth-child(4) { border-top: 1px solid ${({ theme }) => theme.color.border}; }
+  }
+`;
+
+const StatIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'success' | 'muted' }>`
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  & svg { width: 15px; height: 15px; }
+
+  ${({ theme, $tone }) => {
+    if ($tone === 'destructive') return `background: ${theme.color.destructive}18; color: ${theme.color.destructive};`;
+    if ($tone === 'warning')     return `background: ${theme.color.warning}18;     color: ${theme.color.warning};`;
+    if ($tone === 'success')     return `background: ${theme.color.success}18;     color: ${theme.color.success};`;
+    return `background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
+  }}
+`;
+
+const StatValue = styled.p<{ $alert?: boolean }>`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.xl};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme, $alert }) => $alert ? theme.color.destructive : theme.color.foreground};
+`;
+
+const StatLabel = styled.p`
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+/* ── Toolbar (2-row layout) ──────────────────────────────────────────── */
+
+const ToolbarWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const ToolbarRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  flex-wrap: wrap;
+`;
+
+const SearchWrap = styled.div`
+  position: relative;
+  flex: 1;
+  min-width: 10rem;
+`;
+
+const SearchIconStyled = styled(Search)`
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 14px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  pointer-events: none;
+`;
+
+const ResultCount = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: nowrap;
 `;
 
 const EscalationBanner = styled.div`
@@ -99,24 +193,18 @@ const EscBody = styled.p`
   color: ${({ theme }) => theme.color.destructive};
 `;
 
-const Toolbar = styled.div`
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-`;
-
 const ViewToggle = styled.div`
   display: inline-flex;
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.md};
   overflow: hidden;
+  flex-shrink: 0;
 `;
 
 const ViewBtn = styled.button<{ $active: boolean }>`
   height: 36px;
-  padding: 0 ${({ theme }) => theme.spacing[4]};
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  padding: 0 ${({ theme }) => theme.spacing[3]};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   background: ${({ theme, $active }) => ($active ? theme.color.muted : 'transparent')};
   color: ${({ theme }) => theme.color.foreground};
@@ -130,13 +218,7 @@ const ViewBtn = styled.button<{ $active: boolean }>`
   & + & { border-left: 1px solid ${({ theme }) => theme.color.border}; }
   &:hover { background: ${({ theme }) => theme.color.muted}; }
   &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: -2px; }
-  & svg { width: 16px; height: 16px; }
-`;
-
-const ResultCount = styled.span`
-  margin-left: auto;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  color: ${({ theme }) => theme.color.mutedForeground};
+  & svg { width: 15px; height: 15px; }
 `;
 
 const ListItem = styled.div`
@@ -239,18 +321,21 @@ const CalDayLabel = styled.div`
   padding: ${({ theme }) => theme.spacing[1]};
 `;
 
-const CalCell = styled.div<{ $hasOverdue: boolean; $hasDue: boolean }>`
+const CalCell = styled.div<{ $hasOverdue: boolean; $hasDue: boolean; $isToday: boolean }>`
   padding: ${({ theme }) => theme.spacing[1]};
   min-height: 64px;
   border-radius: ${({ theme }) => theme.radii.sm};
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   border: 1px solid;
-  ${({ theme, $hasOverdue, $hasDue }) => $hasOverdue ? css`
+  ${({ theme, $hasOverdue, $hasDue, $isToday }) => $hasOverdue ? css`
     background: ${theme.color.destructive + '10'};
     border-color: ${theme.color.destructive + '33'};
   ` : $hasDue ? css`
     background: ${theme.color.warning + '15'};
     border-color: ${theme.color.warning + '40'};
+  ` : $isToday ? css`
+    background: ${theme.color.primary + '08'};
+    border-color: ${theme.color.primary + '55'};
   ` : css`
     border-color: ${theme.color.border};
     background: transparent;
@@ -291,6 +376,7 @@ export function CompliancePage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [typeFilter, setTypeFilter] = useState('all');
   const [fyFilter, setFyFilter] = useState('all');
+  const [search, setSearch] = useState('');
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const queryClient = useQueryClient();
@@ -318,6 +404,10 @@ export function CompliancePage() {
   const filteredEvents = events.filter(e => {
     if (!matchesTypeFilter(e, typeFilter)) return false;
     if (fyFilter !== 'all' && getFinancialYear(e.due_date) !== fyFilter) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      if (!e.client_name?.toLowerCase().includes(q) && !e.title.toLowerCase().includes(q)) return false;
+    }
     return true;
   });
 
@@ -366,12 +456,36 @@ export function CompliancePage() {
         <TabsContent value="deadlines">
           <Stack gap={4}>
             {events.length > 0 && (
-              <StatGrid>
-                <StatCard label="Overdue"   value={overdue}   tone={overdue > 0 ? 'destructive' : 'default'} />
-                <StatCard label="Due Today" value={dueToday}  tone={dueToday > 0 ? 'warning' : 'default'} />
-                <StatCard label="Upcoming"  value={upcoming} />
-                <StatCard label="Filed"     value={filed}     tone="success" />
-              </StatGrid>
+              <StatStrip>
+                <StatCell>
+                  <StatIcon $tone={overdue > 0 ? 'destructive' : 'muted'}><AlertCircle /></StatIcon>
+                  <div>
+                    <StatValue $alert={overdue > 0}>{overdue}</StatValue>
+                    <StatLabel>Overdue</StatLabel>
+                  </div>
+                </StatCell>
+                <StatCell>
+                  <StatIcon $tone={dueToday > 0 ? 'warning' : 'muted'}><Clock /></StatIcon>
+                  <div>
+                    <StatValue>{dueToday}</StatValue>
+                    <StatLabel>Due Today</StatLabel>
+                  </div>
+                </StatCell>
+                <StatCell>
+                  <StatIcon $tone="muted"><Calendar /></StatIcon>
+                  <div>
+                    <StatValue>{upcoming}</StatValue>
+                    <StatLabel>Upcoming</StatLabel>
+                  </div>
+                </StatCell>
+                <StatCell>
+                  <StatIcon $tone="success"><CheckCircle2 /></StatIcon>
+                  <div>
+                    <StatValue>{filed}</StatValue>
+                    <StatLabel>Filed</StatLabel>
+                  </div>
+                </StatCell>
+              </StatStrip>
             )}
             {severe.length > 0 && (
               <EscalationBanner>
@@ -390,49 +504,51 @@ export function CompliancePage() {
               </EscalationBanner>
             )}
 
-            <Toolbar>
-              <ViewToggle role="tablist" aria-label="View mode">
-                <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
-                <ViewBtn type="button" $active={view === 'calendar'} onClick={() => setView('calendar')} aria-selected={view === 'calendar'}>
-                  <Calendar />Calendar
-                </ViewBtn>
-              </ViewToggle>
+            <ToolbarWrap>
+              {/* Row 1: search + view toggle */}
+              <ToolbarRow>
+                <SearchWrap>
+                  <SearchIconStyled aria-hidden="true" />
+                  <Input
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Search client or filing…"
+                    style={{ paddingLeft: 34 }}
+                    aria-label="Search compliance events"
+                  />
+                </SearchWrap>
+                <ViewToggle role="tablist" aria-label="View mode">
+                  <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
+                  <ViewBtn type="button" $active={view === 'calendar'} onClick={() => setView('calendar')} aria-selected={view === 'calendar'}>
+                    <Calendar />Calendar
+                  </ViewBtn>
+                </ViewToggle>
+              </ToolbarRow>
 
-              <div style={{ width: 160 }}>
-                <Select
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  options={COMPLIANCE_STATUS_FILTER_OPTIONS}
-                  aria-label="Status filter"
-                />
-              </div>
-
-              <div style={{ width: 176 }}>
-                <Select
-                  value={typeFilter}
-                  onChange={setTypeFilter}
-                  options={COMPLIANCE_TYPE_OPTIONS}
-                  aria-label="Compliance type filter"
-                />
-              </div>
-
-              <div style={{ width: 144 }}>
-                <Select
-                  value={fyFilter}
-                  onChange={setFyFilter}
-                  options={availableFYs.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
-                  aria-label="Financial year filter"
-                />
-              </div>
-
-              {(typeFilter !== 'all' || fyFilter !== 'all') && (
-                <Button variant="ghost" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); }}>
-                  Clear filters
-                </Button>
-              )}
-
-              <ResultCount>{filteredEvents.length} of {events.length} events</ResultCount>
-            </Toolbar>
+              {/* Row 2: filters → clear + count */}
+              <ToolbarRow>
+                <div style={{ width: 160 }}>
+                  <Select value={statusFilter} onChange={setStatusFilter} options={COMPLIANCE_STATUS_FILTER_OPTIONS} aria-label="Status filter" />
+                </div>
+                <div style={{ width: 172 }}>
+                  <Select value={typeFilter} onChange={setTypeFilter} options={COMPLIANCE_TYPE_OPTIONS} aria-label="Compliance type filter" />
+                </div>
+                <div style={{ width: 140 }}>
+                  <Select
+                    value={fyFilter}
+                    onChange={setFyFilter}
+                    options={availableFYs.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
+                    aria-label="Financial year filter"
+                  />
+                </div>
+                {(typeFilter !== 'all' || fyFilter !== 'all' || search) && (
+                  <Button variant="ghost" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); setSearch(''); }}>
+                    Clear
+                  </Button>
+                )}
+                <ResultCount style={{ marginLeft: 'auto' }}>{filteredEvents.length} of {events.length} events</ResultCount>
+              </ToolbarRow>
+            </ToolbarWrap>
 
             {view === 'calendar' ? (
               <Card noPadding>
@@ -454,9 +570,12 @@ export function CompliancePage() {
                     const dayEvents = filteredEvents.filter(e => isSameDay(parseISO(e.due_date), day));
                     const hasOverdue = dayEvents.some(e => e.status === 'overdue');
                     const hasDue = dayEvents.some(e => e.status === 'due');
+                    const isToday = isSameDay(day, new Date());
                     return (
-                      <CalCell key={day.toISOString()} $hasOverdue={hasOverdue} $hasDue={hasDue}>
-                        <CalCellTitle>{format(day, 'd')}</CalCellTitle>
+                      <CalCell key={day.toISOString()} $hasOverdue={hasOverdue} $hasDue={hasDue} $isToday={isToday}>
+                        <CalCellTitle style={isToday ? { color: 'var(--ledgr-primary)', fontWeight: 700 } : undefined}>
+                          {format(day, 'd')}
+                        </CalCellTitle>
                         {dayEvents.slice(0, 2).map(e => (
                           <CalEvent key={e.id} title={e.title}>{e.title.slice(0, 15)}</CalEvent>
                         ))}
@@ -496,14 +615,28 @@ export function CompliancePage() {
                           </ListHeader>
                           <ListSub>{e.client_name} — Due: {e.due_date}</ListSub>
                         </ListMeta>
-                        <Select
-                          value={e.status}
-                          onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
-                          options={COMPLIANCE_STATUS_ROW_OPTIONS}
-                          aria-label="Compliance event status"
-                          size="sm"
-                          fullWidth={false}
-                        />
+                        <Stack direction="row" align="center" gap={2}>
+                          {e.status !== 'filed' && e.status !== 'na' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              startIcon={<CheckCircle2 style={{ width: 13, height: 13 }} />}
+                              onClick={() => updateEventStatus.mutate({ eventId: e.id, status: 'filed' })}
+                              title="Mark as filed"
+                              style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
+                            >
+                              Filed
+                            </Button>
+                          )}
+                          <Select
+                            value={e.status}
+                            onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
+                            options={COMPLIANCE_STATUS_ROW_OPTIONS}
+                            aria-label="Compliance event status"
+                            size="sm"
+                            fullWidth={false}
+                          />
+                        </Stack>
                       </ListItem>
                     ))}
                   </Stack>

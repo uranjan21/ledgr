@@ -34,7 +34,7 @@ const StatCard = styled(Card)`
 const StatLabel = styled.p`
   font-size: 0.75rem;
   font-weight: 500;
-  color: ${({ theme }) => theme.color.textMuted};
+  color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0 0 4px;
 `;
 
@@ -46,8 +46,8 @@ const StatValue = styled.p<{ $tone?: 'default' | 'success' | 'warning' | 'danger
     switch ($tone) {
       case 'success': return theme.color.success;
       case 'warning': return theme.color.warning;
-      case 'danger':  return theme.color.danger;
-      default:        return theme.color.text;
+      case 'danger':  return theme.color.destructive;
+      default:        return theme.color.foreground;
     }
   }};
 `;
@@ -65,7 +65,7 @@ const ChartCard = styled(Card)`
 const ChartTitle = styled.h3`
   font-size: 0.9375rem;
   font-weight: 600;
-  color: ${({ theme }) => theme.color.text};
+  color: ${({ theme }) => theme.color.foreground};
   margin: 0 0 ${({ theme }) => theme.spacing[4]};
 `;
 
@@ -84,13 +84,13 @@ const StyledTable = styled.table`
     padding: 8px 0;
     border-bottom: 1px solid ${({ theme }) => theme.color.border};
     font-weight: 600;
-    color: ${({ theme }) => theme.color.textMuted};
+    color: ${({ theme }) => theme.color.mutedForeground};
   }
 
   td {
     padding: 8px 0;
     border-bottom: 1px solid ${({ theme }) => theme.color.border};
-    color: ${({ theme }) => theme.color.text};
+    color: ${({ theme }) => theme.color.foreground};
   }
 
   tr:hover td {
@@ -104,7 +104,7 @@ const Filed = styled.td`
 `;
 
 const Pending = styled.td`
-  color: ${({ theme }) => theme.color.danger} !important;
+  color: ${({ theme }) => theme.color.destructive} !important;
 `;
 
 const InProgress = styled.td`

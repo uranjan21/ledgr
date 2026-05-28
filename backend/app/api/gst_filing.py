@@ -25,6 +25,50 @@ from app.models.cycle_document_link import CycleDocumentLink
 router = APIRouter(prefix="/gst-filing", tags=["gst-filing"])
 
 
+# ── Doc-status ↔ filing-status dependency ────────────────────────────────────
+#
+# A filing can only advance as far as the documents allow.
+# doc_status rank: not_received(0) < partially_received(1) < received(2)
+# Each filing status requires a minimum doc_status rank before it can be set.
+
+_DOC_RANK: dict[str, int] = {
+    "not_received":       0,
+    "partially_received": 1,
+    "received":           2,
+}
+
+# Minimum doc_status rank required to enter each filing status
+_STATUS_MIN_DOC: dict[str, int] = {
+    "pending_data":       0,   # doc may not exist yet — always OK
+    "data_requested":     0,   # CA sent a reminder — still OK without docs
+    "data_received":      1,   # client sent *something* → partially_received+
+    "data_verified":      2,   # CA verified data → docs must be fully received
+    "filing_in_progress": 2,   # filing on portal → docs must be fully received
+    "filed":              2,   # filed → docs must be fully received
+}
+
+_DOC_LABEL: dict[int, str] = {
+    1: "at least partially received",
+    2: "fully received",
+}
+
+
+def _require_doc_for_status(filing_status: str, doc_status: str) -> None:
+    """Raise HTTP 422 if doc_status doesn't meet the minimum for filing_status."""
+    min_rank  = _STATUS_MIN_DOC.get(filing_status, 0)
+    have_rank = _DOC_RANK.get(doc_status, 0)
+    if have_rank < min_rank:
+        needed = _DOC_LABEL.get(min_rank, "received")
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Cannot set filing status to '{filing_status}': "
+                f"documents must be {needed} first "
+                f"(current doc status: '{doc_status}')."
+            ),
+        )
+
+
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class CycleRead(BaseModel):
@@ -302,6 +346,12 @@ async def update_cycle(
     if not cycle or cycle.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Cycle not found")
 
+    # Gate: filing status can only advance as far as doc_status allows.
+    # Use the *incoming* doc_status if also being updated in this request.
+    if body.status is not None:
+        effective_doc = body.doc_status if body.doc_status is not None else cycle.doc_status
+        _require_doc_for_status(body.status, effective_doc)
+
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(cycle, field, value)
 
@@ -341,6 +391,8 @@ async def open_gst_portal(
     cycle = await session.get(GSTFilingCycle, cycle_id)
     if not cycle or cycle.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Cycle not found")
+
+    _require_doc_for_status("filing_in_progress", cycle.doc_status)
 
     cycle.status = "filing_in_progress"
     cycle.portal_opened_at = datetime.now(timezone.utc)
@@ -444,6 +496,10 @@ async def confirm_email_received(
     cycle = await session.get(GSTFilingCycle, cycle_id)
     if not cycle or cycle.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Cycle not found")
+
+    # Confirming email implicitly sets status → filed; enforce doc gate
+    if body.confirmation_email_received_at:
+        _require_doc_for_status("filed", cycle.doc_status)
 
     cycle.confirmation_email_received_at = body.confirmation_email_received_at
     auto_invoice: Invoice | None = None

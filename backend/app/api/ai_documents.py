@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.ai.claude_client import call_claude
+from app.core.ai_limiter import ai_limit
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.document import Document
@@ -32,10 +33,8 @@ async def analyze_multiple_documents(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
-    if not body.document_ids:
-        raise HTTPException(status_code=400, detail="At least one document required")
-    if len(body.document_ids) > 20:
-        raise HTTPException(status_code=400, detail="Maximum 20 documents per analysis")
+    ai_limit.validate_multi_doc(body)
+    await ai_limit.check("multi_doc", user.id, firm_id, session)
 
     # Fetch all docs, enforce firm scope
     # For unanalyzed docs, attempt to read raw text from storage

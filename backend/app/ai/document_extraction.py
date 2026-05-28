@@ -1,10 +1,14 @@
 import base64
 import json
+import logging
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai.claude_client import call_claude, get_claude_client
+from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 from app.models.compliance import ComplianceEvent
 from app.models.document import Document
 from app.models.task import Task
@@ -128,11 +132,12 @@ async def extract_document(document_id: UUID, file_content: bytes, session: Asyn
 
     # Fallback: use Claude vision for images or when text extraction fails
     if not text and doc.mime_type and ("image" in doc.mime_type or "pdf" in doc.mime_type):
+        logger.info("No text extracted — using Claude vision for %s (mime: %s)", doc.filename, doc.mime_type)
         client = get_claude_client()
         b64 = base64.b64encode(file_content).decode()
         media_type = doc.mime_type if "image" in doc.mime_type else "application/pdf"
         response = await client.messages.create(
-            model="claude-sonnet-4-20250514",
+            model=settings.ANTHROPIC_REASONING_MODEL,
             max_tokens=2000,
             messages=[{
                 "role": "user",

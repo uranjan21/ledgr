@@ -467,9 +467,10 @@ interface TaskTemplate {
   description: string | null;
   compliance_type: string | null;
   default_priority: string;
-  default_duration_days: number | null;
   checklist: Array<{ text: string; done: boolean }>;
-  tags: string[];
+  default_tags: string[];
+  is_recurring: boolean;
+  recurrence_period: string | null;
   created_at: string;
 }
 
@@ -526,9 +527,9 @@ function TaskTemplatesSettings() {
                   </Stack>
                   {tpl.description && <Muted style={{ marginTop: 6 }}>{tpl.description}</Muted>}
                   <TplMeta>
-                    {tpl.default_duration_days && <span><Clock />{tpl.default_duration_days}d</span>}
+                    {tpl.is_recurring && tpl.recurrence_period && <span><Clock />{tpl.recurrence_period}</span>}
                     {tpl.checklist.length > 0 && <span>{tpl.checklist.length} checklist items</span>}
-                    {tpl.tags.length > 0 && <span><Tag />{tpl.tags.join(', ')}</span>}
+                    {tpl.default_tags.length > 0 && <span><Tag />{tpl.default_tags.join(', ')}</span>}
                   </TplMeta>
                 </div>
                 <Stack direction="row" gap={1} className="actions">
@@ -556,7 +557,7 @@ function TaskTemplateDialog({
 }: {
   open: boolean; template: TaskTemplate | null; onClose: () => void; onSaved: () => void;
 }) {
-  const EMPTY = { name: '', description: '', compliance_type: 'none', default_priority: 'medium', default_duration_days: '', checklist_text: '', tags: '' };
+  const EMPTY = { name: '', description: '', compliance_type: 'none', default_priority: 'medium', checklist_text: '', default_tags: '' };
   const [form, setForm] = useState(EMPTY);
 
   useEffect(() => {
@@ -567,9 +568,8 @@ function TaskTemplateDialog({
         description: template.description || '',
         compliance_type: template.compliance_type || 'none',
         default_priority: template.default_priority,
-        default_duration_days: template.default_duration_days?.toString() || '',
         checklist_text: template.checklist.map(c => c.text).join('\n'),
-        tags: template.tags.join(', '),
+        default_tags: template.default_tags.join(', '),
       });
     } else {
       setForm(EMPTY);
@@ -584,9 +584,8 @@ function TaskTemplateDialog({
         description: data.description || null,
         compliance_type: data.compliance_type && data.compliance_type !== 'none' ? data.compliance_type : null,
         default_priority: data.default_priority,
-        default_duration_days: data.default_duration_days ? parseInt(data.default_duration_days) : null,
         checklist: data.checklist_text.split('\n').filter(s => s.trim()).map(text => ({ text: text.trim(), done: false })),
-        tags: data.tags.split(',').map(t => t.trim()).filter(Boolean),
+        default_tags: data.default_tags.split(',').map(t => t.trim()).filter(Boolean),
       };
       return template
         ? api.patch(`/settings/task-templates/${template.id}`, payload)
@@ -632,11 +631,6 @@ function TaskTemplateDialog({
           </Stack>
 
           <Stack gap={1}>
-            <Label>Default Duration (days) <span style={{ fontSize: 11, color: 'var(--ledgr-muted)', fontWeight: 400 }}>(from creation to due date)</span></Label>
-            <Input type="number" value={form.default_duration_days} onChange={e => set('default_duration_days', e.target.value)} placeholder="e.g. 7" />
-          </Stack>
-
-          <Stack gap={1}>
             <Label>Checklist Items <span style={{ fontSize: 11, color: 'var(--ledgr-muted)', fontWeight: 400 }}>(one per line)</span></Label>
             <Textarea
               value={form.checklist_text}
@@ -649,7 +643,7 @@ function TaskTemplateDialog({
 
           <Stack gap={1}>
             <Label>Tags <span style={{ fontSize: 11, color: 'var(--ledgr-muted)', fontWeight: 400 }}>(comma-separated)</span></Label>
-            <Input value={form.tags} onChange={e => set('tags', e.target.value)} placeholder="gst, monthly, filing" />
+            <Input value={form.default_tags} onChange={e => set('default_tags', e.target.value)} placeholder="gst, monthly, filing" />
           </Stack>
 
           <Stack direction="row" justify="end" gap={2}>
@@ -667,36 +661,47 @@ function TaskTemplateDialog({
 /* ── Reminder Settings ──────────────────────────────────────────────── */
 
 interface ReminderConfig {
-  pre_filing_days: number;
-  overdue_escalation_days: number;
-  whatsapp_enabled: boolean;
-  email_enabled: boolean;
-  second_reminder_days: number;
-  reminder_time: string;
+  reminder_days_before: number[];
+  default_channel: string;
+  escalation_after_days: number;
+  auto_send_enabled: boolean;
+  working_hours_start: string;
+  working_hours_end: string;
 }
+
+const DEFAULTS: ReminderConfig = {
+  reminder_days_before: [7, 3, 1],
+  default_channel: 'whatsapp',
+  escalation_after_days: 3,
+  auto_send_enabled: false,
+  working_hours_start: '09:00',
+  working_hours_end: '18:00',
+};
+
+const CHANNEL_OPTIONS = [
+  { value: 'whatsapp', label: 'WhatsApp' },
+  { value: 'email',    label: 'Email' },
+  { value: 'both',     label: 'WhatsApp + Email' },
+];
 
 function ReminderSettings() {
   const queryClient = useQueryClient();
   const [saved, setSaved] = useState(false);
+  const [form, setForm] = useState<ReminderConfig>(DEFAULTS);
+  // local text representation of reminder_days_before for the input
+  const [daysText, setDaysText] = useState('7, 3, 1');
 
   const { data: config } = useQuery<ReminderConfig>({
     queryKey: ['reminder-config'],
     queryFn: () => api.get('/settings/reminders'),
-    placeholderData: {
-      pre_filing_days: 3, overdue_escalation_days: 2,
-      whatsapp_enabled: true, email_enabled: true,
-      second_reminder_days: 1, reminder_time: '10:00',
-    },
   });
 
-  const [form, setForm] = useState<ReminderConfig>({
-    pre_filing_days: 3, overdue_escalation_days: 2,
-    whatsapp_enabled: true, email_enabled: true,
-    second_reminder_days: 1, reminder_time: '10:00',
-  });
-
-  // Sync form when config loads
-  useEffect(() => { if (config) setForm(config); }, [config]);
+  useEffect(() => {
+    if (config) {
+      setForm(config);
+      setDaysText(config.reminder_days_before.join(', '));
+    }
+  }, [config]);
 
   const save = useMutation({
     mutationFn: (data: ReminderConfig) => api.patch('/settings/reminders', data),
@@ -710,6 +715,13 @@ function ReminderSettings() {
   const set = <K extends keyof ReminderConfig>(k: K, v: ReminderConfig[K]) =>
     setForm(f => ({ ...f, [k]: v }));
 
+  const parseDays = (text: string): number[] =>
+    text.split(',').map(s => parseInt(s.trim())).filter(n => !isNaN(n) && n > 0);
+
+  const handleSubmit = () => {
+    save.mutate({ ...form, reminder_days_before: parseDays(daysText) });
+  };
+
   return (
     <Limit $max="42rem">
       <SectionIntro>
@@ -721,28 +733,31 @@ function ReminderSettings() {
         <CardHeader><CardTitle style={{ fontSize: 14 }}>Reminder Timing</CardTitle></CardHeader>
         <FormGrid>
           <Stack gap={1}>
-            <Label>Pre-filing reminder (days before)</Label>
-            <Input type="number" min={1} max={30} value={form.pre_filing_days}
-              onChange={e => set('pre_filing_days', parseInt(e.target.value) || 3)} />
-            <Muted>Clients get reminded this many days before deadline</Muted>
-          </Stack>
-          <Stack gap={1}>
-            <Label>Second reminder (days before)</Label>
-            <Input type="number" min={0} max={7} value={form.second_reminder_days}
-              onChange={e => set('second_reminder_days', parseInt(e.target.value) || 1)} />
-            <Muted>Follow-up reminder closer to deadline (0 = disabled)</Muted>
+            <Label>Reminder days before deadline</Label>
+            <Input
+              value={daysText}
+              onChange={e => setDaysText(e.target.value)}
+              placeholder="e.g. 7, 3, 1"
+            />
+            <Muted>Comma-separated list of days before due date to send reminders (e.g. 7, 3, 1)</Muted>
           </Stack>
           <Stack gap={1}>
             <Label>Escalation after overdue (days)</Label>
-            <Input type="number" min={1} max={14} value={form.overdue_escalation_days}
-              onChange={e => set('overdue_escalation_days', parseInt(e.target.value) || 2)} />
+            <Input type="number" min={1} max={14} value={form.escalation_after_days}
+              onChange={e => set('escalation_after_days', parseInt(e.target.value) || 3)} />
             <Muted>Escalate to owner after this many days past deadline</Muted>
           </Stack>
           <Stack gap={1}>
-            <Label>Send reminders at</Label>
-            <Input type="time" value={form.reminder_time}
-              onChange={e => set('reminder_time', e.target.value)} />
-            <Muted>Daily batch time for scheduled reminders</Muted>
+            <Label>Working hours start</Label>
+            <Input type="time" value={form.working_hours_start}
+              onChange={e => set('working_hours_start', e.target.value)} />
+            <Muted>Reminders only sent after this time</Muted>
+          </Stack>
+          <Stack gap={1}>
+            <Label>Working hours end</Label>
+            <Input type="time" value={form.working_hours_end}
+              onChange={e => set('working_hours_end', e.target.value)} />
+            <Muted>Reminders only sent before this time</Muted>
           </Stack>
         </FormGrid>
       </Card>
@@ -751,22 +766,28 @@ function ReminderSettings() {
         <CardHeader><CardTitle style={{ fontSize: 14 }}>Channels</CardTitle></CardHeader>
         <ToggleRow>
           <div>
-            <SectionTitle>WhatsApp Reminders</SectionTitle>
-            <Muted>Send filing reminders via WhatsApp to client mobile</Muted>
+            <SectionTitle>Default reminder channel</SectionTitle>
+            <Muted>How reminders are sent to clients by default</Muted>
           </div>
-          <Switch checked={form.whatsapp_enabled} onChange={e => set('whatsapp_enabled', e.target.checked)} />
+          <div style={{ minWidth: 180 }}>
+            <Select
+              value={form.default_channel}
+              onChange={v => set('default_channel', v)}
+              options={CHANNEL_OPTIONS}
+            />
+          </div>
         </ToggleRow>
         <ToggleRow>
           <div>
-            <SectionTitle>Email Reminders</SectionTitle>
-            <Muted>Send filing reminders to client email address</Muted>
+            <SectionTitle>Auto-send reminders</SectionTitle>
+            <Muted>Automatically send reminders without manual approval</Muted>
           </div>
-          <Switch checked={form.email_enabled} onChange={e => set('email_enabled', e.target.checked)} />
+          <Switch checked={form.auto_send_enabled} onChange={e => set('auto_send_enabled', e.target.checked)} />
         </ToggleRow>
       </Card>
 
       <Stack direction="row" align="center" gap={3}>
-        <Button onClick={() => save.mutate(form)} loading={save.isPending}>Save Reminder Settings</Button>
+        <Button onClick={handleSubmit} loading={save.isPending}>Save Reminder Settings</Button>
         {saved && <span style={{ fontSize: 13, color: 'var(--ledgr-success)', fontWeight: 500 }}>Saved!</span>}
       </Stack>
     </Limit>
@@ -779,9 +800,9 @@ interface AutomationRule {
   id: string;
   name: string;
   trigger: string;
-  condition: string;
+  condition: string | null;
   action: string;
-  is_active: boolean;
+  is_enabled: boolean;
   created_at: string;
 }
 
@@ -813,8 +834,8 @@ function AutomationSettings() {
   });
 
   const toggle = useMutation({
-    mutationFn: ({ id, is_active }: { id: string; is_active: boolean }) =>
-      api.patch(`/settings/automation-rules/${id}`, { is_active }),
+    mutationFn: ({ id, is_enabled }: { id: string; is_enabled: boolean }) =>
+      api.patch(`/settings/automation-rules/${id}`, { is_enabled }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['automation-rules'] }),
   });
 
@@ -846,9 +867,9 @@ function AutomationSettings() {
       ) : (
         <Stack gap={2}>
           {rules.map(rule => (
-            <Card key={rule.id} style={{ opacity: rule.is_active ? 1 : 0.6 }}>
+            <Card key={rule.id} style={{ opacity: rule.is_enabled ? 1 : 0.6 }}>
               <Stack direction="row" align="center" gap={3}>
-                <Switch checked={rule.is_active} onChange={() => toggle.mutate({ id: rule.id, is_active: !rule.is_active })} size="sm" />
+                <Switch checked={rule.is_enabled} onChange={() => toggle.mutate({ id: rule.id, is_enabled: !rule.is_enabled })} size="sm" />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <SectionTitle>{rule.name}</SectionTitle>
                   <Stack direction="row" align="center" gap={1} wrap style={{ marginTop: 2, fontSize: 12, color: 'var(--ledgr-muted)' }}>
@@ -878,7 +899,7 @@ function AddRuleDialog({ open, onClose, onSaved }: { open: boolean; onClose: () 
   useEffect(() => { if (open) setForm({ name: '', trigger: '', condition: '', action: '' }); }, [open]);
 
   const mutation = useMutation({
-    mutationFn: (data: typeof form) => api.post('/settings/automation-rules', { ...data, is_active: true }),
+    mutationFn: (data: typeof form) => api.post('/settings/automation-rules', { ...data, is_enabled: true }),
     onSuccess: onSaved,
   });
 

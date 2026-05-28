@@ -22,6 +22,18 @@
   --radius:                 0.75rem;
   --shadow-elevated:        0 24px 60px -28px rgba(12, 55, 46, 0.55);
 
+  /* ── Ledgr semantic aliases — used in inline styles across the app ── */
+  --ledgr-primary:          #114b3f;
+  --ledgr-accent:           #e0c781;
+  --ledgr-destructive:      #b5532a;
+  --ledgr-success:          #2d7a4f;
+  --ledgr-warning:          #b45309;
+  --ledgr-info:             #1d6fa5;
+  --ledgr-muted:            #ebe6d8;
+  --ledgr-muted-foreground: #5a6a63;
+  --ledgr-border:           rgba(15, 29, 26, 0.14);
+  --ledgr-sidebar-bg:       #0c1f1a;
+
   /* chart palette (recharts) */
   --chart-1: #114b3f;
   --chart-2: #3d7a5f;

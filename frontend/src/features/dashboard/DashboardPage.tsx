@@ -219,6 +219,22 @@ const TwoCol = styled.div`
   }
 `;
 
+/* ── Three-column section ───────────────────────────────────────────── */
+
+const ThreeCol = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+`;
+
 /* ── Week view ──────────────────────────────────────────────────────── */
 
 const DayGroup = styled.div`
@@ -319,10 +335,14 @@ const MonthPill = styled.span`
 
 const SnapshotGrid = styled.div`
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: 1fr 1fr;
   grid-template-rows: auto auto;
   gap: ${({ theme }) => theme.spacing[3]};
   padding: ${({ theme }) => theme.spacing[1]} 0;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
 `;
 
 const SnapshotCell = styled.div<{ $full?: boolean }>`
@@ -700,8 +720,8 @@ function OwnerDashboard() {
         </WorkCell>
       </WorkStrip>
 
-      {/* ── 4. Action Required  |  Coming Up 7 Days ── */}
-      <TwoCol>
+      {/* ── 4. Action Required | Coming Up 7 Days | Filing Progress ── */}
+      <ThreeCol>
         <Card>
           <CardHeader>
             <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
@@ -774,17 +794,14 @@ function OwnerDashboard() {
             </Stack>
           )}
         </Card>
-      </TwoCol>
 
-      {/* ── 5. Filing Progress by Type  |  At-Risk Clients ── */}
-      <TwoCol>
         <Card>
           <CardHeader>
             <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
               <CardTitle>
                 <Stack direction="row" align="center" gap={2}>
                   <BarChart3 style={{ width: 16, height: 16 }} />
-                  Filing Progress by Type
+                  Filing Progress
                 </Stack>
               </CardTitle>
               <ViewAll to="/filing">Hub <ChevronRight /></ViewAll>
@@ -813,7 +830,10 @@ function OwnerDashboard() {
             </Stack>
           )}
         </Card>
+      </ThreeCol>
 
+      {/* ── 5. At-Risk Clients  |  Monthly Snapshot ── */}
+      <TwoCol>
         <Card>
           <CardHeader>
             <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
@@ -855,68 +875,67 @@ function OwnerDashboard() {
             </Stack>
           )}
         </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>
+              <Stack direction="row" align="center" gap={2}>
+                <CheckSquare style={{ width: 16, height: 16, color: 'var(--ledgr-success)' }} />
+                Monthly Snapshot
+                <MonthPill>{new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</MonthPill>
+              </Stack>
+            </CardTitle>
+          </CardHeader>
+          <SnapshotGrid>
+            <SnapshotCell $full>
+              <SnapshotLabel>GST Filings This Month</SnapshotLabel>
+              <SnapshotBar>
+                <SnapshotBarFill
+                  $pct={stats.filings_total_this_month > 0
+                    ? Math.round((stats.filings_done_this_month / stats.filings_total_this_month) * 100)
+                    : 0}
+                />
+              </SnapshotBar>
+              <SnapshotBarMeta>
+                <span style={{ fontWeight: 600 }}>{stats.filings_done_this_month}</span>&nbsp;of {stats.filings_total_this_month || 0} filed
+                {stats.filings_total_this_month > 0 && (
+                  <Badge
+                    tone={stats.filings_done_this_month === stats.filings_total_this_month ? 'success' : 'warning'}
+                    size="sm"
+                    style={{ marginLeft: 8 }}
+                  >
+                    {stats.filings_total_this_month - stats.filings_done_this_month} left
+                  </Badge>
+                )}
+              </SnapshotBarMeta>
+            </SnapshotCell>
+
+            <SnapshotStat>
+              <WorkIcon $tone="success"><CheckSquare /></WorkIcon>
+              <WorkCellText>
+                <WorkCellValue>{stats.tasks_done_this_week}</WorkCellValue>
+                <WorkCellLabel>Tasks done this week</WorkCellLabel>
+              </WorkCellText>
+            </SnapshotStat>
+
+            <SnapshotStat>
+              <WorkIcon $tone={overdue_deadlines.length > 0 ? 'destructive' : 'success'}><AlertCircle /></WorkIcon>
+              <WorkCellText>
+                <WorkCellValue>{overdue_deadlines.length}</WorkCellValue>
+                <WorkCellLabel>Overdue filings</WorkCellLabel>
+              </WorkCellText>
+            </SnapshotStat>
+
+            <SnapshotStat>
+              <WorkIcon $tone={deadlines_today.length > 0 ? 'warning' : 'success'}><Clock /></WorkIcon>
+              <WorkCellText>
+                <WorkCellValue>{deadlines_today.length}</WorkCellValue>
+                <WorkCellLabel>Due today</WorkCellLabel>
+              </WorkCellText>
+            </SnapshotStat>
+          </SnapshotGrid>
+        </Card>
       </TwoCol>
-
-      {/* ── 6. Monthly Snapshot ── */}
-      <Card>
-        <CardHeader>
-          <CardTitle>
-            <Stack direction="row" align="center" gap={2}>
-              <CheckSquare style={{ width: 16, height: 16, color: 'var(--ledgr-success)' }} />
-              Monthly Snapshot
-              <MonthPill>{new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</MonthPill>
-            </Stack>
-          </CardTitle>
-        </CardHeader>
-        <SnapshotGrid>
-          <SnapshotCell $full>
-            <SnapshotLabel>GST Filings This Month</SnapshotLabel>
-            <SnapshotBar>
-              <SnapshotBarFill
-                $pct={stats.filings_total_this_month > 0
-                  ? Math.round((stats.filings_done_this_month / stats.filings_total_this_month) * 100)
-                  : 0}
-              />
-            </SnapshotBar>
-            <SnapshotBarMeta>
-              <span style={{ fontWeight: 600 }}>{stats.filings_done_this_month}</span>&nbsp;of {stats.filings_total_this_month || 0} filed
-              {stats.filings_total_this_month > 0 && (
-                <Badge
-                  tone={stats.filings_done_this_month === stats.filings_total_this_month ? 'success' : 'warning'}
-                  size="sm"
-                  style={{ marginLeft: 8 }}
-                >
-                  {stats.filings_total_this_month - stats.filings_done_this_month} left
-                </Badge>
-              )}
-            </SnapshotBarMeta>
-          </SnapshotCell>
-
-          <SnapshotStat>
-            <WorkIcon $tone="success"><CheckSquare /></WorkIcon>
-            <WorkCellText>
-              <WorkCellValue>{stats.tasks_done_this_week}</WorkCellValue>
-              <WorkCellLabel>Tasks done this week</WorkCellLabel>
-            </WorkCellText>
-          </SnapshotStat>
-
-          <SnapshotStat>
-            <WorkIcon $tone={overdue_deadlines.length > 0 ? 'destructive' : 'success'}><AlertCircle /></WorkIcon>
-            <WorkCellText>
-              <WorkCellValue>{overdue_deadlines.length}</WorkCellValue>
-              <WorkCellLabel>Overdue filings</WorkCellLabel>
-            </WorkCellText>
-          </SnapshotStat>
-
-          <SnapshotStat>
-            <WorkIcon $tone={deadlines_today.length > 0 ? 'warning' : 'success'}><Clock /></WorkIcon>
-            <WorkCellText>
-              <WorkCellValue>{deadlines_today.length}</WorkCellValue>
-              <WorkCellLabel>Due today</WorkCellLabel>
-            </WorkCellText>
-          </SnapshotStat>
-        </SnapshotGrid>
-      </Card>
 
       <Disclaimer>Due dates are indicative. Always verify against official GST / Income-Tax / MCA portals.</Disclaimer>
     </Shell>

@@ -10,7 +10,7 @@ import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown,
   Menu, MessageSquare, Shield, Search, BookOpen, BarChart3, BarChart2,
-  Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase,
+  Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase, Star,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';
@@ -58,6 +58,7 @@ const NAV_CATEGORIES: NavCategory[] = [
   { label: 'Firm', items: [
     { to: '/admin',    icon: Building2,  label: 'Team & Payroll', tooltip: 'Staff management, salaries & payments', ownerOnly: true, comingSoon: true },
     { to: '/settings', icon: Settings,   label: 'Settings',       tooltip: 'Firm profile, branding & preferences' },
+    { to: '/about',    icon: Star,        label: 'About',          tooltip: 'Product overview & roadmap' },
     { to: '/guide',    icon: HelpCircle, label: 'Help',           tooltip: 'Usage guide & learn Ledgr' },
   ]},
 ];
@@ -74,6 +75,7 @@ const BREADCRUMB_MAP: Record<string, { label: string; icon: React.ElementType }>
   '/admin':      { label: 'Team & Payroll', icon: Building2 },
   '/settings':   { label: 'Settings',       icon: Settings },
   '/support':    { label: 'Support',        icon: MessageSquare },
+  '/about':      { label: 'About',          icon: Star },
   '/guide':      { label: 'Help',           icon: HelpCircle },
 };
 

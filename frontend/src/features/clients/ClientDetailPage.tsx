@@ -35,12 +35,12 @@ const CLIENT_TYPES: Record<string, string> = {
 const Shell = styled.div`
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[5]};
+  gap: ${({ theme }) => theme.spacing[4]};
   padding: ${({ theme }) => theme.spacing[5]};
 
   @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
     padding: ${({ theme }) => theme.spacing[6]};
-    gap: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[5]};
   }
 `;
 
@@ -66,7 +66,7 @@ const HeaderIcon = styled.div`
 
 const HeaderMain = styled.div`
   flex: 1;
-  min-width: 0;
+  min-width: 220px;  /* forces action buttons to wrap below on narrow screens */
 `;
 
 const Title = styled.h1`
@@ -109,16 +109,89 @@ const TwoCol = styled.div`
   display: grid;
   grid-template-columns: 1fr;
   gap: ${({ theme }) => theme.spacing[4]};
-
   @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
     grid-template-columns: 1fr 1fr;
   }
 `;
 
-const FullSpan = styled.div`
+const ThreeCol = styled.div`
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: ${({ theme }) => theme.spacing[4]};
   @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
-    grid-column: 1 / -1;
+    grid-template-columns: 1fr 1fr;
   }
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) {
+    grid-template-columns: 1fr 1fr 1fr;
+  }
+`;
+
+/* Compact 4-cell horizontal stat strip */
+const StatStrip = styled.div`
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+  overflow: hidden;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(4, 1fr);
+  }
+`;
+
+const StatCell = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    border-bottom: none;
+    &:last-child { border-right: none; }
+  }
+
+  /* On mobile 2-col: bottom row has no bottom border */
+  &:nth-child(n+3) { border-bottom: none; }
+  /* On mobile 2-col: right column cells */
+  &:nth-child(even) { border-right: none; }
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    &:nth-child(even) { border-right: 1px solid ${({ theme }) => theme.color.border}; }
+  }
+`;
+
+const StatIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'success' | 'info' }>`
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  & svg { width: 15px; height: 15px; }
+  ${({ theme, $tone }) => {
+    const c = theme.color[$tone];
+    return `background: ${c}18; color: ${c};`;
+  }}
+`;
+
+const StatCellValue = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.xl};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+`;
+
+const StatCellLabel = styled.p`
+  margin: 2px 0 0;
+  font-size: 11px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: nowrap;
 `;
 
 const InfoRow = styled.div`
@@ -326,15 +399,15 @@ export function ClientDetailPage() {
           </Stack>
           <Subtitle>{CLIENT_TYPES[client.client_type]}</Subtitle>
         </HeaderMain>
-        <Stack direction="row" gap={2} wrap>
+        <Stack direction="row" gap={2} wrap style={{ flexShrink: 0 }}>
           <Tooltip content="Copy client portal link">
             <Button variant="outline" size="sm" onClick={copyPortalLink} startIcon={portalCopied ? <CheckCircle2 /> : <LinkIcon />}>
-              <span style={{ display: 'inline-block' }}>{portalCopied ? 'Copied!' : 'Portal Link'}</span>
+              {portalCopied ? 'Copied!' : 'Portal Link'}
             </Button>
           </Tooltip>
-          <Button variant="outline" startIcon={<Edit />} onClick={() => setEditOpen(true)}>Edit</Button>
+          <Button variant="outline" size="sm" startIcon={<Edit />} onClick={() => setEditOpen(true)}>Edit</Button>
           {role === 'owner' && (
-            <Button variant="destructive" startIcon={<Trash2 />} onClick={() => setDeleteOpen(true)}>Delete</Button>
+            <Button variant="destructive" size="sm" startIcon={<Trash2 />} onClick={() => setDeleteOpen(true)}>Delete</Button>
           )}
         </Stack>
       </Header>
@@ -363,114 +436,167 @@ export function ClientDetailPage() {
 
         {/* ── Overview ── */}
         <TabsContent value="overview">
-          <TwoCol>
-            <Card>
-              <CardHeader><CardTitle style={{ fontSize: 14 }}>Contact Information</CardTitle></CardHeader>
-              <Stack gap={3}>
-                {client.pan && <InfoRow><InfoLabel>PAN</InfoLabel><Mono>{client.pan}</Mono></InfoRow>}
-                {client.gstin && <InfoRow><InfoLabel>GSTIN</InfoLabel><Mono>{client.gstin}</Mono></InfoRow>}
-                {client.cin && <InfoRow><InfoLabel>CIN</InfoLabel><Mono>{client.cin}</Mono></InfoRow>}
-                {(client.mobile || client.phone) && (
-                  <InfoRow>
-                    <Phone />
-                    <span>{client.mobile || client.phone}</span>
-                    {client.mobile && <Badge tone="success" size="sm">WhatsApp</Badge>}
-                  </InfoRow>
-                )}
-                {client.email && <InfoRow><Mail /><span>{client.email}</span></InfoRow>}
-                {client.address && <InfoRow style={{ alignItems: 'flex-start' }}><MapPin /><span>{client.address}</span></InfoRow>}
-              </Stack>
-            </Card>
+          <Stack gap={4}>
+            {/* ── Compact stat strip ── */}
+            <StatStrip>
+              <StatCell>
+                <StatIcon $tone={tasks.filter(t => t.status !== 'done').length > 0 ? 'warning' : 'success'}>
+                  <ListChecks />
+                </StatIcon>
+                <div>
+                  <StatCellValue>{tasks.filter(t => t.status !== 'done').length}</StatCellValue>
+                  <StatCellLabel>Open tasks</StatCellLabel>
+                </div>
+              </StatCell>
+              <StatCell>
+                <StatIcon $tone={events.filter(e => e.status === 'overdue').length > 0 ? 'destructive' : 'success'}>
+                  <AlertTriangle />
+                </StatIcon>
+                <div>
+                  <StatCellValue>{events.filter(e => e.status === 'overdue').length}</StatCellValue>
+                  <StatCellLabel>Overdue filings</StatCellLabel>
+                </div>
+              </StatCell>
+              <StatCell>
+                <StatIcon $tone="info"><FileText /></StatIcon>
+                <div>
+                  <StatCellValue>{docs.length}</StatCellValue>
+                  <StatCellLabel>Documents</StatCellLabel>
+                </div>
+              </StatCell>
+              <StatCell>
+                <StatIcon $tone={invoices.filter(i => i.status !== 'paid').length > 0 ? 'warning' : 'success'}>
+                  <ReceiptIcon />
+                </StatIcon>
+                <div>
+                  <StatCellValue>{invoices.filter(i => i.status !== 'paid').length}</StatCellValue>
+                  <StatCellLabel>Unpaid invoices</StatCellLabel>
+                </div>
+              </StatCell>
+            </StatStrip>
 
-            <Card>
-              <CardHeader><CardTitle style={{ fontSize: 14 }}>Compliance Profile</CardTitle></CardHeader>
-              {client.compliance_profile ? (
-                <Stack gap={3}>
-                  <Stack direction="row" gap={1} wrap>
-                    {client.compliance_profile.gst_applicable && (
-                      <Badge tone="neutral" outline size="sm">
-                        GST {client.gst_frequency ? `· ${client.gst_frequency}` : ''}
-                        {client.compliance_profile.gst_scheme ? ` · ${client.compliance_profile.gst_scheme}` : ''}
-                      </Badge>
-                    )}
-                    {client.compliance_profile.tds_applicable && <Badge tone="neutral" outline size="sm">TDS</Badge>}
-                    {client.compliance_profile.itr_type && <Badge tone="neutral" outline size="sm">{client.compliance_profile.itr_type}</Badge>}
-                    {client.compliance_profile.roc_applicable && <Badge tone="neutral" outline size="sm">ROC / MCA</Badge>}
-                    {client.compliance_profile.audit_applicable && <Badge tone="neutral" outline size="sm">Audit</Badge>}
-                  </Stack>
-                  {client.compliance_profile.notes && (
-                    <RowSub style={{ borderTop: '1px solid var(--ledgr-border)', paddingTop: 8 }}>
-                      {client.compliance_profile.notes}
-                    </RowSub>
+            {/* ── Three-column: Contact | Compliance | Health Score ── */}
+            <ThreeCol>
+              {/* Contact Info */}
+              <Card>
+                <CardHeader><CardTitle style={{ fontSize: 14 }}>Contact & Identity</CardTitle></CardHeader>
+                <Stack gap={2}>
+                  {client.pan    && <InfoRow><InfoLabel>PAN</InfoLabel><Mono>{client.pan}</Mono></InfoRow>}
+                  {client.gstin  && <InfoRow><InfoLabel>GSTIN</InfoLabel><Mono>{client.gstin}</Mono></InfoRow>}
+                  {client.cin    && <InfoRow><InfoLabel>CIN</InfoLabel><Mono>{client.cin}</Mono></InfoRow>}
+                  {(client.mobile || client.phone) && (
+                    <InfoRow>
+                      <Phone />
+                      <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis' }}>{client.mobile || client.phone}</span>
+                      {client.mobile && <Badge tone="success" size="sm">WA</Badge>}
+                    </InfoRow>
+                  )}
+                  {client.email && (
+                    <InfoRow>
+                      <Mail />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0 }}>{client.email}</span>
+                    </InfoRow>
+                  )}
+                  {client.address && (
+                    <InfoRow style={{ alignItems: 'flex-start' }}>
+                      <MapPin style={{ marginTop: 2 }} />
+                      <span style={{ flex: 1, fontSize: 13 }}>{client.address}</span>
+                    </InfoRow>
+                  )}
+                  {!client.pan && !client.gstin && !client.email && !client.mobile && !client.phone && (
+                    <RowSub>No contact details recorded.</RowSub>
                   )}
                 </Stack>
-              ) : (
-                <RowSub>No compliance profile set. Edit client to configure.</RowSub>
-              )}
-            </Card>
-
-            <FullSpan>
-              <Card>
-                <CardHeader><CardTitle style={{ fontSize: 14 }}>At a Glance</CardTitle></CardHeader>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 16 }}>
-                  <StatCard label="Open Tasks"       value={tasks.filter(t => t.status !== 'done').length} tone="warning" />
-                  <StatCard label="Overdue Filings"  value={events.filter(e => e.status === 'overdue').length} tone="destructive" />
-                  <StatCard label="Documents"        value={docs.length} tone="primary" />
-                  <StatCard label="Unpaid Invoices"  value={invoices.filter(i => i.status !== 'paid').length} tone="warning" />
-                </div>
               </Card>
-            </FullSpan>
 
-            <FullSpan>
+              {/* Compliance Profile */}
+              <Card>
+                <CardHeader><CardTitle style={{ fontSize: 14 }}>Compliance Profile</CardTitle></CardHeader>
+                {client.compliance_profile ? (
+                  <Stack gap={3}>
+                    <Stack direction="row" gap={1} wrap>
+                      {client.compliance_profile.gst_applicable && (
+                        <Badge tone="neutral" outline size="sm">
+                          GST{client.gst_frequency ? ` · ${client.gst_frequency}` : ''}{client.compliance_profile.gst_scheme ? ` · ${client.compliance_profile.gst_scheme}` : ''}
+                        </Badge>
+                      )}
+                      {client.compliance_profile.tds_applicable  && <Badge tone="neutral" outline size="sm">TDS</Badge>}
+                      {client.compliance_profile.itr_type        && <Badge tone="neutral" outline size="sm">{client.compliance_profile.itr_type}</Badge>}
+                      {client.compliance_profile.roc_applicable  && <Badge tone="neutral" outline size="sm">ROC / MCA</Badge>}
+                      {client.compliance_profile.audit_applicable && <Badge tone="neutral" outline size="sm">Audit</Badge>}
+                    </Stack>
+                    {client.onboarded_on && (
+                      <InfoRow>
+                        <InfoLabel>Onboarded</InfoLabel>
+                        <span style={{ fontSize: 13 }}>{new Date(client.onboarded_on).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                      </InfoRow>
+                    )}
+                    {client.priority !== 'normal' && (
+                      <InfoRow>
+                        <InfoLabel>Priority</InfoLabel>
+                        <Badge tone={client.priority === 'high' ? 'destructive' : client.priority === 'low' ? 'neutral' : 'warning'} size="sm">{client.priority}</Badge>
+                      </InfoRow>
+                    )}
+                    {client.compliance_profile.notes && (
+                      <RowSub style={{ borderTop: '1px solid var(--ledgr-border)', paddingTop: 8 }}>
+                        {client.compliance_profile.notes}
+                      </RowSub>
+                    )}
+                  </Stack>
+                ) : (
+                  <RowSub>No compliance profile set. Edit client to configure.</RowSub>
+                )}
+              </Card>
+
+              {/* Health Score */}
               <Card>
                 <CardHeader>
-                  <CardTitle style={{ fontSize: 14, display: 'flex', justifyContent: 'space-between' }}>
-                    <span>Client Health Score</span>
-                    <span style={{ fontSize: 18, color: `var(--ledgr-${healthCfg.tone})` }}>
-                      {healthScore}<span style={{ fontSize: 11, fontWeight: 400, color: 'var(--ledgr-muted)' }}>/100</span>
-                    </span>
-                  </CardTitle>
+                  <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
+                    <CardTitle style={{ fontSize: 14 }}>Health Score</CardTitle>
+                    <HealthChip $tone={healthCfg.tone}>
+                      <healthCfg.Icon />
+                      {healthScore}<span className="denom">/100</span>
+                    </HealthChip>
+                  </Stack>
                 </CardHeader>
                 <Stack gap={3}>
                   <BarTrack><BarFill $pct={healthScore} $tone={healthCfg.tone} /></BarTrack>
                   <FactorGrid>
                     {[
-                      { label: 'Overdue Filings',  value: overdueEvents,  bad: overdueEvents > 0,  impact: `-${Math.min(overdueEvents * 8, 40)}` },
-                      { label: 'Overdue Tasks',    value: overdueTasks,   bad: overdueTasks > 0,   impact: `-${Math.min(overdueTasks * 5, 25)}` },
-                      { label: 'Unpaid Invoices',  value: unpaidInvoices, bad: unpaidInvoices > 0, impact: `-${Math.min(unpaidInvoices * 10, 20)}` },
-                      { label: 'Documents on File', value: docs.length,    bad: docs.length === 0,  impact: docs.length > 0 ? '+0' : '-5' },
+                      { label: 'Overdue Filings',   value: overdueEvents,  bad: overdueEvents > 0,  impact: `-${Math.min(overdueEvents * 8, 40)}` },
+                      { label: 'Overdue Tasks',      value: overdueTasks,   bad: overdueTasks > 0,   impact: `-${Math.min(overdueTasks * 5, 25)}` },
+                      { label: 'Unpaid Invoices',    value: unpaidInvoices, bad: unpaidInvoices > 0, impact: `-${Math.min(unpaidInvoices * 10, 20)}` },
+                      { label: 'Docs on File',       value: docs.length,    bad: docs.length === 0,  impact: docs.length > 0 ? '✓' : '-5' },
                     ].map(f => (
                       <FactorCell key={f.label} $bad={f.bad}>
-                        <RowSub>{f.label}</RowSub>
+                        <RowSub style={{ fontSize: 10 }}>{f.label}</RowSub>
                         <strong style={{ fontSize: 14, color: f.bad ? 'var(--ledgr-destructive)' : 'var(--ledgr-success)' }}>{f.value}</strong>
                         {f.bad && f.value > 0 && <p style={{ margin: 0, fontSize: 10, color: 'var(--ledgr-destructive)' }}>{f.impact} pts</p>}
                       </FactorCell>
                     ))}
                   </FactorGrid>
-                  <strong style={{ fontSize: 13, color: `var(--ledgr-${healthCfg.tone})` }}>{healthCfg.label}</strong>
                 </Stack>
               </Card>
-            </FullSpan>
+            </ThreeCol>
 
+            {/* ── Recent Activity (only when populated) ── */}
             {timeline.length > 0 && (
-              <FullSpan>
-                <Card>
-                  <CardHeader><CardTitle style={{ fontSize: 14 }}>Recent Activity</CardTitle></CardHeader>
-                  <Stack gap={2}>
-                    {timeline.slice(0, 4).map(t => (
-                      <Stack key={t.id} direction="row" align="start" gap={3}>
-                        <Clock style={{ width: 14, height: 14, color: 'var(--ledgr-muted)', marginTop: 4, flexShrink: 0 }} />
-                        <div style={{ minWidth: 0, flex: 1 }}>
-                          <RowTitle style={{ fontWeight: 400 }}>{t.summary}</RowTitle>
-                          <RowSub>{new Date(t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</RowSub>
-                        </div>
-                      </Stack>
-                    ))}
-                  </Stack>
-                </Card>
-              </FullSpan>
+              <Card>
+                <CardHeader><CardTitle style={{ fontSize: 14 }}>Recent Activity</CardTitle></CardHeader>
+                <TwoCol style={{ gap: 0 }}>
+                  {timeline.slice(0, 6).map(t => (
+                    <Stack key={t.id} direction="row" align="start" gap={3} style={{ padding: '8px 4px', borderBottom: '1px solid var(--ledgr-border)' }}>
+                      <Clock style={{ width: 13, height: 13, color: 'var(--ledgr-muted-foreground)', marginTop: 3, flexShrink: 0 }} />
+                      <div style={{ minWidth: 0, flex: 1 }}>
+                        <RowTitle style={{ fontWeight: 400, fontSize: 13 }}>{t.summary}</RowTitle>
+                        <RowSub>{new Date(t.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</RowSub>
+                      </div>
+                    </Stack>
+                  ))}
+                </TwoCol>
+              </Card>
             )}
-          </TwoCol>
+          </Stack>
         </TabsContent>
 
         <TabsContent value="compliance">
@@ -518,13 +644,23 @@ export function ClientDetailPage() {
         <TabsContent value="documents">
           <Card>
             {docs.length === 0 ? (
-              <EmptyState icon={<FileText />} title="No documents yet" description="Upload from the Documents page; files tagged to this client will appear here." />
+              <EmptyState
+                icon={<FileText />}
+                title="No documents yet"
+                description="Upload from the Documents page; files tagged to this client will appear here."
+                action={{ label: 'Go to Documents', onClick: () => navigate('/documents') }}
+              />
             ) : (
               <Stack gap={0}>
+                <Stack direction="row" justify="end" style={{ padding: '8px 0' }}>
+                  <Button variant="outline" size="sm" startIcon={<FileText style={{ width: 13, height: 13 }} />} onClick={() => navigate('/documents')}>
+                    View in Documents
+                  </Button>
+                </Stack>
                 {docs.map((d) => (
                   <RowItem key={d.id}>
                     <Stack direction="row" align="center" gap={2} style={{ flex: 1, minWidth: 0 }}>
-                      <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted)', flexShrink: 0 }} />
+                      <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
                       <RowMeta>
                         <RowTitle>{d.filename}</RowTitle>
                         <RowSub>{d.doc_class ? d.doc_class.replace(/_/g, ' ') : 'Unclassified'}</RowSub>
@@ -551,7 +687,7 @@ export function ClientDetailPage() {
                   <RowItem key={inv.id}>
                     <RowMeta>
                       <Stack direction="row" align="center" gap={2}>
-                        <IndianRupee style={{ width: 14, height: 14, color: 'var(--ledgr-muted)' }} />
+                        <IndianRupee style={{ width: 14, height: 14, color: 'var(--ledgr-muted-foreground)' }} />
                         <RowTitle>Invoice #{inv.number}</RowTitle>
                       </Stack>
                       <RowSub>
@@ -601,7 +737,7 @@ export function ClientDetailPage() {
               <Stack gap={3}>
                 {timeline.map((t) => (
                   <Stack key={t.id} direction="row" align="start" gap={3} style={{ padding: '8px 0', borderBottom: '1px solid var(--ledgr-border)' }}>
-                    <Clock style={{ width: 16, height: 16, color: 'var(--ledgr-muted)', marginTop: 2, flexShrink: 0 }} />
+                    <Clock style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', marginTop: 2, flexShrink: 0 }} />
                     <div>
                       <p style={{ margin: 0, fontSize: 14 }}>{t.summary}</p>
                       <RowSub>{new Date(t.created_at).toLocaleString('en-IN')} · {t.entry_type}</RowSub>
