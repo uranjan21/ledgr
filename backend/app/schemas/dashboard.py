@@ -15,12 +15,18 @@ class DashboardStats(BaseModel):
     # Outstanding receivables
     unpaid_invoices_amount: float = 0.0
     unpaid_invoices_count: int = 0
+    # All-time financials
+    total_billed: float = 0.0
+    total_collected: float = 0.0
+    # Compliance breakdown by filing type
+    filings_by_type: dict = {}  # {type: {total, filed, pending}}
 
 
 class DashboardResponse(BaseModel):
     stats: DashboardStats
     deadlines_today: list[ComplianceEventRead]
     overdue_deadlines: list[ComplianceEventRead]
+    upcoming_deadlines: list[ComplianceEventRead]   # next 7 days, not today
     at_risk_clients: list[dict]
     overdue_tasks_count: int
     oldest_pending_task: TaskRead | None

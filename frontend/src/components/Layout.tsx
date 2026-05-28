@@ -10,7 +10,7 @@ import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown,
   Menu, MessageSquare, Shield, Search, BookOpen, BarChart3, BarChart2,
-  Bell, X, ArrowLeft, Home,
+  Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';
@@ -33,6 +33,8 @@ interface NavItem {
   label: string;
   tooltip: string;
   ownerOnly?: boolean;
+  /** Items tagged phase 2+ show a "Soon" badge and are visually muted */
+  comingSoon?: boolean;
 }
 interface NavCategory { label: string; items: NavItem[]; }
 
@@ -40,41 +42,39 @@ const NAV_CATEGORIES: NavCategory[] = [
   { label: 'Overview', items: [
     { to: '/', icon: LayoutDashboard, label: 'Dashboard', tooltip: 'Practice overview & daily brief' },
   ]},
-  { label: 'Client Management', items: [
-    { to: '/clients',   icon: Users,       label: 'Clients',   tooltip: 'Manage client records & contacts' },
-    { to: '/tasks',     icon: CheckSquare, label: 'Tasks',     tooltip: 'Track & assign work items' },
-    { to: '/documents', icon: FileText,    label: 'Documents', tooltip: 'Upload, analyze & manage docs' },
+  { label: 'Clients & Work', items: [
+    { to: '/clients',   icon: Users,     label: 'Clients',   tooltip: 'Client records, contacts & portal' },
+    { to: '/tasks',     icon: Briefcase, label: 'Tasks',     tooltip: 'Work queue, assignments & templates', comingSoon: true },
+    { to: '/documents', icon: FileText,  label: 'Documents', tooltip: 'Files, uploads & document collection' },
   ]},
-  { label: 'Compliance & Filing', items: [
-    { to: '/compliance', icon: Calendar,   label: 'Compliance', tooltip: 'Track deadlines & events' },
-    { to: '/filing',     icon: BarChart3,  label: 'Filing Hub', tooltip: 'GST filing, reminders & collection' },
+  { label: 'Compliance', items: [
+    { to: '/compliance', icon: Calendar,  label: 'Compliance', tooltip: 'Filing deadlines & tax calendar' },
+    { to: '/filing',     icon: BarChart3, label: 'Filing Hub', tooltip: 'GST returns, reminders & status tracking' },
   ]},
   { label: 'Finance', items: [
-    { to: '/billing', icon: Receipt,  label: 'Billing', tooltip: 'Invoices & recurring billing' },
-    { to: '/reports', icon: BarChart2, label: 'Reports', tooltip: 'Compliance, client & billing analytics' },
+    { to: '/billing', icon: Receipt,   label: 'Billing',   tooltip: 'Invoices, payments & recurring billing', comingSoon: true },
+    { to: '/reports', icon: LineChart, label: 'Analytics', tooltip: 'Compliance, client & billing analytics', comingSoon: true },
   ]},
-  { label: 'Administration', items: [
-    { to: '/admin',    icon: Shield,   label: 'Admin',    tooltip: 'Team, salary & payments', ownerOnly: true },
-    { to: '/settings', icon: Settings, label: 'Settings', tooltip: 'Firm profile & audit settings' },
-  ]},
-  { label: 'Help', items: [
-    { to: '/guide', icon: BookOpen, label: 'Guide', tooltip: 'Learn how to use Ledgr' },
+  { label: 'Firm', items: [
+    { to: '/admin',    icon: Building2,  label: 'Team & Payroll', tooltip: 'Staff management, salaries & payments', ownerOnly: true, comingSoon: true },
+    { to: '/settings', icon: Settings,   label: 'Settings',       tooltip: 'Firm profile, branding & preferences' },
+    { to: '/guide',    icon: HelpCircle, label: 'Help',           tooltip: 'Usage guide & learn Ledgr' },
   ]},
 ];
 
 const BREADCRUMB_MAP: Record<string, { label: string; icon: React.ElementType }> = {
-  '/':           { label: 'Dashboard',  icon: LayoutDashboard },
-  '/clients':    { label: 'Clients',    icon: Users },
-  '/compliance': { label: 'Compliance', icon: Calendar },
-  '/tasks':      { label: 'Tasks',      icon: CheckSquare },
-  '/documents':  { label: 'Documents',  icon: FileText },
-  '/billing':    { label: 'Billing',    icon: Receipt },
-  '/filing':     { label: 'Filing Hub', icon: BarChart3 },
-  '/reports':    { label: 'Reports',    icon: BarChart2 },
-  '/admin':      { label: 'Admin',      icon: Shield },
-  '/settings':   { label: 'Settings',   icon: Settings },
-  '/support':    { label: 'Support',    icon: MessageSquare },
-  '/guide':      { label: 'Guide',      icon: BookOpen },
+  '/':           { label: 'Dashboard',      icon: LayoutDashboard },
+  '/clients':    { label: 'Clients',        icon: Users },
+  '/compliance': { label: 'Compliance',     icon: Calendar },
+  '/tasks':      { label: 'Tasks',          icon: Briefcase },
+  '/documents':  { label: 'Documents',      icon: FileText },
+  '/billing':    { label: 'Billing',        icon: Receipt },
+  '/filing':     { label: 'Filing Hub',     icon: BarChart3 },
+  '/reports':    { label: 'Analytics',      icon: LineChart },
+  '/admin':      { label: 'Team & Payroll', icon: Building2 },
+  '/settings':   { label: 'Settings',       icon: Settings },
+  '/support':    { label: 'Support',        icon: MessageSquare },
+  '/guide':      { label: 'Help',           icon: HelpCircle },
 };
 
 const ROLE_TONES: Record<string, 'accent' | 'info' | 'neutral'> = {
@@ -86,9 +86,9 @@ const ROLE_TONES: Record<string, 'accent' | 'info' | 'neutral'> = {
 const MOBILE_NAV = [
   { to: '/',           icon: LayoutDashboard, label: 'Home' },
   { to: '/clients',    icon: Users,           label: 'Clients' },
-  { to: '/tasks',      icon: CheckSquare,     label: 'Tasks' },
-  { to: '/compliance', icon: Calendar,        label: 'Deadlines' },
-  { to: '/billing',    icon: Receipt,         label: 'Billing' },
+  { to: '/compliance', icon: Calendar,        label: 'Compliance' },
+  { to: '/filing',     icon: BarChart3,       label: 'Filing' },
+  { to: '/documents',  icon: FileText,        label: 'Documents' },
 ];
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
@@ -241,7 +241,7 @@ const NavItems = styled.div`
   gap: 2px;
 `;
 
-const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean }>`
+const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean; $muted?: boolean }>`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[3]};
@@ -255,7 +255,14 @@ const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean }>`
 
   ${({ $collapsed }) => $collapsed && css`justify-content: center;`}
 
-  ${({ $active, theme }) => $active
+  ${({ $active, $muted, theme }) => $muted
+    ? css`
+        color: ${theme.palette.teal[100] + '55'};
+        cursor: default;
+        pointer-events: none;
+        & svg { opacity: 0.45; }
+      `
+    : $active
     ? css`
         background: ${theme.color.accent};
         color: ${theme.palette.gold[900]};
@@ -268,6 +275,20 @@ const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean }>`
 
   &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.accent}; outline-offset: -2px; }
   & svg { width: 16px; height: 16px; flex-shrink: 0; }
+`;
+
+const SoonBadge = styled.span`
+  margin-left: auto;
+  padding: 1px 6px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.color.accent + '25'};
+  border: 1px solid ${({ theme }) => theme.color.accent + '40'};
+  font-size: 9px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: ${({ theme }) => theme.color.accent + 'BB'};
+  flex-shrink: 0;
 `;
 
 const UserBlock = styled.div<{ $collapsed: boolean }>`
@@ -704,20 +725,29 @@ const CrumbIconLink = styled(Link)`
 
 /* ── Sub-components ─────────────────────────────────────────────────── */
 
-function NavLink({ to, icon: Icon, label, tooltip, collapsed }: NavItem & { collapsed: boolean }) {
+function NavLink({ to, icon: Icon, label, tooltip, collapsed, comingSoon }: NavItem & { collapsed: boolean }) {
   const location = useLocation();
-  const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
+  const active = !comingSoon && (to === '/' ? location.pathname === '/' : location.pathname.startsWith(to));
 
   const anchor = (
-    <NavAnchor to={to} $active={active} $collapsed={collapsed}>
+    <NavAnchor to={to} $active={active} $collapsed={collapsed} $muted={comingSoon}>
       <Icon />
-      {!collapsed && <span>{label}</span>}
+      {!collapsed && (
+        <>
+          <span style={{ flex: 1 }}>{label}</span>
+          {comingSoon && <SoonBadge>Soon</SoonBadge>}
+        </>
+      )}
     </NavAnchor>
   );
 
+  const tooltipContent = comingSoon
+    ? `${label} — Coming in Phase 2`
+    : `${label} — ${tooltip}`;
+
   if (collapsed) {
     return (
-      <Tooltip content={`${label} — ${tooltip}`} side="right">
+      <Tooltip content={tooltipContent} side="right">
         {anchor}
       </Tooltip>
     );
@@ -1031,9 +1061,9 @@ function HeaderBar({ onMobileMenuClick }: { onMobileMenuClick: () => void }) {
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => navigate('/settings')}><Settings />Settings</DropdownMenuItem>
               {role === 'owner' && (
-                <DropdownMenuItem onSelect={() => navigate('/admin')}><Shield />Admin Panel</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => navigate('/admin')}><Building2 />Team & Payroll</DropdownMenuItem>
               )}
-              <DropdownMenuItem onSelect={() => navigate('/guide')}><BookOpen />Guide</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => navigate('/guide')}><HelpCircle />Help & Guide</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => navigate('/support')}><MessageSquare />Support</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem destructive onSelect={() => { logout(); navigate('/login'); }}><LogOut />Sign Out</DropdownMenuItem>

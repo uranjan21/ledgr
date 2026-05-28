@@ -80,6 +80,45 @@ async def get_dashboard(
     )
     unpaid_count = (await session.execute(unpaid_count_q)).scalar() or 0
 
+    # All-time: total billed and total collected
+    total_billed_q = select(func.coalesce(func.sum(Invoice.total), 0)).where(
+        Invoice.firm_id == firm_id,
+    )
+    total_billed = float((await session.execute(total_billed_q)).scalar() or 0)
+
+    total_collected_q = select(func.coalesce(func.sum(Invoice.total), 0)).where(
+        Invoice.firm_id == firm_id,
+        Invoice.status == "paid",
+    )
+    total_collected = float((await session.execute(total_collected_q)).scalar() or 0)
+
+    # Filings by type (from ComplianceEvent, classified by kind/title)
+    events_q = select(ComplianceEvent.kind, ComplianceEvent.title, ComplianceEvent.status).where(
+        ComplianceEvent.firm_id == firm_id
+    )
+    events_rows = (await session.execute(events_q)).all()
+
+    def _classify(kind: str, title: str) -> str:
+        k, t = kind.lower(), title.lower()
+        if "gst" in k or "gst" in t: return "GST"
+        if "tds" in k or "tds" in t: return "TDS"
+        if "itr" in k or "itr" in t or "income tax" in t: return "ITR"
+        if "roc" in k or "roc" in t or "mca" in t: return "ROC / MCA"
+        if "audit" in k or "audit" in t: return "Audit"
+        if "pf" in k or "esi" in k or "pf" in t or "esi" in t: return "PF / ESI"
+        return "Other"
+
+    filings_by_type: dict = {}
+    for kind, title, status in events_rows:
+        ftype = _classify(kind or "", title or "")
+        if ftype not in filings_by_type:
+            filings_by_type[ftype] = {"total": 0, "filed": 0, "pending": 0}
+        filings_by_type[ftype]["total"] += 1
+        if status == "filed":
+            filings_by_type[ftype]["filed"] += 1
+        else:
+            filings_by_type[ftype]["pending"] += 1
+
     deadlines_today_q = (
         select(ComplianceEvent, Client.name)
         .join(Client, ComplianceEvent.client_id == Client.id)
@@ -96,6 +135,21 @@ async def get_dashboard(
     )
     overdue_rows = (await session.execute(overdue_q)).all()
     overdue_deadlines = [ComplianceEventRead(**e.model_dump(), client_name=cn) for e, cn in overdue_rows]
+
+    week_end = today + timedelta(days=7)
+    upcoming_q = (
+        select(ComplianceEvent, Client.name)
+        .join(Client, ComplianceEvent.client_id == Client.id)
+        .where(
+            ComplianceEvent.firm_id == firm_id,
+            ComplianceEvent.due_date > today,
+            ComplianceEvent.due_date <= week_end,
+            ComplianceEvent.status.not_in(["filed", "na"]),
+        )
+        .order_by(ComplianceEvent.due_date)
+    )
+    upcoming_rows = (await session.execute(upcoming_q)).all()
+    upcoming_deadlines = [ComplianceEventRead(**e.model_dump(), client_name=cn) for e, cn in upcoming_rows]
 
     three_days = today + timedelta(days=3)
     at_risk_q = (
@@ -142,9 +196,13 @@ async def get_dashboard(
             filings_total_this_month=filings_total,
             unpaid_invoices_amount=unpaid_amount,
             unpaid_invoices_count=unpaid_count,
+            total_billed=total_billed,
+            total_collected=total_collected,
+            filings_by_type=filings_by_type,
         ),
         deadlines_today=deadlines_today,
         overdue_deadlines=overdue_deadlines,
+        upcoming_deadlines=upcoming_deadlines,
         at_risk_clients=at_risk_clients,
         overdue_tasks_count=overdue_tasks_count,
         oldest_pending_task=oldest_pending_task,

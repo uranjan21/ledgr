@@ -165,12 +165,16 @@ export interface DashboardStats {
   filings_total_this_month: number;
   unpaid_invoices_amount: number;
   unpaid_invoices_count: number;
+  total_billed: number;
+  total_collected: number;
+  filings_by_type: Record<string, { total: number; filed: number; pending: number }>;
 }
 
 export interface DashboardResponse {
   stats: DashboardStats;
   deadlines_today: ComplianceEvent[];
   overdue_deadlines: ComplianceEvent[];
+  upcoming_deadlines: ComplianceEvent[];
   at_risk_clients: Array<{ client_id: string; client_name: string; pending_count: number }>;
   overdue_tasks_count: number;
   oldest_pending_task: Task | null;

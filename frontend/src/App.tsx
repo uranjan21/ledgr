@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query';
@@ -21,10 +22,40 @@ import { GuidePage } from '@/features/guide/GuidePage';
 import { FilingHubPage } from '@/features/filing/FilingHubPage';
 import { ReportsPage } from '@/features/reports/ReportsPage';
 import { ClientPortalPage } from '@/features/clients/ClientPortalPage';
+import { ComingSoonPage } from '@/features/coming-soon/ComingSoonPage';
+import { api } from '@/api/client';
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
   return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
+}
+
+/**
+ * Bootstraps fresh user identity from the server on every app load.
+ * Fixes stale name/role in localStorage and validates the token is still alive.
+ */
+function AuthBootstrap() {
+  const { isAuthenticated, logout } = useAuth();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    api.get<{ user_id: string; name: string; role: string; email: string; firm_name: string | null }>('/auth/me')
+      .then(me => {
+        // Sync fresh server values into store + localStorage
+        localStorage.setItem('name',  me.name  ?? '');
+        localStorage.setItem('role',  me.role  ?? '');
+        localStorage.setItem('email', me.email ?? '');
+        useAuth.setState({ name: me.name, role: me.role, email: me.email });
+      })
+      .catch((err: { status?: number }) => {
+        // 401 = token expired / revoked → force re-login
+        if (err?.status === 401) logout();
+      });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []); // run once on mount
+
+  return null;
 }
 
 export default function App() {
@@ -32,6 +63,7 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+          <AuthBootstrap />
           <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
           <Routes>
@@ -52,14 +84,16 @@ export default function App() {
             <Route path="/clients" element={<ClientsPage />} />
             <Route path="/clients/:id" element={<ClientDetailPage />} />
             <Route path="/compliance" element={<CompliancePage />} />
-            <Route path="/tasks" element={<TasksPage />} />
+            {/* ── Phase 1 — Core Filing Workflow ── */}
             <Route path="/documents" element={<DocumentsPage />} />
-            <Route path="/billing" element={<BillingPage />} />
-            <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/admin" element={<AdminPage />} />
-            <Route path="/admin/staff/:id" element={<EmployeePage />} />
             <Route path="/filing" element={<FilingHubPage />} />
-            <Route path="/reports" element={<ReportsPage />} />
+
+            {/* ── Phase 2 — Coming Soon ── */}
+            <Route path="/tasks" element={<ComingSoonPage />} />
+            <Route path="/billing" element={<ComingSoonPage />} />
+            <Route path="/reports" element={<ComingSoonPage />} />
+            <Route path="/admin" element={<ComingSoonPage />} />
+            <Route path="/admin/staff/:id" element={<ComingSoonPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/guide" element={<GuidePage />} />
           </Route>

@@ -10,7 +10,9 @@ import {
   Badge, StatCard, EmptyState, PageHeader, Stack,
 } from '@ledgr/ui';
 import {
-  BarChart2, Users, FileText, CheckSquare, IndianRupee, TrendingUp, AlertCircle, TrendingDown, Minus, Activity,
+  BarChart2, Users, FileText, CheckSquare, IndianRupee,
+  TrendingUp, TrendingDown, Minus, Activity, AlertCircle,
+  CheckCircle2, Clock, Calendar, PauseCircle, CircleDollarSign, Flame,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { Client, ComplianceEvent, Task, Invoice } from '@/types';
@@ -44,12 +46,12 @@ const Shell = styled.div`
   }
 `;
 
-const StatGrid = styled.div<{ $cols: 3 | 4 }>`
+const StatGrid = styled.div<{ $cols: 3 | 4 | 5 }>`
   display: grid;
-  grid-template-columns: repeat(${({ $cols }) => $cols === 4 ? 2 : $cols}, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: ${({ theme }) => theme.spacing[3]};
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) {
     grid-template-columns: repeat(${({ $cols }) => $cols}, 1fr);
   }
 `;
@@ -57,7 +59,7 @@ const StatGrid = styled.div<{ $cols: 3 | 4 }>`
 const TwoCol = styled.div`
   display: grid;
   grid-template-columns: 1fr;
-  gap: ${({ theme }) => theme.spacing[4]};
+  gap: ${({ theme }) => theme.spacing[3]};
 
   @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
     grid-template-columns: 1fr 1fr;
@@ -68,7 +70,7 @@ const Row = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
 `;
 
 const Muted = styled.span`
@@ -77,7 +79,7 @@ const Muted = styled.span`
 
 const Bar = styled.div`
   flex: 1;
-  height: 8px;
+  height: 6px;
   background: ${({ theme }) => theme.color.muted};
   border-radius: ${({ theme }) => theme.radii.full};
   overflow: hidden;
@@ -99,8 +101,8 @@ const BarFill = styled.div<{ $pct: number; $tone?: 'primary' | 'success' | 'warn
 `;
 
 const InlineBar = styled.div`
-  width: 80px;
-  height: 6px;
+  width: 72px;
+  height: 5px;
   background: ${({ theme }) => theme.color.muted};
   border-radius: ${({ theme }) => theme.radii.full};
   overflow: hidden;
@@ -109,24 +111,24 @@ const InlineBar = styled.div`
 const PctNum = styled.span`
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   color: ${({ theme }) => theme.color.mutedForeground};
-  width: 32px;
+  width: 28px;
   text-align: right;
 `;
 
 const ScoreRow = styled.div`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing[4]};
-  padding: ${({ theme }) => `${theme.spacing[3]} 0`};
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[2]} 0`};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
 
   &:last-child { border-bottom: none; }
 `;
 
 const ScoreNum = styled.div<{ $tone: 'success' | 'primary' | 'warning' | 'destructive' }>`
-  width: 40px;
+  width: 36px;
   text-align: right;
-  font-size: ${({ theme }) => theme.typography.fontSize.lg};
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
   flex-shrink: 0;
   color: ${({ theme, $tone }) => ({
@@ -138,8 +140,8 @@ const ScoreNum = styled.div<{ $tone: 'success' | 'primary' | 'warning' | 'destru
 `;
 
 const ScoreBar = styled.div`
-  width: 96px;
-  height: 8px;
+  width: 80px;
+  height: 6px;
   background: ${({ theme }) => theme.color.muted};
   border-radius: ${({ theme }) => theme.radii.full};
   overflow: hidden;
@@ -204,10 +206,10 @@ function ComplianceReport() {
   const availableFYs = Array.from(new Set(events.map(e => getFinancialYear(e.due_date)))).sort().reverse();
   const fyEvents = fyFilter === 'all' ? events : events.filter(e => getFinancialYear(e.due_date) === fyFilter);
 
-  const total = fyEvents.length;
-  const filed = fyEvents.filter(e => e.status === 'filed').length;
-  const overdue = fyEvents.filter(e => e.status === 'overdue').length;
-  const due = fyEvents.filter(e => e.status === 'due').length;
+  const total    = fyEvents.length;
+  const filed    = fyEvents.filter(e => e.status === 'filed').length;
+  const overdue  = fyEvents.filter(e => e.status === 'overdue').length;
+  const due      = fyEvents.filter(e => e.status === 'due').length;
   const upcoming = fyEvents.filter(e => e.status === 'upcoming').length;
 
   const typeGroups: Record<string, { total: number; filed: number; overdue: number }> = {};
@@ -228,7 +230,7 @@ function ComplianceReport() {
   }
 
   return (
-    <Stack gap={6}>
+    <Stack gap={4}>
       <Stack direction="row" align="center" gap={3}>
         <div style={{ width: 160 }}>
           <Select
@@ -245,34 +247,28 @@ function ComplianceReport() {
       </Stack>
 
       <StatGrid $cols={4}>
-        <StatCard label="Filed ✓"   value={filed}    tone="success"     hint={`of ${total}`} />
-        <StatCard label="Overdue"   value={overdue}  tone={overdue > 0 ? 'destructive' : 'default'} />
-        <StatCard label="Due Today" value={due}      tone={due > 0 ? 'warning' : 'default'} />
-        <StatCard label="Upcoming"  value={upcoming} />
+        <StatCard label="Filed"     value={filed}    tone="success"                                icon={<CheckCircle2 />}  hint={`of ${total}`} />
+        <StatCard label="Overdue"   value={overdue}  tone={overdue > 0 ? 'destructive' : 'default'} icon={<AlertCircle />} />
+        <StatCard label="Due Today" value={due}      tone={due > 0 ? 'warning' : 'default'}       icon={<Clock />} />
+        <StatCard label="Upcoming"  value={upcoming}                                               icon={<Calendar />} />
       </StatGrid>
-
-      <Card>
-        <CardHeader><CardTitle style={{ fontSize: 16 }}>Overall Filing Rate</CardTitle></CardHeader>
-        <Stack gap={2}>
-          <Row>
-            <Muted>Filed vs Total</Muted>
-            <strong>{filed} / {total}</strong>
-          </Row>
-          <ProgressBar value={filed} max={total} tone="success" />
-        </Stack>
-      </Card>
 
       {Object.keys(typeGroups).length > 0 && (
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>Compliance by Type — FY {fyFilter}</CardTitle></CardHeader>
-          <Stack gap={4}>
+          <CardHeader>
+            <Stack direction="row" align="center" justify="between" gap={3} style={{ width: '100%' }}>
+              <CardTitle style={{ fontSize: 14 }}>Compliance by Type — FY {fyFilter}</CardTitle>
+              <Muted style={{ fontSize: 12 }}>{total > 0 ? Math.round((filed / total) * 100) : 0}% filed overall</Muted>
+            </Stack>
+          </CardHeader>
+          <Stack gap={3}>
             {Object.entries(typeGroups)
               .sort((a, b) => b[1].total - a[1].total)
               .map(([type, stats]) => (
                 <Stack gap={1} key={type}>
                   <Row>
                     <Stack direction="row" align="center" gap={2}>
-                      <span style={{ fontSize: 14, fontWeight: 500 }}>{type}</span>
+                      <span style={{ fontSize: 13, fontWeight: 500 }}>{type}</span>
                       {stats.overdue > 0 && <Badge tone="destructive" size="sm">{stats.overdue} overdue</Badge>}
                     </Stack>
                     <Muted style={{ fontSize: 12 }}>{stats.filed}/{stats.total}</Muted>
@@ -303,12 +299,12 @@ function ClientsReport() {
     queryFn: () => api.get('/clients?search='),
   });
 
-  const active = clients.filter(c => c.status === 'active').length;
-  const dormant = clients.filter(c => c.status === 'dormant').length;
+  const active     = clients.filter(c => c.status === 'active').length;
+  const dormant    = clients.filter(c => c.status === 'dormant').length;
   const offboarded = clients.filter(c => c.status === 'offboarded').length;
-  const high = clients.filter(c => c.priority === 'high').length;
-  const medium = clients.filter(c => c.priority === 'medium').length;
-  const low = clients.filter(c => c.priority === 'low').length;
+  const high       = clients.filter(c => c.priority === 'high').length;
+  const medium     = clients.filter(c => c.priority === 'medium').length;
+  const low        = clients.filter(c => c.priority === 'low').length;
 
   const typeMap: Record<string, number> = {};
   for (const c of clients) typeMap[c.client_type] = (typeMap[c.client_type] || 0) + 1;
@@ -323,22 +319,22 @@ function ClientsReport() {
   const noGst        = clients.filter(c => !c.gst_frequency).length;
 
   return (
-    <Stack gap={6}>
+    <Stack gap={4}>
       <StatGrid $cols={4}>
-        <StatCard label="Total Clients" value={clients.length} />
-        <StatCard label="Active"        value={active}  tone="success" />
-        <StatCard label="Dormant"       value={dormant} tone={dormant > 0 ? 'warning' : 'default'} />
-        <StatCard label="High Priority" value={high}    tone={high > 0 ? 'destructive' : 'default'} />
+        <StatCard label="Total Clients" value={clients.length}                                          icon={<Users />} />
+        <StatCard label="Active"        value={active}          tone="success"                          icon={<CheckCircle2 />} />
+        <StatCard label="Dormant"       value={dormant}         tone={dormant > 0 ? 'warning' : 'default'} icon={<PauseCircle />} />
+        <StatCard label="High Priority" value={high}            tone={high > 0 ? 'destructive' : 'default'} icon={<Flame />} />
       </StatGrid>
 
       <TwoCol>
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>Client Status</CardTitle></CardHeader>
-          <Stack gap={3}>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>Client Status</CardTitle></CardHeader>
+          <Stack gap={2}>
             {[
-              { label: 'Active', value: active, tone: 'success' as const },
-              { label: 'Dormant', value: dormant, tone: 'warning' as const },
-              { label: 'Offboarded', value: offboarded, tone: 'muted' as const },
+              { label: 'Active',     value: active,     tone: 'success' as const },
+              { label: 'Dormant',    value: dormant,    tone: 'warning' as const },
+              { label: 'Offboarded', value: offboarded, tone: 'muted'   as const },
             ].map(row => (
               <Stack gap={1} key={row.label}>
                 <Row><Muted>{row.label}</Muted><strong>{row.value}</strong></Row>
@@ -349,8 +345,8 @@ function ClientsReport() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>Client Priority</CardTitle></CardHeader>
-          <Stack gap={3}>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>Client Priority</CardTitle></CardHeader>
+          <Stack gap={2}>
             {[
               { label: 'High',   value: high,   tone: 'destructive' as const },
               { label: 'Medium', value: medium, tone: 'warning'     as const },
@@ -358,9 +354,7 @@ function ClientsReport() {
             ].map(row => (
               <Stack gap={1} key={row.label}>
                 <Row>
-                  <Stack direction="row" align="center" gap={2}>
-                    <Badge tone={row.tone} dot size="sm">{row.label}</Badge>
-                  </Stack>
+                  <Badge tone={row.tone} dot size="sm">{row.label}</Badge>
                   <strong>{row.value}</strong>
                 </Row>
                 <ProgressBar value={row.value} max={clients.length} tone={row.tone} />
@@ -370,7 +364,7 @@ function ClientsReport() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>Client Types</CardTitle></CardHeader>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>Client Types</CardTitle></CardHeader>
           <Stack gap={2}>
             {Object.entries(typeMap)
               .sort((a, b) => b[1] - a[1])
@@ -387,7 +381,7 @@ function ClientsReport() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>GST Filing Frequency</CardTitle></CardHeader>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>GST Filing Frequency</CardTitle></CardHeader>
           <Stack gap={2}>
             {[
               { label: 'Monthly',   value: gstMonthly },
@@ -418,16 +412,16 @@ function TasksReport() {
     queryFn: () => api.get('/tasks'),
   });
 
-  const todo = tasks.filter(t => t.status === 'todo').length;
-  const inProgress = tasks.filter(t => t.status === 'in_progress').length;
-  const inReview = tasks.filter(t => t.status === 'in_review').length;
+  const todo          = tasks.filter(t => t.status === 'todo').length;
+  const inProgress    = tasks.filter(t => t.status === 'in_progress').length;
+  const inReview      = tasks.filter(t => t.status === 'in_review').length;
   const waitingClient = tasks.filter(t => t.status === 'waiting_client').length;
-  const done = tasks.filter(t => t.status === 'done').length;
+  const done          = tasks.filter(t => t.status === 'done').length;
 
-  const overdueTasks = tasks.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'done').length;
-  const highPriority = tasks.filter(t => t.priority === 'high').length;
-  const billable = tasks.filter(t => t.is_billable).length;
-  const billed = tasks.filter(t => t.billed_invoice_id).length;
+  const overdueTasks  = tasks.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'done').length;
+  const highPriority  = tasks.filter(t => t.priority === 'high').length;
+  const billable      = tasks.filter(t => t.is_billable).length;
+  const billed        = tasks.filter(t => t.billed_invoice_id).length;
   const completionRate = tasks.length > 0 ? Math.round((done / tasks.length) * 100) : 0;
 
   const statuses = [
@@ -439,18 +433,18 @@ function TasksReport() {
   ];
 
   return (
-    <Stack gap={6}>
+    <Stack gap={4}>
       <StatGrid $cols={4}>
-        <StatCard label="Total Tasks"     value={tasks.length} />
-        <StatCard label="Completed"       value={`${completionRate}%`}  hint={`${done} tasks`} tone="success" />
-        <StatCard label="Overdue"         value={overdueTasks}           tone={overdueTasks > 0 ? 'destructive' : 'default'} />
-        <StatCard label="Waiting Client"  value={waitingClient}          tone={waitingClient > 0 ? 'warning' : 'default'} />
+        <StatCard label="Total Tasks"    value={tasks.length}                                                   icon={<CheckSquare />} />
+        <StatCard label="Completed"      value={`${completionRate}%`}  hint={`${done} tasks`} tone="success"   icon={<CheckCircle2 />} />
+        <StatCard label="Overdue"        value={overdueTasks}           tone={overdueTasks > 0 ? 'destructive' : 'default'} icon={<AlertCircle />} />
+        <StatCard label="Waiting Client" value={waitingClient}          tone={waitingClient > 0 ? 'warning' : 'default'}    icon={<Clock />} />
       </StatGrid>
 
       <TwoCol>
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>Tasks by Status</CardTitle></CardHeader>
-          <Stack gap={3}>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>Tasks by Status</CardTitle></CardHeader>
+          <Stack gap={2}>
             {statuses.map(row => (
               <Stack gap={1} key={row.label}>
                 <Row><Muted>{row.label}</Muted><strong>{row.value}</strong></Row>
@@ -461,17 +455,17 @@ function TasksReport() {
         </Card>
 
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>Billing</CardTitle></CardHeader>
-          <Stack gap={4}>
-            <Stack gap={2}>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>Billing</CardTitle></CardHeader>
+          <Stack gap={3}>
+            <Stack gap={1}>
               <Row><Muted>Billable Tasks</Muted><strong>{billable}</strong></Row>
               <ProgressBar value={billable} max={tasks.length} />
             </Stack>
-            <Stack gap={2}>
+            <Stack gap={1}>
               <Row><Muted>Billed</Muted><strong>{billed}</strong></Row>
               <ProgressBar value={billed} max={billable || 1} tone="success" />
             </Stack>
-            <div style={{ paddingTop: 8, borderTop: '1px solid var(--ledgr-border)' }}>
+            <div style={{ paddingTop: 6, borderTop: '1px solid var(--ledgr-border)' }}>
               <Row><Muted>High Priority</Muted><Badge tone="destructive" size="sm">{highPriority}</Badge></Row>
             </div>
           </Stack>
@@ -494,11 +488,10 @@ function BillingReport() {
   const totalPending = invoices.filter(inv => inv.status === 'sent' || inv.status === 'viewed').reduce((s, inv) => s + inv.total, 0);
   const totalOverdue = invoices.filter(inv => inv.status === 'overdue').reduce((s, inv) => s + inv.total, 0);
 
-  const paid = invoices.filter(inv => inv.status === 'paid').length;
-  const sent = invoices.filter(inv => inv.status === 'sent').length;
+  const paid         = invoices.filter(inv => inv.status === 'paid').length;
+  const sent         = invoices.filter(inv => inv.status === 'sent').length;
   const overdueCount = invoices.filter(inv => inv.status === 'overdue').length;
-  const draft = invoices.filter(inv => inv.status === 'draft').length;
-
+  const draft        = invoices.filter(inv => inv.status === 'draft').length;
   const collectionRate = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 0;
 
   function fmt(n: number) {
@@ -508,32 +501,29 @@ function BillingReport() {
   }
 
   return (
-    <Stack gap={6}>
+    <Stack gap={4}>
       <StatGrid $cols={4}>
-        <StatCard label="Total Billed" value={fmt(totalBilled)} />
-        <StatCard label="Collected"    value={fmt(totalPaid)}    tone="success" />
-        <StatCard label="Outstanding"  value={fmt(totalPending)} tone={totalPending > 0 ? 'warning' : 'default'} />
-        <StatCard label="Overdue"      value={fmt(totalOverdue)} tone={totalOverdue > 0 ? 'destructive' : 'default'} />
+        <StatCard label="Total Billed" value={fmt(totalBilled)}                                                icon={<CircleDollarSign />} />
+        <StatCard label="Collected"    value={fmt(totalPaid)}    tone="success"                               icon={<CheckCircle2 />} />
+        <StatCard label="Outstanding"  value={fmt(totalPending)} tone={totalPending > 0 ? 'warning' : 'default'}    icon={<Clock />} />
+        <StatCard label="Overdue"      value={fmt(totalOverdue)} tone={totalOverdue > 0 ? 'destructive' : 'default'} icon={<AlertCircle />} />
       </StatGrid>
 
       <Card>
         <CardHeader>
-          <CardTitle style={{ fontSize: 16 }}>
-            <Stack direction="row" align="center" gap={2}><TrendingUp style={{ width: 16, height: 16 }} />Collection Rate</Stack>
-          </CardTitle>
+          <Stack direction="row" align="center" justify="between" gap={3} style={{ width: '100%' }}>
+            <CardTitle style={{ fontSize: 14 }}>
+              <Stack direction="row" align="center" gap={2}>
+                <TrendingUp style={{ width: 14, height: 14 }} />Invoice Status Breakdown
+              </Stack>
+            </CardTitle>
+            <Stack direction="row" align="center" gap={2}>
+              <Muted style={{ fontSize: 12 }}>Collection rate</Muted>
+              <strong style={{ fontSize: 13 }}>{collectionRate}%</strong>
+            </Stack>
+          </Stack>
         </CardHeader>
-        <Stack gap={3}>
-          <Row>
-            <Muted>Paid vs Total Billed</Muted>
-            <strong style={{ fontSize: 18 }}>{collectionRate}%</strong>
-          </Row>
-          <ProgressBar value={totalPaid} max={totalBilled || 1} tone="success" />
-        </Stack>
-      </Card>
-
-      <Card>
-        <CardHeader><CardTitle style={{ fontSize: 16 }}>Invoice Status Breakdown</CardTitle></CardHeader>
-        <Stack gap={3}>
+        <Stack gap={2}>
           {[
             { label: 'Paid',           value: paid,         tone: 'success'     as const },
             { label: 'Sent / Pending', value: sent,         tone: 'info'        as const },
@@ -592,13 +582,13 @@ function AtRiskReport() {
   const clientRisks: ClientRisk[] = clients
     .filter(c => c.status === 'active')
     .map(c => {
-      const cEvents = events.filter(e => e.client_id === c.id);
-      const cTasks = tasks.filter(t => t.client_id === c.id);
+      const cEvents   = events.filter(e => e.client_id === c.id);
+      const cTasks    = tasks.filter(t => t.client_id === c.id);
       const cInvoices = invoices.filter(i => i.client_id === c.id);
 
       const overdueE = cEvents.filter(e => e.status === 'overdue').length;
       const overdueT = cTasks.filter(t => t.due_date && new Date(t.due_date) < new Date() && t.status !== 'done').length;
-      const unpaidI = cInvoices.filter(i => i.status !== 'paid' && i.due_on && new Date(i.due_on) < new Date()).length;
+      const unpaidI  = cInvoices.filter(i => i.status !== 'paid' && i.due_on && new Date(i.due_on) < new Date()).length;
 
       let score = 100;
       score -= Math.min(overdueE * 8, 40);
@@ -621,27 +611,27 @@ function AtRiskReport() {
     })
     .sort((a, b) => a.score - b.score);
 
-  const atRisk = clientRisks.filter(r => r.score < 60);
+  const atRisk         = clientRisks.filter(r => r.score < 60);
   const needsAttention = clientRisks.filter(r => r.score >= 60 && r.score < 80);
-  const healthy = clientRisks.filter(r => r.score >= 80);
+  const healthy        = clientRisks.filter(r => r.score >= 80);
 
   const priorityTone: Record<string, 'destructive' | 'warning' | 'success'> = {
     high: 'destructive', medium: 'warning', low: 'success',
   };
 
   return (
-    <Stack gap={6}>
+    <Stack gap={4}>
       <StatGrid $cols={3}>
-        <StatCard label="At Risk"         value={atRisk.length}         tone={atRisk.length > 0 ? 'destructive' : 'default'}         hint="score < 60" />
-        <StatCard label="Needs Attention" value={needsAttention.length} tone={needsAttention.length > 0 ? 'warning' : 'default'}     hint="score 60–79" />
-        <StatCard label="Healthy"         value={healthy.length}        tone="success"                                                hint="score ≥ 80" />
+        <StatCard label="At Risk"        value={atRisk.length}         tone={atRisk.length > 0 ? 'destructive' : 'default'}     icon={<AlertCircle />}  hint="score < 60" />
+        <StatCard label="Needs Attention" value={needsAttention.length} tone={needsAttention.length > 0 ? 'warning' : 'default'} icon={<TrendingDown />} hint="score 60–79" />
+        <StatCard label="Healthy"         value={healthy.length}        tone="success"                                           icon={<TrendingUp />}   hint="score ≥ 80" />
       </StatGrid>
 
       {clientRisks.length === 0 ? (
         <EmptyState icon={<Activity />} title="No active clients to analyse" description="Add active clients to see health scores." />
       ) : (
         <Card>
-          <CardHeader><CardTitle style={{ fontSize: 16 }}>All Active Clients — Health Scores</CardTitle></CardHeader>
+          <CardHeader><CardTitle style={{ fontSize: 14 }}>All Active Clients — Health Scores</CardTitle></CardHeader>
           <Stack gap={0}>
             {clientRisks.map(({ client, score, label, tone, Icon, reasons }) => (
               <ScoreRow key={client.id}>
@@ -649,13 +639,13 @@ function AtRiskReport() {
                 <ScoreBar><BarFill $pct={score} $tone={tone} /></ScoreBar>
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <Stack direction="row" align="center" gap={2}>
-                    <strong style={{ fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.name}</strong>
+                    <strong style={{ fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{client.name}</strong>
                     <Badge tone={tone} size="sm">
-                      <Icon style={{ width: 12, height: 12 }} />
+                      <Icon style={{ width: 11, height: 11 }} />
                       {label}
                     </Badge>
                   </Stack>
-                  {reasons.length > 0 && <Muted style={{ fontSize: 12 }}>{reasons.join(' · ')}</Muted>}
+                  {reasons.length > 0 && <Muted style={{ fontSize: 11 }}>{reasons.join(' · ')}</Muted>}
                 </div>
                 <Badge tone={priorityTone[client.priority] ?? 'neutral'} size="sm">{client.priority}</Badge>
               </ScoreRow>
