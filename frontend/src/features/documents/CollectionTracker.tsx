@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
+import { DOC_COLLECTION_STATUS_OPTIONS } from '@/lib/selectIcons';
 import type { DocumentChecklistItem, Client } from '@/types';
 import styled, { css } from 'styled-components';
 import {
@@ -899,13 +900,7 @@ export function CollectionTracker() {
             onChange={setStatusFilter}
             fullWidth={false}
             size="sm"
-            options={[
-              { value: 'all',            label: 'All Status' },
-              { value: 'pending',        label: 'Pending' },
-              { value: 'received',       label: 'Received' },
-              { value: 'reminded',       label: 'Reminded' },
-              { value: 'not_applicable', label: 'N/A' },
-            ]}
+            options={DOC_COLLECTION_STATUS_OPTIONS}
             style={{ width: 148 }}
           />
 

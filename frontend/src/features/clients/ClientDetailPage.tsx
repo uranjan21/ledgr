@@ -18,6 +18,7 @@ import {
   TrendingUp, TrendingDown, Minus, Link as LinkIcon,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { CLIENT_STATUS_EDIT_OPTIONS } from '@/lib/selectIcons';
 import type { Client, ComplianceEvent, Task, Document as Doc, Note, TimelineEntry, Invoice } from '@/types';
 import { useAuth } from '@/lib/auth';
 import { ClientMessaging } from '@/features/communications/ClientMessaging';
@@ -692,11 +693,7 @@ function EditClientDialog({ client, open, onClose }: { client: Client; open: boo
             </Stack>
             <Stack gap={1}>
               <Label>Status</Label>
-              <Select value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={[
-                { value: 'active', label: 'Active' },
-                { value: 'dormant', label: 'Dormant' },
-                { value: 'offboarded', label: 'Offboarded' },
-              ]} />
+              <Select value={form.status} onChange={(v) => setForm({ ...form, status: v })} options={CLIENT_STATUS_EDIT_OPTIONS} />
             </Stack>
             <Stack gap={1}><Label>PAN</Label><Input value={form.pan} onChange={(e) => setForm({ ...form, pan: e.target.value })} maxLength={10} /></Stack>
             <Stack gap={1}><Label>GSTIN</Label><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} maxLength={15} /></Stack>

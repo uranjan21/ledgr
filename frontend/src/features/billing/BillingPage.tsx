@@ -26,6 +26,7 @@ import {
   MoreHorizontal, CreditCard, Ban, Download,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { INVOICE_STATUS_OPTIONS, BILLING_FREQ_OPTIONS } from '@/lib/selectIcons';
 import type { Invoice, Client, Firm, RecurringBilling } from '@/types';
 import { InvoiceReceipt } from './InvoiceReceipt';
 
@@ -333,24 +334,6 @@ export function BillingPage() {
         }
       />
 
-      <StatGrid>
-        <StatCard label="Total Billed"     value={<><IndianRupee size={20} />{totalBilled.toLocaleString()}</>}  icon={<CircleDollarSign />} />
-        <StatCard label="Collected"        value={<><IndianRupee size={20} />{totalPaid.toLocaleString()}</>}    icon={<CheckCircle2 />}     tone="success" />
-        <StatCard label="Outstanding"      value={<><IndianRupee size={20} />{totalOutstanding.toLocaleString()}</>} icon={<Clock />}            tone="warning" />
-        <StatCard label="Recurring/Month"  value={<><IndianRupee size={20} />{recurringMonthly.toLocaleString()}</>} icon={<Repeat />}           tone="primary" />
-        <StatCard
-          label="Collection Rate"
-          value={
-            <Stack direction="row" align="center" gap={3}>
-              <span>{collectionRate}%</span>
-              <ProgressBar><ProgressFill $width={collectionRate} /></ProgressBar>
-            </Stack>
-          }
-          icon={<TrendingUp />}
-          tone="success"
-        />
-      </StatGrid>
-
       <Tabs defaultValue="invoices" variant="underline">
         <TabsList>
           <TabsTrigger value="invoices">
@@ -365,6 +348,23 @@ export function BillingPage() {
 
         <TabsContent value="invoices">
           <Stack gap={4}>
+            <StatGrid>
+              <StatCard label="Total Billed"     value={<><IndianRupee size={20} />{totalBilled.toLocaleString()}</>}  icon={<CircleDollarSign />} />
+              <StatCard label="Collected"        value={<><IndianRupee size={20} />{totalPaid.toLocaleString()}</>}    icon={<CheckCircle2 />}     tone="success" />
+              <StatCard label="Outstanding"      value={<><IndianRupee size={20} />{totalOutstanding.toLocaleString()}</>} icon={<Clock />}            tone="warning" />
+              <StatCard label="Recurring/Month"  value={<><IndianRupee size={20} />{recurringMonthly.toLocaleString()}</>} icon={<Repeat />}           tone="primary" />
+              <StatCard
+                label="Collection Rate"
+                value={
+                  <Stack direction="row" align="center" gap={3}>
+                    <span>{collectionRate}%</span>
+                    <ProgressBar><ProgressFill $width={collectionRate} /></ProgressBar>
+                  </Stack>
+                }
+                icon={<TrendingUp />}
+                tone="success"
+              />
+            </StatGrid>
             <Toolbar>
               <SearchWrap>
                 <SearchIcon aria-hidden="true" />
@@ -380,13 +380,7 @@ export function BillingPage() {
                 <Select
                   value={statusFilter}
                   onChange={setStatusFilter}
-                  options={[
-                    { value: 'all',     label: 'All Statuses' },
-                    { value: 'draft',   label: 'Draft' },
-                    { value: 'sent',    label: 'Sent' },
-                    { value: 'paid',    label: 'Paid' },
-                    { value: 'overdue', label: 'Overdue' },
-                  ]}
+                  options={INVOICE_STATUS_OPTIONS}
                   aria-label="Invoice status filter"
                 />
               </div>
@@ -788,11 +782,7 @@ function CreateRecurringDialog({ open, onClose }: { open: boolean; onClose: () =
               <Select
                 value={form.frequency}
                 onChange={(v) => setForm({ ...form, frequency: v })}
-                options={[
-                  { value: 'monthly',   label: 'Monthly' },
-                  { value: 'quarterly', label: 'Quarterly' },
-                  { value: 'annually',  label: 'Annually' },
-                ]}
+                options={BILLING_FREQ_OPTIONS}
               />
             </Stack>
           </FormGrid>

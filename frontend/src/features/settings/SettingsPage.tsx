@@ -18,6 +18,7 @@ import {
   Plus, Pencil, Trash, Bell, Zap, ChevronRight, Building2, MapPin, Phone, Hash, Clock, Tag,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { PRIORITY_EDIT_OPTIONS } from '@/lib/selectIcons';
 import type { Firm, Client, AuditLogEntry } from '@/types';
 import { useAuth } from '@/lib/auth';
 
@@ -620,11 +621,7 @@ function TaskTemplateDialog({
               <Select
                 value={form.default_priority}
                 onChange={(v) => set('default_priority', v)}
-                options={[
-                  { value: 'high',   label: 'High' },
-                  { value: 'medium', label: 'Medium' },
-                  { value: 'low',    label: 'Low' },
-                ]}
+                options={PRIORITY_EDIT_OPTIONS}
               />
             </Stack>
           </FormGrid>

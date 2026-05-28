@@ -22,6 +22,7 @@ import {
   Building2, CreditCard,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { STAFF_PAYMENT_STATUS_OPTIONS } from '@/lib/selectIcons';
 import { useAuth } from '@/lib/auth';
 import type { AuditLogEntry } from '@/types';
 
@@ -419,12 +420,7 @@ function SalaryTab() {
           <Select
             value={filterStatus}
             onChange={setFilterStatus}
-            options={[
-              { value: 'all',     label: 'All Statuses' },
-              { value: 'paid',    label: 'Paid' },
-              { value: 'pending', label: 'Pending' },
-              { value: 'on_hold', label: 'On Hold' },
-            ]}
+            options={STAFF_PAYMENT_STATUS_OPTIONS}
             aria-label="Status filter"
           />
         </div>

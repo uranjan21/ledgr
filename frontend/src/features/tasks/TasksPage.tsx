@@ -23,6 +23,7 @@ import {
   LayoutTemplate, RefreshCw, Clock, ChevronRight,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { RECURRENCE_OPTIONS } from '@/lib/selectIcons';
 import type { Task, Client } from '@/types';
 import { useAuth } from '@/lib/auth';
 
@@ -146,13 +147,7 @@ const PRIORITIES = [
   { value: 'low',    label: 'Low',    tone: 'neutral'     as const },
 ];
 
-const RECURRENCE_OPTIONS = [
-  { value: 'weekly',      label: 'Weekly' },
-  { value: 'monthly',     label: 'Monthly' },
-  { value: 'quarterly',   label: 'Quarterly' },
-  { value: 'half_yearly', label: 'Half-yearly' },
-  { value: 'yearly',      label: 'Yearly' },
-];
+// RECURRENCE_OPTIONS imported from @/lib/selectIcons
 
 const COMPLIANCE_TONE: Record<string, 'warning' | 'info' | 'success' | 'primary' | 'accent' | 'destructive' | 'neutral'> = {
   GST: 'warning', TDS: 'info', ITR: 'success', ROC: 'primary', Audit: 'accent',
@@ -184,7 +179,8 @@ const MyToggle = styled.button<{ $active: boolean }>`
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 4px 12px;
+  height: 32px;
+  padding: 0 12px;
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   border-radius: ${({ theme }) => theme.radii.md};

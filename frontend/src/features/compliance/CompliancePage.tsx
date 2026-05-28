@@ -11,23 +11,21 @@ import {
   Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog,
   PageHeader, EmptyState, Skeleton, Stack,
-  StatusBadge, Badge, DatePicker,
+  StatusBadge, Badge, DatePicker, StatCard,
 } from '@ledgr/ui';
 import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight } from 'lucide-react';
 import { api } from '@/api/client';
 import type { ComplianceEvent } from '@/types';
+import {
+  COMPLIANCE_STATUS_FILTER_OPTIONS,
+  COMPLIANCE_STATUS_ROW_OPTIONS,
+  COMPLIANCE_TYPE_OPTIONS,
+  NOTICE_STATUS_OPTIONS,
+} from '@/lib/selectIcons';
 
 /* ── Constants ──────────────────────────────────────────────────────── */
 
-const COMPLIANCE_TYPES = [
-  { value: 'all',    label: 'All Types' },
-  { value: 'gst',    label: 'GST' },
-  { value: 'tds',    label: 'TDS' },
-  { value: 'itr',    label: 'Income Tax' },
-  { value: 'roc',    label: 'ROC / MCA' },
-  { value: 'audit',  label: 'Audit' },
-  { value: 'pf_esi', label: 'PF / ESI' },
-];
+// COMPLIANCE_TYPES → imported as COMPLIANCE_TYPE_OPTIONS from @/lib/selectIcons
 
 const NOTICE_TYPES = ['GST', 'Income Tax', 'TDS', 'ROC / MCA', 'PF / ESI', 'Other'];
 
@@ -75,39 +73,6 @@ const StatGrid = styled.div`
   @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
     grid-template-columns: repeat(4, 1fr);
   }
-`;
-
-const StatBox = styled.div<{ $alert?: 'red' | 'amber' | 'none' }>`
-  background: ${({ theme, $alert }) =>
-    $alert === 'red'   ? theme.color.destructive + '10' :
-    $alert === 'amber' ? theme.color.warning + '15' :
-                         theme.color.card};
-  border: 1px solid ${({ theme, $alert }) =>
-    $alert === 'red'   ? theme.color.destructive + '33' :
-    $alert === 'amber' ? theme.color.warning + '40' :
-                         theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-`;
-
-const StatLabel = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
-
-const StatValue = styled.p<{ $tone?: 'destructive' | 'warning' | 'success' | 'default' }>`
-  margin: 0;
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  font-variant-numeric: tabular-nums;
-  color: ${({ theme, $tone }) =>
-    $tone === 'destructive' ? theme.color.destructive :
-    $tone === 'warning'     ? theme.color.warning :
-    $tone === 'success'     ? theme.color.success :
-                              theme.color.foreground};
 `;
 
 const EscalationBanner = styled.div`
@@ -385,27 +350,6 @@ export function CompliancePage() {
         }
       />
 
-      {events.length > 0 && (
-        <StatGrid>
-          <StatBox $alert={overdue > 0 ? 'red' : 'none'}>
-            <StatLabel>Overdue</StatLabel>
-            <StatValue $tone={overdue > 0 ? 'destructive' : 'default'}>{overdue}</StatValue>
-          </StatBox>
-          <StatBox $alert={dueToday > 0 ? 'amber' : 'none'}>
-            <StatLabel>Due Today</StatLabel>
-            <StatValue $tone={dueToday > 0 ? 'warning' : 'default'}>{dueToday}</StatValue>
-          </StatBox>
-          <StatBox>
-            <StatLabel>Upcoming</StatLabel>
-            <StatValue>{upcoming}</StatValue>
-          </StatBox>
-          <StatBox>
-            <StatLabel>Filed</StatLabel>
-            <StatValue $tone="success">{filed}</StatValue>
-          </StatBox>
-        </StatGrid>
-      )}
-
       <Tabs defaultValue="deadlines" variant="underline">
         <TabsList>
           <TabsTrigger value="deadlines">
@@ -421,6 +365,14 @@ export function CompliancePage() {
 
         <TabsContent value="deadlines">
           <Stack gap={4}>
+            {events.length > 0 && (
+              <StatGrid>
+                <StatCard label="Overdue"   value={overdue}   tone={overdue > 0 ? 'destructive' : 'default'} />
+                <StatCard label="Due Today" value={dueToday}  tone={dueToday > 0 ? 'warning' : 'default'} />
+                <StatCard label="Upcoming"  value={upcoming} />
+                <StatCard label="Filed"     value={filed}     tone="success" />
+              </StatGrid>
+            )}
             {severe.length > 0 && (
               <EscalationBanner>
                 <AlertTriangle />
@@ -450,13 +402,7 @@ export function CompliancePage() {
                 <Select
                   value={statusFilter}
                   onChange={setStatusFilter}
-                  options={[
-                    { value: 'all',      label: 'All Statuses' },
-                    { value: 'upcoming', label: 'Upcoming' },
-                    { value: 'due',      label: 'Due Today' },
-                    { value: 'overdue',  label: 'Overdue' },
-                    { value: 'filed',    label: 'Filed' },
-                  ]}
+                  options={COMPLIANCE_STATUS_FILTER_OPTIONS}
                   aria-label="Status filter"
                 />
               </div>
@@ -465,7 +411,7 @@ export function CompliancePage() {
                 <Select
                   value={typeFilter}
                   onChange={setTypeFilter}
-                  options={COMPLIANCE_TYPES}
+                  options={COMPLIANCE_TYPE_OPTIONS}
                   aria-label="Compliance type filter"
                 />
               </div>
@@ -553,13 +499,7 @@ export function CompliancePage() {
                         <Select
                           value={e.status}
                           onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
-                          options={[
-                            { value: 'upcoming', label: 'Upcoming' },
-                            { value: 'due',      label: 'Due Today' },
-                            { value: 'overdue',  label: 'Overdue' },
-                            { value: 'filed',    label: 'Filed ✓' },
-                            { value: 'na',       label: 'N/A' },
-                          ]}
+                          options={COMPLIANCE_STATUS_ROW_OPTIONS}
                           aria-label="Compliance event status"
                           size="sm"
                           fullWidth={false}
@@ -629,13 +569,7 @@ function NoticesTab() {
             <Select
               value={statusFilter}
               onChange={setStatusFilter}
-              options={[
-                { value: 'all',         label: 'All Notices' },
-                { value: 'open',        label: 'Open' },
-                { value: 'in_progress', label: 'In Progress' },
-                { value: 'responded',   label: 'Responded' },
-                { value: 'closed',      label: 'Closed' },
-              ]}
+              options={NOTICE_STATUS_OPTIONS}
               aria-label="Notice status"
             />
           </div>

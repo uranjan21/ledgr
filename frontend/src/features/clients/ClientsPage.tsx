@@ -17,6 +17,12 @@ import {
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { Client } from '@/types';
+import {
+  CLIENT_STATUS_OPTIONS,
+  PRIORITY_FILTER_OPTIONS,
+  GST_FREQ_FILTER_OPTIONS,
+  GST_FREQ_EDIT_OPTIONS,
+} from '@/lib/selectIcons';
 
 /* ── Constants ──────────────────────────────────────────────────────── */
 
@@ -114,6 +120,7 @@ const CardLink = styled(Link)`
   text-decoration: none;
   color: inherit;
   display: block;
+  height: 100%;
 `;
 
 const ClientHead = styled.div`
@@ -167,6 +174,7 @@ const TagRow = styled.div`
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  margin-top: auto;
 `;
 
 /* ── Wizard chrome ──────────────────────────────────────────────────── */
@@ -424,12 +432,7 @@ export function ClientsPage() {
             <Select
               value={statusFilter}
               onChange={setStatusFilter}
-              options={[
-                { value: 'all',        label: 'All statuses' },
-                { value: 'active',     label: 'Active' },
-                { value: 'dormant',    label: 'Dormant' },
-                { value: 'offboarded', label: 'Offboarded' },
-              ]}
+              options={CLIENT_STATUS_OPTIONS}
               aria-label="Status filter"
             />
           </div>
@@ -437,12 +440,7 @@ export function ClientsPage() {
             <Select
               value={priorityFilter}
               onChange={setPriorityFilter}
-              options={[
-                { value: 'all',    label: 'All priority' },
-                { value: 'high',   label: 'High' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'low',    label: 'Low' },
-              ]}
+              options={PRIORITY_FILTER_OPTIONS}
               aria-label="Priority filter"
             />
           </div>
@@ -450,12 +448,7 @@ export function ClientsPage() {
             <Select
               value={freqFilter}
               onChange={setFreqFilter}
-              options={[
-                { value: 'all',       label: 'All frequencies' },
-                { value: 'monthly',   label: 'Monthly GST' },
-                { value: 'quarterly', label: 'Quarterly GST' },
-                { value: 'annually',  label: 'Annual GST' },
-              ]}
+              options={GST_FREQ_FILTER_OPTIONS}
               aria-label="GST frequency filter"
             />
           </div>
@@ -486,7 +479,7 @@ export function ClientsPage() {
         <ClientGrid>
           {filtered.map(client => (
             <CardLink key={client.id} to={`/clients/${client.id}`}>
-              <Card interactive>
+              <Card interactive style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <ClientHead>
                   <Stack direction="row" align="center" gap={3} style={{ minWidth: 0, flex: 1 }}>
                     <ClientIcon>
@@ -769,11 +762,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                     <Select
                       value={form.gst_frequency}
                       onChange={(v) => set('gst_frequency', v)}
-                      options={[
-                        { value: 'monthly',   label: 'Monthly — GSTR-3B + GSTR-1' },
-                        { value: 'quarterly', label: 'Quarterly — QRMP scheme' },
-                        { value: 'annually',  label: 'Annually — GSTR-9 only' },
-                      ]}
+                      options={GST_FREQ_EDIT_OPTIONS}
                       placeholder="Select frequency"
                       size="sm"
                     />

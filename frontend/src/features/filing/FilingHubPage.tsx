@@ -11,19 +11,21 @@
  * Post-filing: when status → 'filed', auto-invoice + success message are
  * created server-side. The UI surfaces a success dialog with WhatsApp compose.
  */
-import { useState, useMemo } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled, { keyframes, css } from 'styled-components';
 import {
   Button, Input, Label, Textarea,
   Select, Dialog, Tooltip, Checkbox,
   SegmentedControl, EmptyState, Skeleton, Stack, Badge,
-  PageHeader,
+  PageHeader, Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@ledgr/ui';
 import {
   FileText, Phone, MessageSquare, ExternalLink, Search,
-  CheckCircle2, AlertCircle,
+  CheckCircle2, AlertCircle, Circle, Send as SendIcon,
+  ShieldCheck, Loader2, XCircle,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, X,
+  Upload, Mail, CreditCard, Percent, Building2, Calculator,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
@@ -76,8 +78,8 @@ const STATUS_CONFIG: Record<string, { label: string; tone: FilingStatusTone }> =
   data_requested:     { label: 'Requested',     tone: 'warning' },
   data_received:      { label: 'Data Received', tone: 'info' },
   data_verified:      { label: 'Verified',      tone: 'primary' },
-  filing_in_progress: { label: 'Filing…',      tone: 'accent' },
-  filed:              { label: 'Filed ✓',       tone: 'success' },
+  filing_in_progress: { label: 'Filing…',       tone: 'accent' },
+  filed:              { label: 'Filed',          tone: 'success' },
 };
 
 const NEXT_STATUS: Record<string, string> = {
@@ -99,12 +101,53 @@ function normalizeStatus(s: string): string {
 const DOC_STATUS_CONFIG: Record<string, { label: string }> = {
   not_received:       { label: 'Not Received' },
   partially_received: { label: 'Partial' },
-  received:           { label: 'Received ✓' },
+  received:           { label: 'Received' },
 };
 
 const PRIORITY_TONE: Record<string, 'destructive' | 'warning' | 'success'> = {
   high: 'destructive', medium: 'warning', low: 'success',
 };
+
+/* ── Status option icons ────────────────────────────────────────────── */
+
+const SZ = { width: 12, height: 12, flexShrink: 0 } as const;
+
+/** Lucide icon per filing status value */
+const STATUS_ICON: Record<string, React.ReactElement> = {
+  pending_data:       <Clock      {...SZ} style={{ color: 'var(--ledgr-muted-foreground)' }} />,
+  data_requested:     <SendIcon   {...SZ} style={{ color: 'var(--ledgr-warning)' }} />,
+  data_received:      <FileText   {...SZ} style={{ color: 'var(--ledgr-info)' }} />,
+  data_verified:      <ShieldCheck {...SZ} style={{ color: 'var(--ledgr-primary)' }} />,
+  filing_in_progress: <Loader2    {...SZ} style={{ color: 'var(--ledgr-accent)' }} />,
+  filed:              <CheckCircle2 {...SZ} style={{ color: 'var(--ledgr-success)' }} />,
+};
+
+/** Lucide icon per doc status value */
+const DOC_STATUS_ICON: Record<string, React.ReactElement> = {
+  not_received:       <XCircle    {...SZ} style={{ color: 'var(--ledgr-destructive)' }} />,
+  partially_received: <AlertCircle {...SZ} style={{ color: 'var(--ledgr-warning)' }} />,
+  received:           <CheckCircle2 {...SZ} style={{ color: 'var(--ledgr-success)' }} />,
+};
+
+/** Status options with leading icon — use everywhere instead of inline maps */
+const STATUS_OPTIONS = Object.entries(STATUS_CONFIG).map(([k, v]) => ({
+  value: k,
+  label: v.label,
+  icon: STATUS_ICON[k],
+}));
+
+/** All-statuses filter options (includes 'all' sentinel with no icon) */
+const STATUS_FILTER_OPTIONS = [
+  { value: 'all', label: 'All statuses' },
+  ...STATUS_OPTIONS,
+];
+
+/** Doc status options with leading icon */
+const DOC_STATUS_OPTIONS = Object.entries(DOC_STATUS_CONFIG).map(([k, v]) => ({
+  value: k,
+  label: v.label,
+  icon: DOC_STATUS_ICON[k],
+}));
 
 /* ── Period helpers ─────────────────────────────────────────────────── */
 
@@ -136,74 +179,104 @@ const Shell = styled.div`
   }
 `;
 
-const TabBar = styled.div`
+/* ── Filing Progress Strip ──────────────────────────────────────────── */
+
+const ProgressStrip = styled.div`
   display: flex;
-  gap: ${({ theme }) => theme.spacing[1]};
-  background: ${({ theme }) => theme.color.muted};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.xl};
-  padding: 4px;
-  width: fit-content;
-`;
-
-const TabBtn = styled.button<{ $active: boolean }>`
-  height: 36px;
-  padding: 0 ${({ theme }) => theme.spacing[4]};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  border: none;
-  cursor: pointer;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
-  font-weight: ${({ theme, $active }) => $active ? theme.typography.fontWeight.semibold : theme.typography.fontWeight.medium};
-  background: ${({ theme, $active }) => $active ? theme.color.primary : 'transparent'};
-  color: ${({ theme, $active }) => $active ? theme.color.primaryForeground : theme.color.mutedForeground};
-  box-shadow: ${({ theme, $active }) => $active ? theme.shadow.sm : 'none'};
-  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-
-  &:hover:not([data-active]) {
-    background: ${({ theme }) => theme.color.card};
-    color: ${({ theme }) => theme.color.foreground};
-  }
-  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
-`;
-
-const StatGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: ${({ theme }) => theme.spacing[3]};
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) { grid-template-columns: repeat(4, 1fr); }
-  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) { grid-template-columns: repeat(7, 1fr); }
-`;
-
-const StatBox = styled.div`
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[4]};
   background: ${({ theme }) => theme.color.card};
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  flex-wrap: wrap;
+  min-height: 52px;
 `;
 
-const StatLabel = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  color: ${({ theme }) => theme.color.mutedForeground};
+const FiledKPI = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 64px;
 `;
 
-const StatValue = styled.p<{ $tone: 'neutral'|'muted'|'warning'|'info'|'primary'|'accent'|'success' }>`
-  margin: 0;
+const FiledCount = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.xl};
   font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
   font-variant-numeric: tabular-nums;
-  color: ${({ theme, $tone }) => ({
-    neutral: theme.color.foreground,
-    muted:   theme.color.mutedForeground,
-    warning: theme.color.warning,
-    info:    theme.color.info,
-    primary: theme.color.primary,
-    accent:  theme.color.accent,
-    success: theme.color.success,
-  }[$tone])};
+  color: ${({ theme }) => theme.color.success};
+  line-height: 1;
+`;
+
+const FiledSub = styled.span`
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+`;
+
+const ProgressTrack = styled.div`
+  flex: 1;
+  min-width: 80px;
+  max-width: 180px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+`;
+
+const ProgressBar = styled.div`
+  height: 6px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: 9999px;
+  overflow: hidden;
+`;
+
+const ProgressFill = styled.div<{ $pct: number }>`
+  height: 100%;
+  width: ${({ $pct }) => Math.min($pct, 100)}%;
+  background: ${({ theme }) => theme.color.success};
+  border-radius: 9999px;
+  transition: width 0.3s ease;
+`;
+
+const ProgressPct = styled.span`
+  font-size: 10px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  font-variant-numeric: tabular-nums;
+`;
+
+const StripDivider = styled.div`
+  width: 1px;
+  height: 24px;
+  background: ${({ theme }) => theme.color.border};
+  flex-shrink: 0;
+`;
+
+const StripStat = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  white-space: nowrap;
+`;
+
+const StripDot = styled.span<{ $c: string }>`
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: ${({ $c }) => $c};
+  flex-shrink: 0;
+`;
+
+const StripNum = styled.span`
+  font-variant-numeric: tabular-nums;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  color: ${({ theme }) => theme.color.foreground};
+`;
+
+const StripLbl = styled.span`
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const Toolbar = styled.div`
@@ -456,11 +529,7 @@ const Spinner = styled.span`
 
 /* ── Main Page ──────────────────────────────────────────────────────── */
 
-type FilingTab = 'gst' | 'tds' | 'roc' | 'itr';
-
 export function FilingHubPage() {
-  const [activeTab, setActiveTab] = useState<FilingTab>('gst');
-
   return (
     <Shell>
       <PageHeader
@@ -470,28 +539,33 @@ export function FilingHubPage() {
         subtitle="GST, TDS, ROC, and ITR — all filing workflows in one place."
       />
 
-      <TabBar role="tablist" aria-label="Filing type">
-        {(['gst', 'tds', 'roc', 'itr'] as FilingTab[]).map(tab => (
-          <TabBtn
-            key={tab}
-            role="tab"
-            aria-selected={activeTab === tab}
-            $active={activeTab === tab}
-            onClick={() => setActiveTab(tab)}
-          >
-            {tab === 'gst' ? 'GST' : tab === 'tds' ? 'TDS' : tab === 'roc' ? 'ROC / MCA' : 'ITR / Tax'}
-          </TabBtn>
-        ))}
-      </TabBar>
+      <Tabs defaultValue="gst" variant="underline">
+        <TabsList>
+          <TabsTrigger value="gst">
+            <FileText style={{ width: 14, height: 14 }} />GST
+          </TabsTrigger>
+          <TabsTrigger value="tds">
+            <Percent style={{ width: 14, height: 14 }} />TDS
+          </TabsTrigger>
+          <TabsTrigger value="roc">
+            <Building2 style={{ width: 14, height: 14 }} />ROC / MCA
+          </TabsTrigger>
+          <TabsTrigger value="itr">
+            <Calculator style={{ width: 14, height: 14 }} />ITR / Tax
+          </TabsTrigger>
+        </TabsList>
 
-      {activeTab === 'gst' && <GSTHub />}
-      {activeTab !== 'gst' && (
-        <ComplianceFilingHub
-          filingType={activeTab}
-          config={FILING_TYPE_CONFIG[activeTab]}
-          portalUrl={PORTAL_URLS[activeTab]}
-        />
-      )}
+        <TabsContent value="gst"><GSTHub /></TabsContent>
+        <TabsContent value="tds">
+          <ComplianceFilingHub filingType="tds" config={FILING_TYPE_CONFIG.tds} portalUrl={PORTAL_URLS.tds} />
+        </TabsContent>
+        <TabsContent value="roc">
+          <ComplianceFilingHub filingType="roc" config={FILING_TYPE_CONFIG.roc} portalUrl={PORTAL_URLS.roc} />
+        </TabsContent>
+        <TabsContent value="itr">
+          <ComplianceFilingHub filingType="itr" config={FILING_TYPE_CONFIG.itr} portalUrl={PORTAL_URLS.itr} />
+        </TabsContent>
+      </Tabs>
     </Shell>
   );
 }
@@ -502,6 +576,7 @@ interface FiledSuccessData {
   clientName: string;
   clientMobile: string | null;
   period: string;
+  invoiceId: string;
   invoiceNumber: string;
   invoiceTotal: number;
 }
@@ -512,6 +587,21 @@ function FiledSuccessDialog({
   data: FiledSuccessData | null;
   onClose: () => void;
 }) {
+  const queryClient = useQueryClient();
+  const [paid, setPaid] = useState(false);
+
+  const markPaid = useMutation({
+    mutationFn: () => api.patch(`/invoices/${data!.invoiceId}`, {
+      status: 'paid',
+      paid_on: new Date().toISOString().split('T')[0],
+    }),
+    onSuccess: () => {
+      setPaid(true);
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+
   if (!data) return null;
 
   const waMessage =
@@ -539,29 +629,34 @@ function FiledSuccessDialog({
           <IndianRupee style={{ width: 20, height: 20 }} />
           <div>
             <p style={{ margin: 0, fontWeight: 600, fontSize: 14 }}>Invoice {data.invoiceNumber}</p>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted)' }}>
-              ₹{data.invoiceTotal.toLocaleString('en-IN')} · Status: Draft
+            <p style={{ margin: 0, fontSize: 12, color: paid ? 'var(--ledgr-success)' : 'var(--ledgr-muted-foreground)' }}>
+              ₹{data.invoiceTotal.toLocaleString('en-IN')} · {paid ? '✓ Paid' : 'Draft — awaiting payment'}
             </p>
           </div>
-          <Button
-            as="a"
-            href="/billing"
-            size="sm"
-            variant="outline"
-            style={{ marginLeft: 'auto' }}
-          >
-            View
-          </Button>
+          <Stack direction="row" gap={2} style={{ marginLeft: 'auto' }}>
+            {!paid && (
+              <Button
+                size="sm"
+                variant="outline"
+                startIcon={markPaid.isPending ? <Spinner /> : <CreditCard style={{ width: 14, height: 14 }} />}
+                onClick={() => markPaid.mutate()}
+                disabled={markPaid.isPending}
+              >
+                Mark Paid
+              </Button>
+            )}
+            <Button as="a" href="/billing" size="sm" variant="ghost">View</Button>
+          </Stack>
         </InvoiceBox>
 
         {data.clientMobile ? (
           <Stack gap={1}>
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted)' }}>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
               Send success message to client:
             </p>
             <MsgPreview>{waMessage}</MsgPreview>
             <WhatsAppBtn onClick={openWA}>
-              <MessageSquare /> Open WhatsApp for {data.clientName}
+              <MessageSquare /> Send via WhatsApp to {data.clientName}
             </WhatsAppBtn>
           </Stack>
         ) : (
@@ -571,10 +666,80 @@ function FiledSuccessDialog({
         )}
 
         <Stack direction="row" justify="end">
-          <Button variant="outline" onClick={onClose}>Close</Button>
+          <Button variant="outline" onClick={onClose}>Done</Button>
         </Stack>
       </Stack>
     </Dialog>
+  );
+}
+
+/* ── Filing Progress Strip Component ───────────────────────────────── */
+
+interface ProgressData {
+  total: number;
+  pending_data: number;
+  data_requested: number;
+  data_received: number;
+  data_verified: number;
+  filing_in_progress: number;
+  filed: number;
+}
+
+function FilingProgressStrip({ data }: { data: ProgressData }) {
+  const pct = data.total > 0 ? Math.round((data.filed / data.total) * 100) : 0;
+  return (
+    <ProgressStrip>
+      <FiledKPI>
+        <FiledCount>
+          {data.filed}
+          <span style={{ fontSize: 13, fontWeight: 400, opacity: 0.6 }}>/{data.total}</span>
+        </FiledCount>
+        <FiledSub>Filed</FiledSub>
+      </FiledKPI>
+
+      <ProgressTrack>
+        <ProgressBar><ProgressFill $pct={pct} /></ProgressBar>
+        <ProgressPct>{pct}% complete</ProgressPct>
+      </ProgressTrack>
+
+      <StripDivider />
+
+      {data.pending_data > 0 && (
+        <StripStat>
+          <StripDot $c="var(--ledgr-muted-foreground)" />
+          <StripNum>{data.pending_data}</StripNum>
+          <StripLbl>Pending</StripLbl>
+        </StripStat>
+      )}
+      {data.data_requested > 0 && (
+        <StripStat>
+          <StripDot $c="var(--ledgr-warning)" />
+          <StripNum>{data.data_requested}</StripNum>
+          <StripLbl>Requested</StripLbl>
+        </StripStat>
+      )}
+      {data.data_received > 0 && (
+        <StripStat>
+          <StripDot $c="var(--ledgr-info)" />
+          <StripNum>{data.data_received}</StripNum>
+          <StripLbl>Received</StripLbl>
+        </StripStat>
+      )}
+      {data.data_verified > 0 && (
+        <StripStat>
+          <StripDot $c="var(--ledgr-primary)" />
+          <StripNum>{data.data_verified}</StripNum>
+          <StripLbl>Verified</StripLbl>
+        </StripStat>
+      )}
+      {data.filing_in_progress > 0 && (
+        <StripStat>
+          <StripDot $c="var(--ledgr-accent)" />
+          <StripNum>{data.filing_in_progress}</StripNum>
+          <StripLbl>In Progress</StripLbl>
+        </StripStat>
+      )}
+    </ProgressStrip>
   );
 }
 
@@ -592,6 +757,7 @@ function GSTHub() {
   const [showGenerate, setShowGenerate] = useState(false);
   const [showBulkReminder, setShowBulkReminder] = useState(false);
   const [filedSuccess, setFiledSuccess] = useState<FiledSuccessData | null>(null);
+  const [uploadCycle, setUploadCycle] = useState<GSTFilingCycle | null>(null);
 
   const switchFreq = (f: 'monthly' | 'quarterly' | 'annually') => {
     setActiveFreq(f);
@@ -626,11 +792,12 @@ function GSTHub() {
       queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       // Show success dialog if filing just completed + invoice was auto-created
-      if (data.status === 'filed' && data.auto_invoice_number) {
+      if (data.status === 'filed' && data.auto_invoice_number && data.auto_invoice_id) {
         setFiledSuccess({
           clientName: data.client_name || 'Client',
           clientMobile: data.client_mobile,
           period: data.period,
+          invoiceId: data.auto_invoice_id,
           invoiceNumber: data.auto_invoice_number,
           invoiceTotal: data.auto_invoice_total || 0,
         });
@@ -646,46 +813,36 @@ function GSTHub() {
     },
   });
 
+  const confirmEmail = useMutation({
+    mutationFn: (cycleId: string) => api.post<GSTFilingCycle>(`/gst-filing/${cycleId}/confirm-email`, {
+      confirmation_email_received_at: new Date().toISOString(),
+    }),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      if (data.auto_invoice_number && data.auto_invoice_id) {
+        setFiledSuccess({
+          clientName: data.client_name || 'Client',
+          clientMobile: data.client_mobile,
+          period: data.period,
+          invoiceId: data.auto_invoice_id,
+          invoiceNumber: data.auto_invoice_number,
+          invoiceTotal: data.auto_invoice_total || 0,
+        });
+      }
+    },
+  });
+
   const allSelected = filtered.length > 0 && filtered.every(c => selected.has(c.id));
   const toggleAll  = () => allSelected ? setSelected(new Set()) : setSelected(new Set(filtered.map(c => c.id)));
   const toggleOne  = (id: string) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); };
   const selectedCycles = filtered.filter(c => selected.has(c.id));
 
   return (
-    <>
+    <Stack gap={5}>
       {summary && (
-        <StatGrid>
-          <StatBox><StatLabel>Total</StatLabel><StatValue $tone="neutral">{summary.total}</StatValue></StatBox>
-          <StatBox><StatLabel>Pending Data</StatLabel><StatValue $tone="muted">{summary.pending_data}</StatValue></StatBox>
-          <StatBox><StatLabel>Requested</StatLabel><StatValue $tone="warning">{summary.data_requested}</StatValue></StatBox>
-          <StatBox><StatLabel>Received</StatLabel><StatValue $tone="info">{summary.data_received}</StatValue></StatBox>
-          <StatBox><StatLabel>Verified</StatLabel><StatValue $tone="primary">{summary.data_verified}</StatValue></StatBox>
-          <StatBox><StatLabel>In Progress</StatLabel><StatValue $tone="accent">{summary.filing_in_progress}</StatValue></StatBox>
-          <StatBox><StatLabel>Filed ✓</StatLabel><StatValue $tone="success">{summary.filed}</StatValue></StatBox>
-        </StatGrid>
+        <FilingProgressStrip data={summary} />
       )}
-
-      <Toolbar>
-        <SegmentedControl
-          value={activeFreq}
-          onChange={(v) => switchFreq(v as typeof activeFreq)}
-          aria-label="Filing frequency"
-          options={[
-            { value: 'monthly',   label: 'Monthly' },
-            { value: 'quarterly', label: 'Quarterly' },
-            { value: 'annually',  label: 'Annually' },
-          ]}
-        />
-        <Stack direction="row" align="center" gap={2}>
-          <Label style={{ fontSize: 11, color: 'var(--ledgr-muted)' }}>Period</Label>
-          <div style={{ width: 128 }}>
-            <Input value={period} onChange={e => setPeriod(e.target.value)} placeholder="2026-01" />
-          </div>
-        </Stack>
-        <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)} style={{ marginLeft: 'auto' }}>
-          Generate Cycles
-        </Button>
-      </Toolbar>
 
       <Toolbar>
         <SearchWrap>
@@ -697,28 +854,46 @@ function GSTHub() {
             style={{ paddingLeft: 36 }}
           />
         </SearchWrap>
-        <div style={{ width: 160 }}>
-          <Select
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))]}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', flexWrap: 'wrap' }}>
+          <SegmentedControl
+            value={activeFreq}
+            onChange={(v) => switchFreq(v as typeof activeFreq)}
+            aria-label="Filing frequency"
+            options={[
+              { value: 'monthly',   label: 'Monthly' },
+              { value: 'quarterly', label: 'Quarterly' },
+              { value: 'annually',  label: 'Annually' },
+            ]}
           />
+          <div style={{ width: 124 }}>
+            <Input value={period} onChange={e => setPeriod(e.target.value)} placeholder="2026-01" />
+          </div>
+          <div style={{ width: 156 }}>
+            <Select
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={STATUS_FILTER_OPTIONS}
+            />
+          </div>
+          <div style={{ width: 140 }}>
+            <Select
+              value={priorityFilter}
+              onChange={setPriorityFilter}
+              options={[{ value: 'all', label: 'All priority' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]}
+            />
+          </div>
+          {selected.size > 0 && (
+            <SelectedBar>
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
+              <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>
+                Bulk Reminder
+              </Button>
+            </SelectedBar>
+          )}
+          <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)} style={{ flexShrink: 0 }}>
+            Generate Cycles
+          </Button>
         </div>
-        <div style={{ width: 144 }}>
-          <Select
-            value={priorityFilter}
-            onChange={setPriorityFilter}
-            options={[{ value: 'all', label: 'All priority' }, { value: 'high', label: 'High' }, { value: 'medium', label: 'Medium' }, { value: 'low', label: 'Low' }]}
-          />
-        </div>
-        {selected.size > 0 && (
-          <SelectedBar>
-            <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
-            <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>
-              Bulk Reminder
-            </Button>
-          </SelectedBar>
-        )}
       </Toolbar>
 
       <TableShell>
@@ -754,6 +929,8 @@ function GSTHub() {
                   onStatusChange={status => updateCycle.mutate({ id: cycle.id, status })}
                   onDocStatusChange={doc_status => updateCycle.mutate({ id: cycle.id, doc_status })}
                   onOpenPortal={() => openPortal.mutate(cycle.id)}
+                  onConfirmEmail={() => confirmEmail.mutate(cycle.id)}
+                  onUploadDoc={() => setUploadCycle(cycle)}
                 />
               ))}
             </div>
@@ -795,19 +972,28 @@ function GSTHub() {
         defaultTemplate={GST_DEFAULT_TEMPLATE}
       />
 
+      <DocUploadDialog
+        cycle={uploadCycle}
+        onClose={() => setUploadCycle(null)}
+        onUploaded={() => {
+          queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+          setUploadCycle(null);
+        }}
+      />
+
       <FiledSuccessDialog data={filedSuccess} onClose={() => setFiledSuccess(null)} />
-    </>
+    </Stack>
   );
 }
 
 /* ── GST Cycle Row ──────────────────────────────────────────────────── */
 
 function GSTCycleRow({
-  cycle, selected, onToggle, onStatusChange, onDocStatusChange, onOpenPortal,
+  cycle, selected, onToggle, onStatusChange, onDocStatusChange, onOpenPortal, onConfirmEmail, onUploadDoc,
 }: {
   cycle: GSTFilingCycle; selected: boolean; onToggle: () => void;
   onStatusChange: (s: string) => void; onDocStatusChange: (s: string) => void;
-  onOpenPortal: () => void;
+  onOpenPortal: () => void; onConfirmEmail: () => void; onUploadDoc: () => void;
 }) {
   return (
     <TableRow $selected={selected} $cols={GST_COLS}>
@@ -825,7 +1011,7 @@ function GSTCycleRow({
         <Select
           value={cycle.doc_status}
           onChange={onDocStatusChange}
-          options={Object.entries(DOC_STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))}
+          options={DOC_STATUS_OPTIONS}
           size="sm" fullWidth={false}
         />
       </div>
@@ -833,7 +1019,7 @@ function GSTCycleRow({
         <Select
           value={cycle.status}
           onChange={onStatusChange}
-          options={Object.entries(STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))}
+          options={STATUS_OPTIONS}
           size="sm" fullWidth={false}
         />
       </div>
@@ -848,7 +1034,14 @@ function GSTCycleRow({
             </ActionBtn>
           </Tooltip>
         )}
-        {cycle.client_mobile && (
+        {cycle.status === 'filing_in_progress' && (
+          <Tooltip content="Confirm portal email received → mark filed">
+            <ActionBtn $tone="success" onClick={onConfirmEmail} aria-label="Confirm email received">
+              <Mail />
+            </ActionBtn>
+          </Tooltip>
+        )}
+        {cycle.client_mobile && cycle.status !== 'filed' && (
           <Tooltip content="Send WhatsApp reminder">
             <ActionBtn
               as="a"
@@ -860,6 +1053,11 @@ function GSTCycleRow({
             </ActionBtn>
           </Tooltip>
         )}
+        <Tooltip content="Upload document for this cycle">
+          <ActionBtn $tone="primary" onClick={onUploadDoc} aria-label="Upload document">
+            <Upload />
+          </ActionBtn>
+        </Tooltip>
         {['data_verified', 'filing_in_progress'].includes(cycle.status) && (
           <Tooltip content="Open GST Portal">
             <ActionBtn $tone="warning" onClick={onOpenPortal}><ExternalLink /></ActionBtn>
@@ -921,19 +1119,17 @@ function ComplianceFilingHub({
   const selectedEvents = filtered.filter(e => selected.has(e.id));
 
   return (
-    <>
-      <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted)' }}>{config.description}</p>
-
+    <Stack gap={5}>
       {events.length > 0 && (
-        <StatGrid>
-          <StatBox><StatLabel>Total</StatLabel><StatValue $tone="neutral">{events.length}</StatValue></StatBox>
-          <StatBox><StatLabel>Pending Data</StatLabel><StatValue $tone="muted">{summary.pending_data || 0}</StatValue></StatBox>
-          <StatBox><StatLabel>Requested</StatLabel><StatValue $tone="warning">{summary.data_requested || 0}</StatValue></StatBox>
-          <StatBox><StatLabel>Received</StatLabel><StatValue $tone="info">{summary.data_received || 0}</StatValue></StatBox>
-          <StatBox><StatLabel>Verified</StatLabel><StatValue $tone="primary">{summary.data_verified || 0}</StatValue></StatBox>
-          <StatBox><StatLabel>In Progress</StatLabel><StatValue $tone="accent">{summary.filing_in_progress || 0}</StatValue></StatBox>
-          <StatBox><StatLabel>Filed ✓</StatLabel><StatValue $tone="success">{summary.filed || 0}</StatValue></StatBox>
-        </StatGrid>
+        <FilingProgressStrip data={{
+          total: events.length,
+          pending_data: summary.pending_data || 0,
+          data_requested: summary.data_requested || 0,
+          data_received: summary.data_received || 0,
+          data_verified: summary.data_verified || 0,
+          filing_in_progress: summary.filing_in_progress || 0,
+          filed: summary.filed || 0,
+        }} />
       )}
 
       <Toolbar>
@@ -941,26 +1137,22 @@ function ComplianceFilingHub({
           <SearchIcon aria-hidden="true" />
           <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search client or filing…" style={{ paddingLeft: 36 }} />
         </SearchWrap>
-        <div style={{ width: 160 }}>
-          <Select
-            value={statusFilter}
-            onChange={setStatusFilter}
-            options={[{ value: 'all', label: 'All statuses' }, ...Object.entries(STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))]}
-          />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginLeft: 'auto', flexWrap: 'wrap' }}>
+          <div style={{ width: 160 }}>
+            <Select
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={STATUS_FILTER_OPTIONS}
+            />
+          </div>
+          {selected.size > 0 && (
+            <SelectedBar>
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
+              <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>Bulk Reminder</Button>
+            </SelectedBar>
+          )}
         </div>
-        {selected.size > 0 && (
-          <SelectedBar>
-            <span style={{ fontSize: 12, color: 'var(--ledgr-muted)' }}>{selected.size} selected</span>
-            <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>Bulk Reminder</Button>
-          </SelectedBar>
-        )}
       </Toolbar>
-
-      <InfoNote>
-        <strong>Tip:</strong> These records come from client compliance profiles. To add more,
-        generate deadlines from the <a href="/compliance" style={{ color: 'inherit', fontWeight: 600 }}>Compliance</a> page.
-        Status updates here are tracked in the client's timeline.
-      </InfoNote>
 
       <TableShell>
         <TableScroll>
@@ -1027,7 +1219,7 @@ function ComplianceFilingHub({
         templateVars={['{client_name}', '{period}', '{return_type}']}
         defaultTemplate={COMP_DEFAULT_TEMPLATE}
       />
-    </>
+    </Stack>
   );
 }
 
@@ -1057,7 +1249,7 @@ function ComplianceRow({
         <Select
           value={displayStatus}
           onChange={onStatusChange}
-          options={Object.entries(STATUS_CONFIG).map(([k, v]) => ({ value: k, label: v.label }))}
+          options={STATUS_OPTIONS}
           size="sm" fullWidth={false}
         />
       </div>
@@ -1086,6 +1278,107 @@ function ComplianceRow({
         {displayStatus === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
       </ActionsCell>
     </TableRow>
+  );
+}
+
+/* ── Doc Upload Dialog ──────────────────────────────────────────────── */
+
+function DocUploadDialog({
+  cycle, onClose, onUploaded,
+}: {
+  cycle: GSTFilingCycle | null;
+  onClose: () => void;
+  onUploaded: () => void;
+}) {
+  const [file, setFile] = useState<File | null>(null);
+  const [docClass, setDocClass] = useState('gst_document');
+  const [notes, setNotes] = useState('');
+  const [done, setDone] = useState(false);
+
+  const upload = useMutation({
+    mutationFn: async () => {
+      if (!file || !cycle) throw new Error('No file');
+      const fd = new FormData();
+      fd.append('file', file);
+      fd.append('client_id', cycle.client_id);
+      fd.append('doc_class', docClass);
+      const doc = await api.upload<{ id: string }>('/documents', fd);
+      await api.post(`/gst-filing/${cycle.id}/link-document`, {
+        document_id: doc.id,
+        is_relevant: true,
+        notes: notes || null,
+      });
+      return doc;
+    },
+    onSuccess: () => setDone(true),
+  });
+
+  if (!cycle) return null;
+
+  return (
+    <Dialog open={!!cycle} onOpenChange={onClose} title={<Stack direction="row" align="center" gap={2}><Upload style={{ width: 18, height: 18 }} />Upload Document — {cycle.client_name}</Stack>} size="sm">
+      {done ? (
+        <Stack gap={4}>
+          <SuccessBanner>
+            <CheckCircle2 />
+            <strong>Document uploaded and linked to this cycle.</strong>
+          </SuccessBanner>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" onClick={onClose}>Close</Button>
+            <Button onClick={() => { setFile(null); setDone(false); }}>Upload Another</Button>
+          </Stack>
+        </Stack>
+      ) : (
+        <Stack gap={4}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>
+            Uploading for <strong>{cycle.client_name}</strong> · Period: {cycle.period}
+          </p>
+          <Stack gap={1}>
+            <Label>File</Label>
+            <input
+              type="file"
+              accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.csv,.docx"
+              onChange={e => setFile(e.target.files?.[0] ?? null)}
+              style={{ fontSize: 13 }}
+            />
+          </Stack>
+          <Stack gap={1}>
+            <Label>Document Type</Label>
+            <Select
+              value={docClass}
+              onChange={setDocClass}
+              options={[
+                { value: 'gst_document', label: 'GST Document' },
+                { value: 'invoice', label: 'Sales Invoice' },
+                { value: 'purchase_bill', label: 'Purchase Bill' },
+                { value: 'bank_statement', label: 'Bank Statement' },
+                { value: 'other', label: 'Other' },
+              ]}
+            />
+          </Stack>
+          <Stack gap={1}>
+            <Label>Notes (optional)</Label>
+            <Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. Sales register for April 2026" />
+          </Stack>
+          {upload.isError && (
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-destructive)' }}>
+              Upload failed. Please try again.
+            </p>
+          )}
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" onClick={onClose}>Cancel</Button>
+            <Button
+              loading={upload.isPending}
+              startIcon={upload.isPending ? undefined : <Upload style={{ width: 14, height: 14 }} />}
+              onClick={() => upload.mutate()}
+              disabled={!file || upload.isPending}
+            >
+              Upload & Link
+            </Button>
+          </Stack>
+        </Stack>
+      )}
+    </Dialog>
   );
 }
 
