@@ -142,6 +142,12 @@ class CycleAssignment(BaseModel):
     assigned_to: UUID | None = None
 
 
+class LinkDocumentRequest(BaseModel):
+    document_id: UUID
+    is_relevant: bool = True
+    notes: str | None = None
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 async def _enrich(cycle: GSTFilingCycle, session: AsyncSession) -> CycleRead:
@@ -257,26 +263,35 @@ async def list_cycles(
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
 ):
-    q = select(GSTFilingCycle).where(GSTFilingCycle.firm_id == firm_id)
+    # JOIN Client in one query — avoids the N+1 that existed when _enrich()
+    # was called inside a for-loop (one SELECT per cycle).
+    q = (
+        select(GSTFilingCycle, Client.name, Client.mobile, Client.priority)
+        .join(Client, GSTFilingCycle.client_id == Client.id)
+        .where(GSTFilingCycle.firm_id == firm_id)
+    )
     if period:
         q = q.where(GSTFilingCycle.period == period)
     if frequency:
         q = q.where(GSTFilingCycle.frequency == frequency)
     if status:
         q = q.where(GSTFilingCycle.status == status)
+    if priority:
+        q = q.where(Client.priority == priority)
 
     result = await session.execute(q)
-    cycles = result.scalars().all()
+    rows = result.all()
 
-    # Filter by client priority if requested
-    enriched = []
-    for c in cycles:
-        r = await _enrich(c, session)
-        if priority and r.client_priority != priority:
-            continue
-        enriched.append(r)
+    enriched = [
+        CycleRead(
+            **cycle.model_dump(),
+            client_name=client_name,
+            client_mobile=client_mobile,
+            client_priority=client_priority or "medium",
+        )
+        for cycle, client_name, client_mobile, client_priority in rows
+    ]
 
-    # Sort: high priority first, then by period
     priority_order = {"high": 0, "medium": 1, "low": 2}
     enriched.sort(key=lambda x: (priority_order.get(x.client_priority, 1), x.client_name or ""))
     return enriched
@@ -587,9 +602,10 @@ async def assign_filing(
 @router.post("/{cycle_id}/link-document", response_model=dict)
 async def link_document(
     cycle_id: UUID,
-    body: dict,  # {document_id, is_relevant, notes}
+    body: LinkDocumentRequest,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    _user: User = Depends(get_current_user),
 ):
     """Link a document to filing cycle."""
     cycle = await session.get(GSTFilingCycle, cycle_id)
@@ -599,9 +615,9 @@ async def link_document(
     link = CycleDocumentLink(
         firm_id=firm_id,
         cycle_id=cycle_id,
-        document_id=body.get("document_id"),
-        is_relevant=body.get("is_relevant", True),
-        notes=body.get("notes"),
+        document_id=body.document_id,
+        is_relevant=body.is_relevant,
+        notes=body.notes,
     )
     session.add(link)
 
@@ -616,7 +632,7 @@ async def link_document(
     return {"status": "linked"}
 
 
-@router.get("/{cycle_id}/escalation-pending", response_model=list[CycleRead])
+@router.get("/escalation-pending", response_model=list[CycleRead])
 async def get_escalation_pending(
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),

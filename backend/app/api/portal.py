@@ -6,11 +6,12 @@ The :id is the client's UUID from our database.
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
+from app.core.rate_limit import RateLimiter, rate_limit_dep
 from app.models.client import Client
 from app.models.compliance import ComplianceEvent
 from app.models.document import Document
@@ -18,7 +19,14 @@ from app.models.firm import Firm
 from app.models.invoice import Invoice
 from app.models.user import User
 
-router = APIRouter(prefix="/portal", tags=["portal"])
+# Portal is unauthenticated — apply a strict IP-based rate limit to every route
+# to prevent enumeration and upload abuse.
+_portal_limiter = RateLimiter(max_calls=30, period_seconds=60)
+_portal_upload_limiter = RateLimiter(max_calls=5, period_seconds=60)
+_portal_rate_limit = Depends(rate_limit_dep(_portal_limiter))
+_portal_upload_rate_limit = Depends(rate_limit_dep(_portal_upload_limiter))
+
+router = APIRouter(prefix="/portal", tags=["portal"], dependencies=[_portal_rate_limit])
 
 
 def _serialize_date(d) -> str | None:
@@ -84,7 +92,7 @@ async def portal_documents(
     ]
 
 
-@router.post("/{client_id}/documents")
+@router.post("/{client_id}/documents", dependencies=[_portal_upload_rate_limit])
 async def portal_upload_document(
     client_id: UUID,
     file: UploadFile = File(...),

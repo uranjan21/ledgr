@@ -1,19 +1,19 @@
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, Field
 
 
 class FirmRegister(BaseModel):
-    firm_name: str
-    ca_name: str
+    firm_name: str = Field(..., min_length=1, max_length=255)
+    ca_name: str = Field(..., min_length=1, max_length=255)
     email: EmailStr
-    password: str
-    membership_no: str | None = None
+    password: str = Field(..., min_length=8, max_length=128)
+    membership_no: str | None = Field(default=None, max_length=50)
     # If an invite_token is provided the new user joins the existing firm instead of creating one
     invite_token: str | None = None
 
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    password: str = Field(..., min_length=1, max_length=128)
 
 
 class TokenResponse(BaseModel):

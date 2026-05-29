@@ -31,15 +31,26 @@ async def list_clients(
     result = await session.execute(q)
     clients = result.scalars().all()
 
-    reads = []
-    for c in clients:
-        cp_result = await session.execute(select(ComplianceProfile).where(ComplianceProfile.client_id == c.id))
-        cp = cp_result.scalar_one_or_none()
-        reads.append(ClientRead(
+    if not clients:
+        return []
+
+    # Fetch all compliance profiles in ONE query instead of one per client (N+1).
+    client_ids = [c.id for c in clients]
+    cp_result = await session.execute(
+        select(ComplianceProfile).where(ComplianceProfile.client_id.in_(client_ids))
+    )
+    cp_by_client = {cp.client_id: cp for cp in cp_result.scalars().all()}
+
+    return [
+        ClientRead(
             **c.model_dump(),
-            compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,
-        ))
-    return reads
+            compliance_profile=(
+                ComplianceProfileRead(**cp_by_client[c.id].model_dump())
+                if c.id in cp_by_client else None
+            ),
+        )
+        for c in clients
+    ]
 
 
 @router.post("", response_model=ClientRead, status_code=status.HTTP_201_CREATED)

@@ -188,10 +188,11 @@ async def extract_doc(
         raise HTTPException(status_code=404, detail="Document not found")
 
     file_content = b""
-    if doc.storage_path.startswith("local/"):
-        local_path = Path("storage") / doc.storage_path.removeprefix("local/")
-        if local_path.exists():
-            file_content = local_path.read_bytes()
+    # Support both "local/<path>" (portal uploads) and plain "<path>" (direct uploads)
+    raw_path = doc.storage_path.removeprefix("local/") if doc.storage_path.startswith("local/") else doc.storage_path
+    local_path = Path("storage") / raw_path
+    if local_path.exists():
+        file_content = local_path.read_bytes()
     else:
         try:
             from supabase import create_client

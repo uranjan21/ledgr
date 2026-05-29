@@ -648,7 +648,7 @@ export function ClientDetailPage() {
                 icon={<FileText />}
                 title="No documents yet"
                 description="Upload from the Documents page; files tagged to this client will appear here."
-                action={{ label: 'Go to Documents', onClick: () => navigate('/documents') }}
+                action={<Button variant="outline" size="sm" onClick={() => navigate('/documents')}>Go to Documents</Button>}
               />
             ) : (
               <Stack gap={0}>

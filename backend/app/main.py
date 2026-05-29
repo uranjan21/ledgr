@@ -1,8 +1,9 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Header, status
+from fastapi import FastAPI, HTTPException, Header, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
 from app.core.database import init_db, get_session
@@ -34,6 +35,23 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Ledgr API", version="1.0.0", lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch-all: log the real error server-side, return a clean 500 to the client.
+
+    Without this, FastAPI's default handler returns the full stack trace in the
+    response body — leaking internal file paths, query details, and library versions.
+    """
+    logger.exception(
+        "Unhandled exception on %s %s", request.method, request.url.path, exc_info=exc
+    )
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An unexpected error occurred. Please try again later."},
+    )
+
 
 app.add_middleware(
     CORSMiddleware,

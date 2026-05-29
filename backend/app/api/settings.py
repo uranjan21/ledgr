@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id, require_owner
+from app.core.deps import get_current_user, get_firm_id, require_maintainer_plus, require_owner
 from app.models.audit_log import AuditLog
 from app.models.automation_rule import AutomationRule
 from app.models.client import Client
@@ -77,13 +77,28 @@ async def _delete_storage_objects(documents: list[Document]) -> None:
         return
 
 
+def _firm_response(firm: Firm) -> dict:
+    """Whitelist the fields exposed by firm endpoints — never return a raw ORM object."""
+    return {
+        "id": str(firm.id),
+        "name": firm.name,
+        "ca_name": firm.ca_name,
+        "membership_no": firm.membership_no,
+        "gstin": firm.gstin,
+        "address": firm.address,
+        "created_at": firm.created_at.isoformat() if firm.created_at else None,
+    }
+
+
 @router.get("/firm")
 async def get_firm(
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
 ):
     firm = await session.get(Firm, firm_id)
-    return firm
+    if not firm:
+        raise HTTPException(status_code=404, detail="Firm not found")
+    return _firm_response(firm)
 
 
 @router.patch("/firm")
@@ -101,7 +116,7 @@ async def update_firm(
     session.add(firm)
     await session.commit()
     await session.refresh(firm)
-    return firm
+    return _firm_response(firm)
 
 
 @router.get("/staff", response_model=list[dict])
@@ -180,7 +195,7 @@ async def archive_client(
     body: ArchiveClientRequest,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_maintainer_plus),
 ):
     client = await session.get(Client, client_id)
     if not client or client.firm_id != firm_id:

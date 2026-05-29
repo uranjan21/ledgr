@@ -17,17 +17,7 @@ from app.schemas.task import TaskCreate, TaskRead, TaskUpdate
 
 router = APIRouter(prefix="/tasks", tags=["tasks"])
 
-
-async def _enrich_task(session: AsyncSession, task: Task) -> TaskRead:
-    client_name = None
-    if task.client_id:
-        client = await session.get(Client, task.client_id)
-        client_name = client.name if client else None
-    project_name = None
-    if task.project_id:
-        proj = await session.get(Project, task.project_id)
-        project_name = proj.name if proj else None
-    return TaskRead(**task.model_dump(), client_name=client_name, project_name=project_name)
+_MAX_TASKS = 500  # hard cap — prevents full-table reads on large firms
 
 
 @router.get("", response_model=list[TaskRead])
@@ -39,11 +29,17 @@ async def list_tasks(
     assignee_id: UUID | None = None,
     my_tasks: bool = False,
     backlog: bool = False,
+    limit: int = 200,
+    offset: int = 0,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
-    q = select(Task).where(Task.firm_id == firm_id)
+    limit = min(limit, _MAX_TASKS)
+    q = select(Task, Client.name.label("client_name"), Project.name.label("project_name")) \
+        .outerjoin(Client, Task.client_id == Client.id) \
+        .outerjoin(Project, Task.project_id == Project.id) \
+        .where(Task.firm_id == firm_id)
     if client_id:
         q = q.where(Task.client_id == client_id)
     if project_id:
@@ -59,10 +55,12 @@ async def list_tasks(
     if backlog:
         from datetime import date
         q = q.where(Task.due_date < date.today(), Task.status != "done")
-    q = q.order_by(Task.position.asc(), Task.due_date.asc().nulls_last())
+    q = q.order_by(Task.position.asc(), Task.due_date.asc().nulls_last()).limit(limit).offset(offset)
     result = await session.execute(q)
-    tasks = result.scalars().all()
-    return [await _enrich_task(session, t) for t in tasks]
+    return [
+        TaskRead(**task.model_dump(), client_name=client_name, project_name=project_name)
+        for task, client_name, project_name in result.all()
+    ]
 
 
 @router.post("", response_model=TaskRead, status_code=201)

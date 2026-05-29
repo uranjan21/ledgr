@@ -126,9 +126,12 @@ async def get_staff_stats(
         )
     )).scalar() or 0
 
+    # Filter to this user's activity only — the firm_id filter alone would
+    # return the entire firm's timeline, leaking every client interaction to
+    # whoever is viewing one staff member's stats page.
     timeline = await session.execute(
         select(TimelineEntry)
-        .where(TimelineEntry.firm_id == firm_id)
+        .where(TimelineEntry.firm_id == firm_id, TimelineEntry.created_by == user_id)
         .order_by(TimelineEntry.created_at.desc())
         .limit(50)
     )
@@ -149,28 +152,40 @@ async def payment_overview(
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
 ):
+    """Payment overview — single query via GROUP BY instead of N+1 per client."""
+    from collections import defaultdict
     from app.models.client import Client
-    result = await session.execute(
-        select(Client).where(Client.firm_id == firm_id, Client.is_archived == False)
+    from sqlalchemy import case
+
+    # Fetch all invoices for the firm in one query, join client name
+    inv_result = await session.execute(
+        select(Invoice, Client.name)
+        .join(Client, Invoice.client_id == Client.id)
+        .where(Invoice.firm_id == firm_id, Client.is_archived == False)
     )
-    clients = result.scalars().all()
+    rows = inv_result.all()
 
-    overview = []
-    for client in clients:
-        invoices = await session.execute(
-            select(Invoice).where(Invoice.firm_id == firm_id, Invoice.client_id == client.id)
-        )
-        invs = invoices.scalars().all()
-        total_billed = sum(i.total for i in invs)
-        total_paid = sum(i.total for i in invs if i.status == "paid")
-        total_outstanding = sum(i.total for i in invs if i.status in ("sent", "overdue"))
-        overview.append({
-            "client_id": str(client.id),
-            "client_name": client.name,
-            "total_billed": total_billed,
-            "total_paid": total_paid,
-            "total_outstanding": total_outstanding,
-            "invoice_count": len(invs),
-        })
+    # Aggregate in Python — avoids complex GROUP BY with conditional sums
+    agg: dict[str, dict] = defaultdict(lambda: {
+        "client_name": "",
+        "total_billed": 0.0,
+        "total_paid": 0.0,
+        "total_outstanding": 0.0,
+        "invoice_count": 0,
+    })
+    for inv, client_name in rows:
+        key = str(inv.client_id)
+        a = agg[key]
+        a["client_name"] = client_name
+        a["total_billed"] += inv.total
+        a["invoice_count"] += 1
+        if inv.status == "paid":
+            a["total_paid"] += inv.total
+        if inv.status in ("sent", "overdue"):
+            a["total_outstanding"] += inv.total
 
+    overview = [
+        {"client_id": cid, **data}
+        for cid, data in agg.items()
+    ]
     return sorted(overview, key=lambda x: x["total_outstanding"], reverse=True)
