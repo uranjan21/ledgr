@@ -11,13 +11,14 @@ import {
   Dialog, PageHeader, EmptyState, Skeleton, Stack, Badge,
 } from '@ledgr/ui';
 import {
-  Plus, Search, Building2, User as UserIcon, Phone, Mail, CheckCircle2,
+  Plus, Building2, User as UserIcon, Phone, Mail, CheckCircle2,
   ChevronRight, ChevronLeft, Info, FileCheck, Receipt, BarChart2, FileText,
   ShieldCheck, Users, AlertCircle, Trash2, ClipboardList,
 } from 'lucide-react';
 import { Textarea } from '@ledgr/ui';
 import { api } from '@/api/client';
 import type { Client } from '@/types';
+import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import {
   CLIENT_STATUS_OPTIONS,
   PRIORITY_FILTER_OPTIONS,
@@ -168,40 +169,6 @@ const Shell = styled.div`
     padding: ${({ theme }) => theme.spacing[6]};
     gap: ${({ theme }) => theme.spacing[6]};
   }
-`;
-
-const FilterBar = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[2]};
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-`;
-
-const SearchWrap = styled.div`
-  position: relative;
-  flex: 1;
-  min-width: 12rem;
-`;
-
-const SearchIcon = styled(Search)`
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 16px;
-  height: 16px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  pointer-events: none;
-`;
-
-const FilterCluster = styled.div`
-  display: flex;
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex-wrap: wrap;
 `;
 
 const ClientGrid = styled.div`
@@ -617,44 +584,13 @@ export function ClientsPage() {
         actions={<Button startIcon={<Plus />} onClick={() => setShowCreate(true)}>Add Client</Button>}
       />
 
-      <FilterBar>
-        <SearchWrap>
-          <SearchIcon aria-hidden="true" />
-          <Input
-            placeholder="Search clients…"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            style={{ paddingLeft: 40 }}
-            aria-label="Search clients"
-          />
-        </SearchWrap>
-        <FilterCluster>
-          <div style={{ width: 128 }}>
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={CLIENT_STATUS_OPTIONS}
-              aria-label="Status filter"
-            />
-          </div>
-          <div style={{ width: 128 }}>
-            <Select
-              value={priorityFilter}
-              onChange={setPriorityFilter}
-              options={PRIORITY_FILTER_OPTIONS}
-              aria-label="Priority filter"
-            />
-          </div>
-          <div style={{ width: 144 }}>
-            <Select
-              value={freqFilter}
-              onChange={setFreqFilter}
-              options={GST_FREQ_FILTER_OPTIONS}
-              aria-label="GST frequency filter"
-            />
-          </div>
-        </FilterCluster>
-      </FilterBar>
+      <CmdBar>
+        <SearchField value={search} onChange={setSearch} placeholder="Search clients…" />
+        <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={CLIENT_STATUS_OPTIONS} />
+        <FilterMenu label="Priority" value={priorityFilter} onChange={setPriorityFilter} options={PRIORITY_FILTER_OPTIONS} />
+        <FilterMenu label="GST" value={freqFilter} onChange={setFreqFilter} options={GST_FREQ_FILTER_OPTIONS} />
+        <ToolbarSpacer />
+      </CmdBar>
 
       {isLoading ? (
         <Stack gap={3}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={120} />)}</Stack>

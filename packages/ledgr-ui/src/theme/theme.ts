@@ -64,13 +64,13 @@ export const lightTheme: Theme = {
   palette,
   radius: radii,
   color: {
-    background:           palette.cream[100],
+    background:           '#f5f4f1', // near-white warm tint — cards still lift, no mud
     foreground:           palette.neutral[900],
     card:                 palette.neutral[0],
     cardForeground:       palette.neutral[900],
     popover:              palette.neutral[0],
     popoverForeground:    palette.neutral[900],
-    muted:                palette.cream[200],
+    muted:                '#e7e2d4', // subtle fills, table headers, zebra
     mutedForeground:      palette.neutral[600],
 
     primary:              palette.teal[700],
@@ -88,8 +88,8 @@ export const lightTheme: Theme = {
     info:                 palette.blue[600],
     infoForeground:       palette.neutral[0],
 
-    border:               palette.cream[300],
-    input:                palette.cream[300],
+    border:               '#d8d3c6', // crisper, de-yellowed hairline
+    input:                '#cfc9ba',
     ring:                 palette.teal[700],
     overlay:              'rgba(8, 39, 32, 0.45)',
   },

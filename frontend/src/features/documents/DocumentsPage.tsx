@@ -6,19 +6,20 @@ import { useState, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
 import {
-  Button, Input, Textarea, Select, Sheet, Tabs, TabsList, TabsTrigger, TabsContent,
+  Button, Textarea, Select, Sheet, Tabs, TabsList, TabsTrigger, TabsContent,
   Badge, Card, EmptyState, Skeleton, Stack, Checkbox, ConfirmDialog,
-  SegmentedControl,
+  SegmentedControl, PageHeader,
 } from '@ledgr/ui';
 import {
-  Upload, FileText, Sparkles, Brain, Trash2, Search, Table,
+  Upload, FileText, Sparkles, Brain, Trash2, Table,
   Code, X, Download, File, ChevronDown, ChevronRight, Edit2,
   Image, FileSpreadsheet, FileType, AlertCircle, CheckCircle2, Clock,
-  ClipboardList, RefreshCw, Plus, Check,
+  ClipboardList, Plus, Check,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { Document as Doc, Client } from '@/types';
 import { useAuth } from '@/lib/auth';
+import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { SelectionToolbar } from './MultiDocAnalysis';
 import { CollectionTracker } from './CollectionTracker';
 
@@ -93,145 +94,10 @@ const Shell = styled.div`
   }
 `;
 
-const Hero = styled.div`
-  position: relative;
-  overflow: hidden;
-  background: linear-gradient(135deg, ${({ theme }) => theme.palette.teal[800]} 0%, ${({ theme }) => theme.palette.teal[700]} 100%);
-  color: ${({ theme }) => theme.color.primaryForeground};
-  border-radius: ${({ theme }) => theme.radii.xl};
-  padding: ${({ theme }) => theme.spacing[6]};
-
-  &::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: radial-gradient(ellipse 60% 40% at 90% 10%, rgba(200, 164, 73, 0.18), transparent);
-    pointer-events: none;
-  }
-`;
-
-const HeroInner = styled.div`
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[3]};
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex-direction: row;
-    align-items: flex-end;
-    justify-content: space-between;
-  }
-`;
-
-const HeroEyebrow = styled.p`
-  margin: 0 0 ${({ theme }) => theme.spacing[2]};
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
-  color: ${({ theme }) => theme.color.accent};
-`;
-
-const HeroTitle = styled.h1`
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize['3xl']};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  color: ${({ theme }) => theme.color.primaryForeground};
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  & svg { width: 28px; height: 28px; color: ${({ theme }) => theme.color.accent}; }
-`;
-
-const HeroSubtitle = styled.p`
-  margin: 4px 0 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  color: ${({ theme }) => theme.palette.teal[100]};
-`;
-
-const AccentButton = styled.button<{ $disabled?: boolean }>`
-  display: inline-flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  padding: 0 ${({ theme }) => theme.spacing[4]};
-  height: 36px;
-  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  background: ${({ theme }) => theme.color.accent};
-  color: ${({ theme }) => theme.palette.gold[900]};
-  border: none;
-  border-radius: ${({ theme }) => theme.radii.md};
-  cursor: pointer;
-  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-  white-space: nowrap;
-
-  &:hover:not(:disabled) { background: ${({ theme }) => theme.palette.gold[400]}; }
-  &:active:not(:disabled) { transform: scale(0.97); }
-  &:disabled { opacity: 0.6; cursor: not-allowed; }
-  & svg { width: 16px; height: 16px; }
-
-  @keyframes spin { to { transform: rotate(360deg); } }
-  &[data-loading="true"] svg { animation: spin 0.8s linear infinite; }
-`;
-
-const HeroControls = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-`;
-
 const HeroSelectWrap = styled.div`
   width: 176px;
-
-  /* Inverse colours so the Select reads on the dark hero */
-  & button[role="combobox"] {
-    background: rgba(255, 255, 255, 0.08);
-    color: ${({ theme }) => theme.color.primaryForeground};
-    border-color: rgba(255, 255, 255, 0.2);
-  }
 `;
 
-const Toolbar = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex-wrap: wrap;
-
-  @media (min-width: 640px) {
-    gap: ${({ theme }) => theme.spacing[3]};
-  }
-`;
-
-const ToolbarDivider = styled.div`
-  width: 1px;
-  height: 20px;
-  background: ${({ theme }) => theme.color.border};
-  flex-shrink: 0;
-  display: none;
-
-  @media (min-width: 640px) {
-    display: block;
-  }
-`;
-
-const SearchWrap = styled.div`
-  position: relative;
-  flex: 1;
-  max-width: 18rem;
-`;
-
-const SearchIcon = styled(Search)`
-  position: absolute;
-  left: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  pointer-events: none;
-`;
 
 const ErrorBanner = styled.div`
   display: flex;
@@ -1219,46 +1085,38 @@ export function DocumentsPage() {
 
   return (
     <Shell>
-      <Hero>
-        <HeroInner>
-          <div>
-            <HeroEyebrow>Document Database</HeroEyebrow>
-            <HeroTitle>
-              <FileText />Documents
-            </HeroTitle>
-            <HeroSubtitle>
-              {selectedClient !== 'all'
-                ? `${docs.length} document${docs.length !== 1 ? 's' : ''} for ${clients.find(c => c.id === selectedClient)?.name ?? 'selected client'}`
-                : `${docs.length} document${docs.length !== 1 ? 's' : ''} across all clients · PDF, images, spreadsheets & more`}
-            </HeroSubtitle>
-          </div>
-          {activeTab === 'documents' && (
-            <HeroControls>
-              <HeroSelectWrap>
-                <Select
-                  value={selectedClient}
-                  onChange={setSelectedClient}
-                  options={[{ value: 'all', label: 'All Clients' }, ...clients.map(c => ({ value: c.id, label: c.name }))]}
-                  placeholder="Select client"
-                  aria-label="Client filter"
-                />
-              </HeroSelectWrap>
-              <input ref={fileRef} type="file" style={{ display: 'none' }} accept="*/*"
-                onChange={e => { if (e.target.files?.[0]) upload.mutate(e.target.files[0]); }} />
-              <AccentButton
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={selectedClient === 'all' || upload.isPending}
-                data-loading={upload.isPending ? 'true' : undefined}
-                title={selectedClient === 'all' ? 'Select a client first' : 'Upload document'}
-              >
-                {upload.isPending ? <RefreshCw /> : <Upload />}
-                {upload.isPending ? 'Uploading…' : 'Upload'}
-              </AccentButton>
-            </HeroControls>
-          )}
-        </HeroInner>
-      </Hero>
+      <PageHeader
+        icon={<FileText />}
+        eyebrow="Document Database"
+        title="Documents"
+        subtitle={selectedClient !== 'all'
+          ? `${docs.length} document${docs.length !== 1 ? 's' : ''} for ${clients.find(c => c.id === selectedClient)?.name ?? 'selected client'}`
+          : `${docs.length} document${docs.length !== 1 ? 's' : ''} across all clients · PDF, images, spreadsheets & more`}
+        actions={activeTab === 'documents' ? (
+          <>
+            <HeroSelectWrap>
+              <Select
+                value={selectedClient}
+                onChange={setSelectedClient}
+                options={[{ value: 'all', label: 'All Clients' }, ...clients.map(c => ({ value: c.id, label: c.name }))]}
+                placeholder="Select client"
+                aria-label="Client filter"
+              />
+            </HeroSelectWrap>
+            <input ref={fileRef} type="file" style={{ display: 'none' }} accept="*/*"
+              onChange={e => { if (e.target.files?.[0]) upload.mutate(e.target.files[0]); }} />
+            <Button
+              startIcon={<Upload />}
+              loading={upload.isPending}
+              onClick={() => fileRef.current?.click()}
+              disabled={selectedClient === 'all' || upload.isPending}
+              title={selectedClient === 'all' ? 'Select a client first' : 'Upload document'}
+            >
+              {upload.isPending ? 'Uploading…' : 'Upload'}
+            </Button>
+          </>
+        ) : undefined}
+      />
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as typeof activeTab)} variant="underline">
         <TabsList>
@@ -1277,33 +1135,21 @@ export function DocumentsPage() {
               <ErrorBanner><AlertCircle />{(upload.error as Error).message}</ErrorBanner>
             )}
 
-            <Toolbar>
-              <SearchWrap>
-                <SearchIcon aria-hidden="true" />
-                <Input
-                  placeholder="Search by filename…"
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  style={{ paddingLeft: 36 }}
-                  aria-label="Search documents"
-                />
-              </SearchWrap>
+            <CmdBar>
+              <SearchField value={search} onChange={setSearch} placeholder="Search by filename…" />
               {docs.length > 0 && (
-                <div style={{ width: 148 }}>
-                  <Select
-                    value={fyFilter}
-                    onChange={setFyFilter}
-                    options={fys.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
-                    placeholder="Financial Year"
-                    aria-label="Financial year filter"
-                  />
-                </div>
+                <FilterMenu
+                  label="Year"
+                  value={fyFilter}
+                  onChange={setFyFilter}
+                  options={fys.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
+                />
               )}
-              <ToolbarDivider />
+              <ToolbarSpacer />
               <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                 {filteredDocs.length}{fyFilter !== 'all' && filteredDocs.length !== docs.length ? ` of ${docs.length}` : ''} doc{filteredDocs.length !== 1 ? 's' : ''}
               </span>
-            </Toolbar>
+            </CmdBar>
 
             {isLoading ? (
               <Stack gap={2}>{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} height={52} />)}</Stack>

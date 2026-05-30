@@ -99,12 +99,12 @@ const TableHeader = styled.div<{ $cols: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted + '60'};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.card};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  letter-spacing: 0.02em;
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
 

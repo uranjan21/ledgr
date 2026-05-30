@@ -11,14 +11,14 @@
  * Post-filing: when status → 'filed', auto-invoice + success message are
  * created server-side. The UI surfaces a success dialog with WhatsApp compose.
  */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useRef, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled, { keyframes, css } from 'styled-components';
 import {
   Button, Input, Label, Textarea,
   Select, Dialog, Tooltip, Checkbox,
-  SegmentedControl, EmptyState, Skeleton, Stack, Badge,
+  EmptyState, Skeleton, Stack, Badge,
   PageHeader, Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@ledgr/ui';
 import {
@@ -26,6 +26,7 @@ import {
   CheckCircle2, AlertCircle, Send as SendIcon,
   ShieldCheck, Loader2, XCircle, Lock,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
+  ChevronDown, Calendar, Check,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
@@ -193,11 +194,6 @@ const STATUS_OPTIONS = Object.entries(STATUS_CONFIG).map(([k, v]) => ({
   icon: STATUS_ICON[k],
 }));
 
-/** All-statuses filter options (includes 'all' sentinel with no icon) */
-const STATUS_FILTER_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  ...STATUS_OPTIONS,
-];
 
 /** Doc status options with leading icon */
 const DOC_STATUS_OPTIONS = Object.entries(DOC_STATUS_CONFIG).map(([k, v]) => ({
@@ -236,133 +232,134 @@ const Shell = styled.div`
   }
 `;
 
-/* ── Filing Progress Strip ──────────────────────────────────────────── */
+/* ── KPI Cards ──────────────────────────────────────────────────────── */
 
-const ProgressStrip = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[4]};
+type KpiTone = 'success' | 'warning' | 'info' | 'primary';
+
+const KPI_TONE_COLOR: Record<KpiTone, string> = {
+  success: 'var(--ledgr-success)',
+  warning: 'var(--ledgr-warning)',
+  info:    'var(--ledgr-info)',
+  primary: 'var(--ledgr-primary)',
+};
+
+/** Joined KPI strip — single card, cells split by hairline borders (matches dashboard WorkStrip) */
+const KpiGrid = styled.div`
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
   background: ${({ theme }) => theme.color.card};
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.lg};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  flex-wrap: wrap;
-  min-height: 52px;
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+  overflow: hidden;
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(2, 1fr);
+  }
 `;
 
-const FiledKPI = styled.div`
+const KpiCard = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  &:last-child { border-right: none; }
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    &:nth-child(2n) { border-right: none; }
+    &:nth-child(-n + 2) { border-bottom: 1px solid ${({ theme }) => theme.color.border}; }
+  }
+`;
+
+const KpiIconTile = styled.div<{ $tone: KpiTone }>`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ $tone }) => KPI_TONE_COLOR[$tone] + '18'};
+  color: ${({ $tone }) => KPI_TONE_COLOR[$tone]};
+  & svg { width: 18px; height: 18px; }
+`;
+
+const KpiBody = styled.div`
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 64px;
+  min-width: 0;
+  flex: 1;
 `;
 
-const FiledCount = styled.span`
+const KpiValueRow = styled.div`
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+`;
+
+const KpiValue = styled.span<{ $tone: KpiTone }>`
   font-size: ${({ theme }) => theme.typography.fontSize.xl};
   font-family: ${({ theme }) => theme.typography.fontFamily.serif};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
   font-variant-numeric: tabular-nums;
-  color: ${({ theme }) => theme.color.success};
   line-height: 1;
+  color: ${({ $tone }) => KPI_TONE_COLOR[$tone]};
 `;
 
-const FiledSub = styled.span`
-  font-size: 10px;
+const KpiTotal = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   color: ${({ theme }) => theme.color.mutedForeground};
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
 `;
 
-const ProgressTrack = styled.div`
-  flex: 1;
-  min-width: 80px;
-  max-width: 180px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+const KpiLabel = styled.span`
+  font-size: 11px;
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
-const ProgressBar = styled.div`
-  height: 6px;
+const KpiProgressBar = styled.div`
+  height: 4px;
+  width: 100%;
+  margin-top: 3px;
   background: ${({ theme }) => theme.color.muted};
   border-radius: 9999px;
   overflow: hidden;
 `;
 
-const ProgressFill = styled.div<{ $pct: number }>`
+const KpiProgressFill = styled.div<{ $pct: number }>`
   height: 100%;
-  width: ${({ $pct }) => Math.min($pct, 100)}%;
+  width: ${({ $pct }) => Math.min(Math.max($pct, 0), 100)}%;
   background: ${({ theme }) => theme.color.success};
   border-radius: 9999px;
-  transition: width 0.3s ease;
+  transition: width 0.4s ${({ theme }) => theme.motion.easing.standard};
 `;
 
-const ProgressPct = styled.span`
-  font-size: 10px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  font-variant-numeric: tabular-nums;
-`;
+/* ── Smart Command Bar ──────────────────────────────────────────────── */
 
-const StripDivider = styled.div`
-  width: 1px;
-  height: 24px;
-  background: ${({ theme }) => theme.color.border};
-  flex-shrink: 0;
-`;
-
-const StripStat = styled.div`
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  white-space: nowrap;
-`;
-
-const StripDot = styled.span<{ $c: string }>`
-  width: 7px; height: 7px;
-  border-radius: 50%;
-  background: ${({ $c }) => $c};
-  flex-shrink: 0;
-`;
-
-const StripNum = styled.span`
-  font-variant-numeric: tabular-nums;
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  color: ${({ theme }) => theme.color.foreground};
-`;
-
-const StripLbl = styled.span`
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
-
-/* ── Toolbar (2-row responsive layout) ─────────────────────────────── */
-
-const ToolbarWrap = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[2]};
-`;
-
-const ToolbarRow = styled.div`
+/** Single-row toolbar: Search │ filter pills │ [spacer] │ Period pill │ CTA */
+const CmdBar = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[2]};
   flex-wrap: wrap;
+  padding: ${({ theme }) => theme.spacing[2]};
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
 
   @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    gap: ${({ theme }) => theme.spacing[3]};
+    flex-wrap: nowrap;
   }
 `;
 
 const SearchWrap = styled.div`
   position: relative;
-  flex: 1 1 100%;            /* own full row on mobile */
-  min-width: 160px;
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex: 1 1 200px;         /* shares row with FreqGroup on desktop */
-  }
+  flex: 1 1 160px;
+  min-width: 140px;
+  max-width: 340px;
 `;
 
 const SearchIcon = styled(Search)`
@@ -376,61 +373,81 @@ const SearchIcon = styled(Search)`
   pointer-events: none;
 `;
 
-/**
- * FreqGroup — keeps SegmentedControl + period input on the same line.
- * On mobile: takes its own full row (flex:1) so the SegmentedControl
- * doesn't overflow; SegCtrlWrap expands to fill remaining width.
- * On desktop: flex:none alongside SearchWrap.
- */
-const FreqGroup = styled.div`
+/* ── Filter dropdown pill (Status ▾ / Priority ▾) ───────────────────── */
+
+const FilterMenuWrap = styled.div`
+  position: relative;
+  flex-shrink: 0;
+`;
+
+const FilterMenuBtn = styled.button<{ $open: boolean; $active: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme, $open, $active }) =>
+    $open || $active ? theme.color.primary : theme.color.border};
+  background: ${({ theme, $open, $active }) =>
+    $open ? theme.color.primary + '08' : $active ? theme.color.primary + '0D' : theme.color.card};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { border-color: ${({ theme }) => theme.color.primary}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+
+  & .lbl { color: ${({ theme }) => theme.color.mutedForeground}; font-weight: ${({ theme }) => theme.typography.fontWeight.medium}; }
+  & .val {
+    font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+    color: ${({ theme, $active }) => $active ? theme.color.primary : theme.color.foreground};
+  }
+  & .chev { width: 13px; height: 13px; color: ${({ theme }) => theme.color.mutedForeground}; transition: transform 150ms ease; }
+  & .chev.open { transform: rotate(180deg); }
+`;
+
+const FilterMenuPanel = styled.div<{ $open: boolean }>`
+  position: absolute;
+  top: calc(100% + ${({ theme }) => theme.spacing[2]});
+  left: 0;
+  z-index: 50;
+  min-width: 200px;
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.md};
+  padding: ${({ theme }) => theme.spacing[1]};
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  opacity: ${({ $open }) => ($open ? 1 : 0)};
+  pointer-events: ${({ $open }) => ($open ? 'auto' : 'none')};
+  transform: ${({ $open }) => ($open ? 'translateY(0)' : 'translateY(-6px)')};
+  transition: opacity ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              transform ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+`;
+
+const MenuOption = styled.button<{ $selected: boolean }>`
   display: flex;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex: 1;                   /* fills its row on mobile */
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex: none;
-    flex-shrink: 0;
-  }
-`;
-
-/**
- * Allows SegmentedControl to fill remaining FreqGroup width on mobile.
- * SegmentedControl uses `display: inline-flex` internally, so we target
- * it via `className` prop + the `& [role="tablist"]` selector.
- */
-const SegCtrlWrap = styled.div`
-  flex: 1;
-  min-width: 0;
-  /* force the inline-flex Root to stretch to our width */
-  & [role="tablist"] {
-    display: flex;
-    width: 100%;
-    & button { flex: 1; justify-content: center; }
-  }
-`;
-
-/**
- * FilterGroup — contains status + priority selects.
- * On mobile: both expand to fill the row equally.
- * On desktop: fixed widths with spacer pushing the action button right.
- */
-const FilterItem = styled.div`
-  flex: 1;
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex: none;
-    width: 160px;
-  }
-`;
-
-const FilterItemSm = styled.div`
-  flex: 1;
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex: none;
-    width: 148px;
-  }
+  gap: 8px;
+  width: 100%;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[2]}`};
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0F' : 'transparent'};
+  color: ${({ theme, $selected }) => $selected ? theme.color.primary : theme.color.foreground};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  font-weight: ${({ theme, $selected }) => $selected ? theme.typography.fontWeight.medium : theme.typography.fontWeight.regular};
+  cursor: pointer;
+  text-align: left;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '15' : theme.color.muted}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: -2px; }
+  & > svg:first-child { width: 14px; height: 14px; flex-shrink: 0; }
+  & .chk { margin-left: auto; width: 14px; height: 14px; flex-shrink: 0; }
 `;
 
 const ToolbarSpacer = styled.div`
@@ -447,35 +464,93 @@ const SelectedBar = styled.div`
   gap: ${({ theme }) => theme.spacing[2]};
 `;
 
-/* ── Tab description note ───────────────────────────────────────────── */
+/* ── Period Picker Pill ──────────────────────────────────────────────── */
 
-const TabNote = styled.div`
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: ${({ theme }) => theme.spacing[4]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted + '60'};
+const PeriodDropdownWrap = styled.div`
+  position: relative;
+  flex-shrink: 0;
+`;
+
+const PeriodPillBtn = styled.button<{ $open: boolean }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: 1px solid ${({ theme, $open }) => $open ? theme.color.primary : theme.color.border};
+  background: ${({ theme, $open }) => $open ? theme.color.primary + '08' : theme.color.card};
+  color: ${({ theme }) => theme.color.foreground};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { border-color: ${({ theme }) => theme.color.primary}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+`;
+
+const PeriodDot = styled.span`
+  color: ${({ theme }) => theme.color.mutedForeground};
+  font-weight: 300;
+  opacity: 0.6;
+`;
+
+const PeriodPanel = styled.div<{ $open: boolean }>`
+  position: absolute;
+  top: calc(100% + ${({ theme }) => theme.spacing[2]});
+  right: 0;
+  z-index: 50;
+  background: ${({ theme }) => theme.color.card};
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.lg};
-  flex-wrap: wrap;
+  box-shadow: ${({ theme }) => theme.shadow.md};
+  padding: ${({ theme }) => theme.spacing[3]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
+  min-width: 264px;
+  opacity: ${({ $open }) => ($open ? 1 : 0)};
+  pointer-events: ${({ $open }) => ($open ? 'auto' : 'none')};
+  transform: ${({ $open }) => ($open ? 'translateY(0)' : 'translateY(-6px)')};
+  transition: opacity ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              transform ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 `;
 
-const TabNoteText = styled.div``;
-
-const TabNoteEyebrow = styled.p`
-  margin: 0 0 2px;
-  font-size: 10px;
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: ${({ theme }) => theme.color.mutedForeground};
+const FreqTabGroup = styled.div`
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radii.md};
 `;
 
-const TabNoteDesc = styled.p`
+const FreqTabBtn = styled.button<{ $active: boolean }>`
+  flex: 1;
+  padding: ${({ theme }) => `${theme.spacing[1]} ${theme.spacing[2]}`};
+  border-radius: calc(${({ theme }) => theme.radii.md} - 2px);
+  border: none;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  font-family: ${({ theme }) => theme.typography.fontFamily.sans};
+  cursor: pointer;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  background: ${({ theme, $active }) => $active ? theme.color.card : 'transparent'};
+  color: ${({ theme, $active }) => $active ? theme.color.foreground : theme.color.mutedForeground};
+  box-shadow: ${({ theme, $active }) => $active ? theme.shadow.xs : 'none'};
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+`;
+
+const PeriodInputWrap = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[1]};
+`;
+
+const PeriodHint = styled.p`
   margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.sm};
-  color: ${({ theme }) => theme.color.foreground};
+  font-size: 10px;
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const TableShell = styled.div`
@@ -487,69 +562,149 @@ const TableShell = styled.div`
 
 const TableScroll = styled.div`
   overflow-x: auto;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
 `;
 
-/* Priority badge is now inline inside the client cell — no separate column needed */
-const GST_COLS  = '32px 2fr 140px 160px 110px 180px';
-const COMP_COLS = '32px 2fr 120px 160px 180px';
+/* Flattened columns — priority + "why pending" pulled out of the client cell into their own columns */
+const GST_COLS  = '28px 1.7fr 84px 128px 140px 150px 76px 132px';
+const COMP_COLS = '28px 1.7fr 150px 120px 150px 150px';
+
+/* Shared full-height column-divider recipe — lines run the full cell height,
+   sit centred in the inter-column gap, and stay aligned header↔body. */
+const columnDividers = css`
+  & > * { display: flex; align-items: center; min-width: 0; }
+  & > *:nth-child(n + 3) { position: relative; }
+  & > *:nth-child(n + 3)::before {
+    content: '';
+    position: absolute;
+    left: calc(${({ theme }) => theme.spacing[3]} * -0.5);
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    background: ${({ theme }) => theme.color.border};
+  }
+`;
 
 const TableHeader = styled.div<{ $cols: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
-  gap: ${({ theme }) => theme.spacing[2]};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted + '80'};
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: stretch;
+  background: ${({ theme }) => theme.color.card};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  letter-spacing: 0.02em;
   color: ${({ theme }) => theme.color.mutedForeground};
-  min-width: 620px;
+  /* GST table: 738px fixed cols + 7×12px gaps + 200px client = ~1022px
+     COMP table: 598px fixed cols + 5×12px gaps + 200px client = ~858px
+     Passed via $cols prop context; use a generous safe floor so fr cols get space. */
+  min-width: ${({ $cols }) => $cols === '28px 1.7fr 84px 128px 140px 150px 76px 132px' ? '1020px' : '860px'};
+
+  ${columnDividers}
 `;
 
 const TableRow = styled.div<{ $selected: boolean; $cols: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
-  gap: ${({ theme }) => theme.spacing[2]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  align-items: start;        /* top-align cells — prevents badge from floating into multi-line names */
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  align-items: stretch;      /* full-height cells so column dividers span the row */
   border-top: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
-  min-width: 620px;
+  min-width: ${({ $cols }) => $cols === '28px 1.7fr 84px 128px 140px 150px 76px 132px' ? '1020px' : '860px'};
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '15' : theme.color.muted + '40'}; }
+
+  ${columnDividers}
+
+  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '12' : theme.color.muted + '55'}; }
 `;
 
 const ClientName = styled.p`
   margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  line-height: 1.2;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+/* ── Client cell: avatar + text ─────────────────────────────────────── */
+
+const ClientCell = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  min-width: 0;
+`;
+
+/** 6 deterministic avatar palettes — picked by name hash */
+const AVATAR_PALETTE = [
+  { bg: 'var(--ledgr-primary)',     fg: 'var(--ledgr-primary-foreground)' },
+  { bg: 'var(--ledgr-info)',        fg: '#fff' },
+  { bg: 'var(--ledgr-warning)',     fg: '#fff' },
+  { bg: 'var(--ledgr-accent)',      fg: '#fff' },
+  { bg: 'var(--ledgr-success)',     fg: 'var(--ledgr-success-foreground)' },
+  { bg: 'var(--ledgr-destructive)', fg: '#fff' },
+] as const;
+
+function avatarFor(name: string) {
+  const initials = (name || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(w => w[0]?.toUpperCase() ?? '')
+    .join('') || '?';
+  let h = 0;
+  for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+  return { initials, palette: AVATAR_PALETTE[h % AVATAR_PALETTE.length] };
+}
+
+const Avatar = styled.div<{ $bg: string; $fg: string }>`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 9999px;
+  background: ${({ $bg }) => $bg};
+  color: ${({ $fg }) => $fg};
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  user-select: none;
 `;
 
 const Mobile = styled.p`
-  margin: 2px 0 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  margin: 1px 0 0;
+  font-size: 11px;
   color: ${({ theme }) => theme.color.mutedForeground};
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  & svg { width: 12px; height: 12px; }
+  font-variant-numeric: tabular-nums;
+  & svg { width: 11px; height: 11px; }
 `;
 
-/* "Why pending / what's next" chip — derived from status + doc_status + reminders */
-const ReasonChip = styled.span<{ $tone: ReasonTone }>`
+/* "Why pending" chip — now its own column, single line */
+const WhyChip = styled.span<{ $tone: ReasonTone }>`
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-top: 4px;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: ${({ theme }) => theme.radii.full};
-  font-size: 10px;
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  line-height: 1.5;
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  line-height: 1.4;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
   ${({ theme, $tone }) => {
     const c = {
       neutral:     theme.color.mutedForeground,
@@ -558,15 +713,9 @@ const ReasonChip = styled.span<{ $tone: ReasonTone }>`
       destructive: theme.color.destructive,
       success:     theme.color.success,
     }[$tone];
-    return css`background: ${c + '15'}; color: ${c}; border: 1px solid ${c + '33'};`;
+    return css`background: ${c + '14'}; color: ${c};`;
   }}
-  & svg { width: 9px; height: 9px; flex-shrink: 0; }
-`;
-
-const SubTitle = styled.p`
-  margin: 2px 0 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  color: ${({ theme }) => theme.color.mutedForeground};
+  & svg { width: 11px; height: 11px; flex-shrink: 0; }
 `;
 
 const DueDate = styled.span<{ $overdue: boolean }>`
@@ -901,7 +1050,7 @@ function FiledSuccessDialog({
   );
 }
 
-/* ── Filing Progress Strip Component ───────────────────────────────── */
+/* ── KPI Cards Component ────────────────────────────────────────────── */
 
 interface ProgressData {
   total: number;
@@ -913,63 +1062,126 @@ interface ProgressData {
   filed: number;
 }
 
-function FilingProgressStrip({ data }: { data: ProgressData }) {
-  const pct = data.total > 0 ? Math.round((data.filed / data.total) * 100) : 0;
+/**
+ * Derived 4-KPI rollup from the 6-state workflow counts:
+ *   Filed       — done (with % progress bar)
+ *   Pending     — awaiting client data (pending_data + data_requested)
+ *   In Progress — docs in, being worked (data_received + filing_in_progress)
+ *   Ready       — verified, ready to file on portal (data_verified)
+ */
+function FilingKpiCards({ data }: { data: ProgressData }) {
+  const pct      = data.total > 0 ? Math.round((data.filed / data.total) * 100) : 0;
+  const pending  = data.pending_data + data.data_requested;
+  const inProg   = data.data_received + data.filing_in_progress;
+  const ready    = data.data_verified;
+
   return (
-    <ProgressStrip>
-      <FiledKPI>
-        <FiledCount>
-          {data.filed}
-          <span style={{ fontSize: 13, fontWeight: 400, opacity: 0.6 }}>/{data.total}</span>
-        </FiledCount>
-        <FiledSub>Filed</FiledSub>
-      </FiledKPI>
+    <KpiGrid>
+      <KpiCard>
+        <KpiIconTile $tone="success"><ShieldCheck /></KpiIconTile>
+        <KpiBody>
+          <KpiValueRow>
+            <KpiValue $tone="success">{data.filed}</KpiValue>
+            <KpiTotal>/ {data.total}</KpiTotal>
+          </KpiValueRow>
+          <KpiLabel>Filed · {pct}%</KpiLabel>
+          <KpiProgressBar><KpiProgressFill $pct={pct} /></KpiProgressBar>
+        </KpiBody>
+      </KpiCard>
 
-      <ProgressTrack>
-        <ProgressBar><ProgressFill $pct={pct} /></ProgressBar>
-        <ProgressPct>{pct}% complete</ProgressPct>
-      </ProgressTrack>
+      <KpiCard>
+        <KpiIconTile $tone="warning"><Clock /></KpiIconTile>
+        <KpiBody>
+          <KpiValue $tone="warning">{pending}</KpiValue>
+          <KpiLabel>Pending — awaiting data</KpiLabel>
+        </KpiBody>
+      </KpiCard>
 
-      <StripDivider />
+      <KpiCard>
+        <KpiIconTile $tone="info"><FileText /></KpiIconTile>
+        <KpiBody>
+          <KpiValue $tone="info">{inProg}</KpiValue>
+          <KpiLabel>In Progress</KpiLabel>
+        </KpiBody>
+      </KpiCard>
 
-      {data.pending_data > 0 && (
-        <StripStat>
-          <StripDot $c="var(--ledgr-muted-foreground)" />
-          <StripNum>{data.pending_data}</StripNum>
-          <StripLbl>Pending</StripLbl>
-        </StripStat>
-      )}
-      {data.data_requested > 0 && (
-        <StripStat>
-          <StripDot $c="var(--ledgr-warning)" />
-          <StripNum>{data.data_requested}</StripNum>
-          <StripLbl>Requested</StripLbl>
-        </StripStat>
-      )}
-      {data.data_received > 0 && (
-        <StripStat>
-          <StripDot $c="var(--ledgr-info)" />
-          <StripNum>{data.data_received}</StripNum>
-          <StripLbl>Received</StripLbl>
-        </StripStat>
-      )}
-      {data.data_verified > 0 && (
-        <StripStat>
-          <StripDot $c="var(--ledgr-primary)" />
-          <StripNum>{data.data_verified}</StripNum>
-          <StripLbl>Verified</StripLbl>
-        </StripStat>
-      )}
-      {data.filing_in_progress > 0 && (
-        <StripStat>
-          <StripDot $c="var(--ledgr-accent)" />
-          <StripNum>{data.filing_in_progress}</StripNum>
-          <StripLbl>In Progress</StripLbl>
-        </StripStat>
-      )}
-    </ProgressStrip>
+      <KpiCard>
+        <KpiIconTile $tone="primary"><Zap /></KpiIconTile>
+        <KpiBody>
+          <KpiValue $tone="primary">{ready}</KpiValue>
+          <KpiLabel>Ready to file</KpiLabel>
+        </KpiBody>
+      </KpiCard>
+    </KpiGrid>
   );
 }
+
+/* ── Filter dropdown menu ───────────────────────────────────────────── */
+
+interface FilterOption { value: string; label: string; icon?: React.ReactElement }
+
+/** A compact toolbar dropdown: shows "Label: Value ▾", opens a radio-style menu. */
+function FilterMenu({
+  label, value, options, onChange,
+}: {
+  label: string;
+  value: string;
+  options: FilterOption[];
+  onChange: (v: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [open]);
+
+  const current = options.find(o => o.value === value) ?? options[0];
+  const active = value !== 'all';
+
+  return (
+    <FilterMenuWrap ref={ref}>
+      <FilterMenuBtn type="button" $open={open} $active={active} onClick={() => setOpen(v => !v)} aria-expanded={open}>
+        <span className="lbl">{label}</span>
+        <span className="val">{current?.label}</span>
+        <ChevronDown className={open ? 'chev open' : 'chev'} />
+      </FilterMenuBtn>
+      <FilterMenuPanel $open={open} role="listbox">
+        {options.map(opt => (
+          <MenuOption
+            key={opt.value}
+            type="button"
+            role="option"
+            aria-selected={opt.value === value}
+            $selected={opt.value === value}
+            onClick={() => { onChange(opt.value); setOpen(false); }}
+          >
+            {opt.icon ?? <span style={{ width: 14, height: 14, flexShrink: 0 }} />}
+            {opt.label}
+            {opt.value === value && <Check className="chk" />}
+          </MenuOption>
+        ))}
+      </FilterMenuPanel>
+    </FilterMenuWrap>
+  );
+}
+
+const PRIORITY_FILTER_OPTIONS: FilterOption[] = [
+  { value: 'all',    label: 'All priority' },
+  { value: 'high',   label: '↑ High' },
+  { value: 'medium', label: '↑ Medium' },
+  { value: 'low',    label: '↓ Low' },
+];
+
+const STATUS_FILTER_OPTIONS: FilterOption[] = [
+  { value: 'all', label: 'All statuses' },
+  ...STATUS_OPTIONS,
+];
 
 /* ── GST Hub ────────────────────────────────────────────────────────── */
 
@@ -986,6 +1198,31 @@ function GSTHub() {
   const [showBulkReminder, setShowBulkReminder] = useState(false);
   const [filedSuccess, setFiledSuccess] = useState<FiledSuccessData | null>(null);
   const [uploadCycle, setUploadCycle] = useState<GSTFilingCycle | null>(null);
+  const [periodOpen, setPeriodOpen]   = useState(false);
+  const periodRef = useRef<HTMLDivElement>(null);
+
+  // Close period dropdown on outside click
+  useEffect(() => {
+    if (!periodOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (periodRef.current && !periodRef.current.contains(e.target as Node)) {
+        setPeriodOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    return () => document.removeEventListener('mousedown', onDown);
+  }, [periodOpen]);
+
+  const periodDisplay = useMemo(() => {
+    if (activeFreq === 'monthly') {
+      const [y, m] = period.split('-');
+      if (y && m) {
+        const d = new Date(parseInt(y), parseInt(m) - 1, 1);
+        return d.toLocaleString('en-IN', { month: 'short', year: 'numeric' });
+      }
+    }
+    return period;
+  }, [activeFreq, period]);
 
   const switchFreq = (f: 'monthly' | 'quarterly' | 'annually') => {
     setActiveFreq(f);
@@ -1071,106 +1308,92 @@ function GSTHub() {
   const selectedCycles = filtered.filter(c => selected.has(c.id));
 
   return (
-    <Stack gap={5}>
-      {/* GST tab description + portal shortcut */}
-      <TabNote>
-        <TabNoteText>
-          <TabNoteEyebrow>GST Compliance</TabNoteEyebrow>
-          <TabNoteDesc>Track GSTR-1, GSTR-3B, GSTR-9 filing cycles for all GST-registered clients. Manage data collection, verification, and filing in one workflow.</TabNoteDesc>
-        </TabNoteText>
-        <Button
-          as="a"
-          href={PORTAL_URLS.gst}
-          target="_blank"
-          rel="noopener noreferrer"
-          variant="outline"
-          size="sm"
-          startIcon={<ExternalLink style={{ width: 13, height: 13 }} />}
-        >
-          Open GST Portal
-        </Button>
-      </TabNote>
-
+    <Stack gap={4}>
       {summary && (
-        <FilingProgressStrip data={summary} />
+        <FilingKpiCards data={summary} />
       )}
 
-      <ToolbarWrap>
-        {/* Row 1: Search + frequency + period */}
-        <ToolbarRow>
-          <SearchWrap>
-            <SearchIcon aria-hidden="true" />
-            <Input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Search client…"
-              style={{ paddingLeft: 36 }}
-            />
-          </SearchWrap>
-          <FreqGroup>
-            <SegCtrlWrap>
-              <SegmentedControl
-                value={activeFreq}
-                onChange={(v) => switchFreq(v as typeof activeFreq)}
-                aria-label="Filing frequency"
-                options={[
-                  { value: 'monthly',   label: 'Monthly' },
-                  { value: 'quarterly', label: 'Quarterly' },
-                  { value: 'annually',  label: 'Annually' },
-                ]}
-              />
-            </SegCtrlWrap>
-            <Tooltip content={activeFreq === 'monthly' ? 'Format: YYYY-MM (e.g. 2026-05)' : activeFreq === 'quarterly' ? 'Format: YYYY-Q# (e.g. 2026-Q2)' : 'Format: YY-YY (e.g. 25-26)'}>
-              <div style={{ width: 104, flexShrink: 0 }}>
-                <Input
-                  value={period}
-                  onChange={e => setPeriod(e.target.value)}
-                  placeholder={activeFreq === 'monthly' ? '2026-05' : activeFreq === 'quarterly' ? '2026-Q2' : '25-26'}
-                />
-              </div>
-            </Tooltip>
-          </FreqGroup>
-        </ToolbarRow>
+      {/* Toolbar — search + dropdown filter pills + period + CTA */}
+      <CmdBar>
+        <SearchWrap>
+          <SearchIcon aria-hidden="true" />
+          <Input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search client by name, GSTIN…"
+            style={{ paddingLeft: 36 }}
+          />
+        </SearchWrap>
 
-        {/* Row 2: Status + priority filters → actions */}
-        <ToolbarRow>
-          <FilterItem>
-            <Select value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
-          </FilterItem>
-          <FilterItemSm>
-            <Select
-              value={priorityFilter}
-              onChange={setPriorityFilter}
-              options={[
-                { value: 'all',    label: 'All priority' },
-                { value: 'high',   label: 'High' },
-                { value: 'medium', label: 'Medium' },
-                { value: 'low',    label: 'Low' },
-              ]}
-            />
-          </FilterItemSm>
-          <ToolbarSpacer />
-          {selected.size > 0 && (
-            <SelectedBar>
-              <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{selected.size} selected</span>
-              <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>
-                Bulk Reminder
-              </Button>
-            </SelectedBar>
-          )}
-          <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)}>
-            Generate Cycles
-          </Button>
-        </ToolbarRow>
-      </ToolbarWrap>
+        <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
+        <FilterMenu label="Priority" value={priorityFilter} onChange={setPriorityFilter} options={PRIORITY_FILTER_OPTIONS} />
+
+        <ToolbarSpacer />
+
+        {selected.size > 0 && (
+          <SelectedBar>
+            <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{selected.size} selected</span>
+            <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>
+              Bulk Reminder
+            </Button>
+          </SelectedBar>
+        )}
+
+        {/* Compact period picker pill */}
+        <PeriodDropdownWrap ref={periodRef}>
+          <PeriodPillBtn
+            $open={periodOpen}
+            onClick={() => setPeriodOpen(v => !v)}
+            aria-expanded={periodOpen}
+          >
+            <Calendar style={{ width: 13, height: 13, color: 'var(--ledgr-muted-foreground)' }} />
+            <span>{activeFreq.charAt(0).toUpperCase() + activeFreq.slice(1)}</span>
+            <PeriodDot>·</PeriodDot>
+            <span>{periodDisplay}</span>
+            <ChevronDown style={{
+              width: 12, height: 12,
+              color: 'var(--ledgr-muted-foreground)',
+              transition: 'transform 150ms ease',
+              ...(periodOpen ? { transform: 'rotate(180deg)' } : {}),
+            }} />
+          </PeriodPillBtn>
+
+          <PeriodPanel $open={periodOpen}>
+            <FreqTabGroup>
+              {(['monthly', 'quarterly', 'annually'] as const).map(f => (
+                <FreqTabBtn key={f} $active={activeFreq === f} onClick={() => switchFreq(f)}>
+                  {f.charAt(0).toUpperCase() + f.slice(1)}
+                </FreqTabBtn>
+              ))}
+            </FreqTabGroup>
+            <PeriodInputWrap>
+              <PeriodHint>
+                {activeFreq === 'monthly' ? 'e.g. 2026-05' : activeFreq === 'quarterly' ? 'e.g. 2026-Q2' : 'e.g. 25-26'}
+              </PeriodHint>
+              <Input
+                value={period}
+                onChange={e => setPeriod(e.target.value)}
+                placeholder={activeFreq === 'monthly' ? '2026-05' : activeFreq === 'quarterly' ? '2026-Q2' : '25-26'}
+              />
+            </PeriodInputWrap>
+            <Button size="sm" onClick={() => setPeriodOpen(false)}>Apply</Button>
+          </PeriodPanel>
+        </PeriodDropdownWrap>
+
+        <Button startIcon={<Plus />} onClick={() => setShowGenerate(true)}>
+          Generate Cycles
+        </Button>
+      </CmdBar>
 
       <TableShell>
         <TableScroll>
           <TableHeader $cols={GST_COLS}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
+            <div>Priority</div>
             <div>Doc Status</div>
             <div>Filing Status</div>
+            <div>Why Pending</div>
             <div>Reminders</div>
             <div>Actions</div>
           </TableHeader>
@@ -1283,27 +1506,25 @@ function GSTCycleRow({
 
   return (
     <TableRow $selected={selected} $cols={GST_COLS}>
-      <div style={{ paddingTop: 2 }}><Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${cycle.client_name}`} /></div>
+      <div><Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${cycle.client_name}`} /></div>
 
-      <div style={{ minWidth: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
-          <ClientName>{cycle.client_name}</ClientName>
-          <Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>
-            {cycle.client_priority}
-          </Badge>
-        </div>
-        {cycle.client_mobile && <Mobile><Phone />{cycle.client_mobile}</Mobile>}
+      {/* Client — avatar + name + phone (compact, single column) */}
+      <ClientCell>
         {(() => {
-          const reason = pendingReason(cycle);
-          return reason ? (
-            <div>
-              <ReasonChip $tone={reason.tone}>
-                {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
-                {reason.label}
-              </ReasonChip>
-            </div>
-          ) : null;
+          const av = avatarFor(cycle.client_name || '?');
+          return <Avatar $bg={av.palette.bg} $fg={av.palette.fg}>{av.initials}</Avatar>;
         })()}
+        <div style={{ minWidth: 0 }}>
+          <ClientName>{cycle.client_name}</ClientName>
+          {cycle.client_mobile && <Mobile><Phone />{cycle.client_mobile}</Mobile>}
+        </div>
+      </ClientCell>
+
+      {/* Priority — own column */}
+      <div>
+        <Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>
+          {cycle.client_priority}
+        </Badge>
       </div>
 
       {/* Doc status — the gate controller */}
@@ -1331,6 +1552,20 @@ function GSTCycleRow({
         )}
       </div>
 
+      {/* Why pending — own column, single line */}
+      <div style={{ minWidth: 0 }}>
+        {(() => {
+          const reason = pendingReason(cycle);
+          return reason ? (
+            <WhyChip $tone={reason.tone}>
+              {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
+              {reason.label}
+            </WhyChip>
+          ) : <span style={{ color: 'var(--ledgr-muted-foreground)', fontSize: 12 }}>—</span>;
+        })()}
+      </div>
+
+      {/* Reminders */}
       <div style={{ fontSize: 12, color: cycle.reminder_count >= 2 ? 'var(--ledgr-destructive)' : 'var(--ledgr-muted-foreground)', display: 'flex', alignItems: 'center', gap: 4 }}>
         {cycle.reminder_count > 0
           ? <><MessageSquare style={{ width: 12, height: 12 }} />{cycle.reminder_count}×{cycle.reminder_count >= 2 && <AlertCircle style={{ width: 12, height: 12 }} />}</>
@@ -1460,28 +1695,9 @@ function ComplianceFilingHub({
   const selectedEvents = filtered.filter(e => selected.has(e.id));
 
   return (
-    <Stack gap={5}>
-      {/* Tab description + portal shortcut */}
-      <TabNote>
-        <TabNoteText>
-          <TabNoteEyebrow>{config.eyebrow}</TabNoteEyebrow>
-          <TabNoteDesc>{config.description}</TabNoteDesc>
-        </TabNoteText>
-        <Button
-          as="a"
-          href={portalUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          variant="outline"
-          size="sm"
-          startIcon={<ExternalLink style={{ width: 13, height: 13 }} />}
-        >
-          {config.portalLabel}
-        </Button>
-      </TabNote>
-
+    <Stack gap={4}>
       {events.length > 0 && (
-        <FilingProgressStrip data={{
+        <FilingKpiCards data={{
           total: events.length,
           pending_data: summary.pending_data || 0,
           data_requested: summary.data_requested || 0,
@@ -1492,30 +1708,36 @@ function ComplianceFilingHub({
         }} />
       )}
 
-      <ToolbarWrap>
-        <ToolbarRow>
-          <SearchWrap>
-            <SearchIcon aria-hidden="true" />
-            <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search client or filing…" style={{ paddingLeft: 36 }} />
-          </SearchWrap>
-          <FilterItem>
-            <Select value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
-          </FilterItem>
-          <ToolbarSpacer />
-          {selected.size > 0 && (
-            <SelectedBar>
-              <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{selected.size} selected</span>
-              <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>Bulk Reminder</Button>
-            </SelectedBar>
-          )}
-        </ToolbarRow>
-      </ToolbarWrap>
+      {/* Toolbar — search + status dropdown pill */}
+      <CmdBar>
+        <SearchWrap>
+          <SearchIcon aria-hidden="true" />
+          <Input
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            placeholder="Search client or filing…"
+            style={{ paddingLeft: 36 }}
+          />
+        </SearchWrap>
+
+        <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={STATUS_FILTER_OPTIONS} />
+
+        <ToolbarSpacer />
+
+        {selected.size > 0 && (
+          <SelectedBar>
+            <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{selected.size} selected</span>
+            <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setShowBulkReminder(true)}>Bulk Reminder</Button>
+          </SelectedBar>
+        )}
+      </CmdBar>
 
       <TableShell>
         <TableScroll>
           <TableHeader $cols={COMP_COLS}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
-            <div>Client / Filing</div>
+            <div>Client</div>
+            <div>Filing</div>
             <div>Due Date</div>
             <div>Filing Status</div>
             <div>Actions</div>
@@ -1598,14 +1820,23 @@ function ComplianceRow({
 
   return (
     <TableRow $selected={selected} $cols={COMP_COLS}>
-      <div style={{ paddingTop: 2 }}><Checkbox checked={selected} onChange={onToggle} size="sm" /></div>
-      <div style={{ minWidth: 0 }}>
-        <ClientName>{event.client_name}</ClientName>
-        <SubTitle>{event.title}</SubTitle>
+      <div><Checkbox checked={selected} onChange={onToggle} size="sm" /></div>
+      <ClientCell>
+        {(() => {
+          const av = avatarFor(event.client_name || '?');
+          return <Avatar $bg={av.palette.bg} $fg={av.palette.fg}>{av.initials}</Avatar>;
+        })()}
+        <div style={{ minWidth: 0 }}>
+          <ClientName>{event.client_name}</ClientName>
+        </div>
+      </ClientCell>
+      {/* Filing type — own column */}
+      <div style={{ minWidth: 0, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {event.title}
       </div>
       <div>
         <DueDate $overdue={isOverdue}>{event.due_date}</DueDate>
-        {isOverdue && <div style={{ fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600 }}>OVERDUE</div>}
+        {isOverdue && <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600 }}>OVERDUE</span>}
       </div>
       <div>
         <Select

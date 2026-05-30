@@ -51,32 +51,57 @@ const Header = styled.div`
 `;
 
 const HeaderIcon = styled.div`
-  width: 56px;
-  height: 56px;
-  border-radius: ${({ theme }) => theme.radii.xl};
+  width: 40px;
+  height: 40px;
+  border-radius: ${({ theme }) => theme.radii.lg};
   background: ${({ theme }) => theme.color.primary + '15'};
   color: ${({ theme }) => theme.color.primary};
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  & svg { width: 28px; height: 28px; }
+  & svg { width: 20px; height: 20px; }
 `;
 
 const HeaderMain = styled.div`
   flex: 1;
   min-width: 220px;  /* forces action buttons to wrap below on narrow screens */
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[1]};
+`;
+
+/* Mirrors @ledgr/ui PageHeader eyebrow — accent dash + uppercase label */
+const Eyebrow = styled.span`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.color.accent};
+
+  &::before {
+    content: '';
+    width: 14px;
+    height: 2px;
+    background: ${({ theme }) => theme.color.accent};
+    border-radius: 1px;
+  }
 `;
 
 const Title = styled.h1`
   font-family: ${({ theme }) => theme.typography.fontFamily.serif};
   font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  line-height: ${({ theme }) => theme.typography.lineHeight.tight};
   margin: 0;
 `;
 
 const Subtitle = styled.p`
-  margin: 4px 0 0;
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
@@ -388,6 +413,7 @@ export function ClientDetailPage() {
       <Header>
         <HeaderIcon>{client.client_type === 'individual' ? <UserIcon /> : <Building2 />}</HeaderIcon>
         <HeaderMain>
+          <Eyebrow>Client Profile</Eyebrow>
           <Stack direction="row" align="center" gap={3} wrap>
             <Title>{client.name}</Title>
             <Badge tone={client.status === 'active' ? 'success' : 'neutral'}>{client.status}</Badge>

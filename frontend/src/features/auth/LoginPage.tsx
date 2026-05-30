@@ -16,6 +16,7 @@ import {
 } from '@ledgr/ui';
 import { Eye, EyeOff, ArrowRight, Sparkles, Building2, ShieldCheck, CheckCircle2, AlertCircle } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
+import { firstNameOf } from '@/lib/name';
 import { api } from '@/api/client';
 
 /* ── Validation ─────────────────────────────────────────────────────── */
@@ -597,7 +598,7 @@ function LoginForm() {
         '/auth/login', { email: email.trim(), password }
       );
       login(res);
-      toast.success('Signed in', { description: `Welcome back, ${res.name.split(' ')[0]}` });
+      toast.success('Signed in', { description: `Welcome back, ${firstNameOf(res.name)}` });
       navigate('/');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Invalid credentials. Please try again.';

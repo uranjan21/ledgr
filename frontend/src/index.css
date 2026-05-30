@@ -4,20 +4,20 @@
 
 /* ── CSS custom properties (kept for recharts + any legacy third-party) ────── */
 :root {
-  --background:             #f4f1e9;
+  --background:             #f5f4f1;
   --foreground:             #0f1d1a;
-  --card:                   #fffdf7;
+  --card:                   #ffffff;
   --card-foreground:        #0f1d1a;
   --primary:                #114b3f;
   --primary-foreground:     #fdfbf4;
-  --secondary:              #ebe6d8;
+  --secondary:              #e7e2d4;
   --secondary-foreground:   #0f1d1a;
-  --muted:                  #ebe6d8;
+  --muted:                  #e7e2d4;
   --muted-foreground:       #5a6a63;
   --accent:                 #e0c781;
   --accent-foreground:      #3a2c08;
   --destructive:            #b5532a;
-  --border:                 rgba(15, 29, 26, 0.14);
+  --border:                 #d8d3c6;
   --ring:                   #c8a449;
   --radius:                 0.75rem;
   --shadow-elevated:        0 24px 60px -28px rgba(12, 55, 46, 0.55);
@@ -29,9 +29,9 @@
   --ledgr-success:          #2d7a4f;
   --ledgr-warning:          #b45309;
   --ledgr-info:             #1d6fa5;
-  --ledgr-muted:            #ebe6d8;
+  --ledgr-muted:            #e7e2d4;
   --ledgr-muted-foreground: #5a6a63;
-  --ledgr-border:           rgba(15, 29, 26, 0.14);
+  --ledgr-border:           #d8d3c6;
   --ledgr-sidebar-bg:       #0c1f1a;
 
   /* chart palette (recharts) */
@@ -59,9 +59,9 @@ html {
 body {
   font-family: 'Archivo', 'Geist Variable', system-ui, -apple-system, sans-serif;
   background:
-    radial-gradient(ellipse 80% 60% at 90% -10%, rgba(200, 164, 73, 0.14), transparent 58%),
-    radial-gradient(ellipse 70% 50% at -10% 105%, rgba(61, 122, 95, 0.14), transparent 55%),
-    #f4f1e9;
+    radial-gradient(ellipse 80% 60% at 90% -10%, rgba(200, 164, 73, 0.07), transparent 58%),
+    radial-gradient(ellipse 70% 50% at -10% 105%, rgba(61, 122, 95, 0.07), transparent 55%),
+    #f5f4f1;
   color: #0f1d1a;
   min-height: 100dvh;
   -webkit-font-smoothing: antialiased;

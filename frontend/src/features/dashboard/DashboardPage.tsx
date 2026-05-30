@@ -18,6 +18,7 @@ import {
 import { api } from '@/api/client';
 import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
 import { useAuth } from '@/lib/auth';
+import { firstNameOf } from '@/lib/name';
 
 /* ── Helpers ────────────────────────────────────────────────────────── */
 
@@ -109,8 +110,8 @@ const HeroInner = styled.div`
 const HeroLeft = styled.div``;
 
 const HeroEyebrow = styled.p`
-  margin: 0 0 4px;
-  font-size: 11px;
+  margin: 0 0 ${({ theme }) => theme.spacing[1]};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   text-transform: uppercase;
   letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
@@ -633,7 +634,7 @@ function OwnerDashboard() {
 
   const hour      = new Date().getHours();
   const greeting  = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const firstName = name?.trim().split(' ')[0] || null;
+  const firstName = firstNameOf(name) || null;
 
   return (
     <Shell>
@@ -985,7 +986,7 @@ function MaintainerDashboard() {
         <HeroInner>
           <HeroLeft>
             <HeroEyebrow>Your workspace</HeroEyebrow>
-            <HeroTitle>Good morning, {name?.split(' ')[0]}</HeroTitle>
+            <HeroTitle>Good morning, {firstNameOf(name)}</HeroTitle>
             <HeroSub>{pendingTasks.length} open tasks · {deadlines.length} overdue filings in the firm</HeroSub>
           </HeroLeft>
           <StatChips>
@@ -1078,7 +1079,7 @@ function StaffDashboard() {
         <HeroInner>
           <HeroLeft>
             <HeroEyebrow>Your day</HeroEyebrow>
-            <HeroTitle>Hi, {name?.split(' ')[0] || 'there'}</HeroTitle>
+            <HeroTitle>Hi, {firstNameOf(name, 'there')}</HeroTitle>
             <HeroSub>
               {todayTasks.length === 0 ? "You're all caught up! Great work." : `${todayTasks.length} task${todayTasks.length !== 1 ? 's' : ''} to work on.`}
             </HeroSub>

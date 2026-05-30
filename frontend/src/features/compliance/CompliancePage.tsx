@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
-import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO } from 'date-fns';
+import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO, differenceInCalendarDays } from 'date-fns';
 import {
   Card, Button, Input, Label, Textarea,
   Select, Tabs, TabsList, TabsTrigger, TabsContent,
@@ -12,9 +12,10 @@ import {
   PageHeader, EmptyState, Skeleton, Stack,
   Badge, DatePicker,
 } from '@ledgr/ui';
-import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, Search, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X } from 'lucide-react';
 import { api } from '@/api/client';
 import type { ComplianceEvent } from '@/types';
+import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
   COMPLIANCE_STATUS_ROW_OPTIONS,
@@ -50,6 +51,33 @@ function matchesTypeFilter(event: ComplianceEvent, typeFilter: string): boolean 
   }
 }
 
+/* ── Urgency grouping ───────────────────────────────────────────────── */
+
+type UrgencyKey = 'overdue' | 'week' | 'later' | 'done';
+
+const URGENCY_GROUPS: { key: UrgencyKey; label: string }[] = [
+  { key: 'overdue', label: 'Overdue' },
+  { key: 'week',    label: 'This Week' },
+  { key: 'later',   label: 'Later' },
+  { key: 'done',    label: 'Completed' },
+];
+
+function urgencyOf(e: ComplianceEvent): UrgencyKey {
+  if (e.status === 'filed' || e.status === 'na') return 'done';
+  if (e.status === 'overdue') return 'overdue';
+  const days = differenceInCalendarDays(parseISO(e.due_date), new Date());
+  return days <= 7 ? 'week' : 'later';
+}
+
+/** Split events into ordered urgency buckets, dropping empty ones. */
+function groupByUrgency(events: ComplianceEvent[]): { key: UrgencyKey; label: string; items: ComplianceEvent[] }[] {
+  const buckets: Record<UrgencyKey, ComplianceEvent[]> = { overdue: [], week: [], later: [], done: [] };
+  for (const e of events) buckets[urgencyOf(e)].push(e);
+  return URGENCY_GROUPS
+    .map(g => ({ ...g, items: buckets[g.key] }))
+    .filter(g => g.items.length > 0);
+}
+
 /* ── Layout ─────────────────────────────────────────────────────────── */
 
 const Shell = styled.div`
@@ -80,13 +108,22 @@ const StatStrip = styled.div`
   }
 `;
 
-const StatCell = styled.div<{ $tone?: 'destructive' | 'warning' | 'success' | 'muted' }>`
+const StatCell = styled.button<{ $active?: boolean }>`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[3]};
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border: none;
   border-right: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme, $active }) => ($active ? theme.color.primary + '0D' : 'transparent')};
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  box-shadow: ${({ theme, $active }) => ($active ? `inset 0 -2px 0 ${theme.color.primary}` : 'none')};
   &:last-child { border-right: none; }
+  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: -2px; }
 
   /* 2-col layout on mobile: kill right border of 2nd column */
   @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
@@ -132,64 +169,10 @@ const StatLabel = styled.p`
 
 /* ── Toolbar (2-row layout) ──────────────────────────────────────────── */
 
-const ToolbarWrap = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[2]};
-`;
-
-const ToolbarRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex-wrap: wrap;
-`;
-
-const SearchWrap = styled.div`
-  position: relative;
-  flex: 1;
-  min-width: 10rem;
-`;
-
-const SearchIconStyled = styled(Search)`
-  position: absolute;
-  left: 11px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  pointer-events: none;
-`;
-
 const ResultCount = styled.span`
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   color: ${({ theme }) => theme.color.mutedForeground};
   white-space: nowrap;
-`;
-
-const EscalationBanner = styled.div`
-  display: flex;
-  align-items: flex-start;
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  border: 1px solid ${({ theme }) => theme.color.destructive + '4D'};
-  background: ${({ theme }) => theme.color.destructive + '10'};
-  & svg { width: 20px; height: 20px; color: ${({ theme }) => theme.color.destructive}; flex-shrink: 0; margin-top: 2px; }
-`;
-
-const EscTitle = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  color: ${({ theme }) => theme.color.destructive};
-`;
-
-const EscBody = styled.p`
-  margin: 2px 0 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  color: ${({ theme }) => theme.color.destructive};
 `;
 
 const ViewToggle = styled.div`
@@ -271,6 +254,49 @@ const Disclaimer = styled.p`
   text-align: center;
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+/* Section header between urgency groups in the list */
+const GroupLabel = styled.div<{ $tone: 'destructive' | 'warning' | 'muted' | 'success' }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[3]} 0 ${theme.spacing[2]}`};
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+  color: ${({ theme, $tone }) => ({
+    destructive: theme.color.destructive,
+    warning:     theme.color.warning,
+    success:     theme.color.success,
+    muted:       theme.color.mutedForeground,
+  }[$tone])};
+
+  & .count {
+    color: ${({ theme }) => theme.color.mutedForeground};
+    font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  }
+  &:first-child { padding-top: 0; }
+`;
+
+/* "Showing <date> ✕" chip when a calendar day is selected */
+const DayChip = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `6px ${theme.spacing[3]}`};
+  border-radius: ${({ theme }) => theme.radii.full};
+  border: 1px solid ${({ theme }) => theme.color.primary + '40'};
+  background: ${({ theme }) => theme.color.primary + '0D'};
+  color: ${({ theme }) => theme.color.primary};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  cursor: pointer;
+  white-space: nowrap;
+  &:hover { background: ${({ theme }) => theme.color.primary + '15'}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+  & svg { width: 14px; height: 14px; }
 `;
 
 /* ── Calendar ───────────────────────────────────────────────────────── */
@@ -378,12 +404,17 @@ export function CompliancePage() {
   const [search, setSearch] = useState('');
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [currentMonth, setCurrentMonth] = useState(new Date());
+  const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const queryClient = useQueryClient();
 
+  // Fetch ALL events once; filter status client-side so the stat strip stays stable.
   const { data: events = [], isLoading } = useQuery<ComplianceEvent[]>({
-    queryKey: ['compliance-events', statusFilter],
-    queryFn: () => api.get(`/compliance/events${statusFilter !== 'all' ? `?status_filter=${statusFilter}` : ''}`),
+    queryKey: ['compliance-events'],
+    queryFn: () => api.get('/compliance/events'),
   });
+
+  // Click a stat cell or Status pill to filter; click the active one again to clear.
+  const toggleStatus = (s: string) => setStatusFilter(cur => (cur === s ? 'all' : s));
 
   const generateAll = useMutation({
     mutationFn: () => api.post('/compliance/generate-all'),
@@ -401,6 +432,8 @@ export function CompliancePage() {
 
   const availableFYs = ['all', ...Array.from(new Set(events.map(e => getFinancialYear(e.due_date)))).sort().reverse()];
   const filteredEvents = events.filter(e => {
+    if (statusFilter !== 'all' && e.status !== statusFilter) return false;
+    if (selectedDay && !isSameDay(parseISO(e.due_date), selectedDay)) return false;
     if (!matchesTypeFilter(e, typeFilter)) return false;
     if (fyFilter !== 'all' && getFinancialYear(e.due_date) !== fyFilter) return false;
     if (search) {
@@ -410,6 +443,9 @@ export function CompliancePage() {
     return true;
   });
 
+  // Bucket the filtered list into urgency groups (rendered in this order, skipping empties).
+  const groupedEvents = groupByUrgency(filteredEvents);
+
   const overdue  = events.filter(e => e.status === 'overdue').length;
   const dueToday = events.filter(e => e.status === 'due').length;
   const upcoming = events.filter(e => e.status === 'upcoming').length;
@@ -418,12 +454,6 @@ export function CompliancePage() {
   const monthStart = startOfMonth(currentMonth);
   const monthEnd   = endOfMonth(currentMonth);
   const daysInMonth = eachDayOfInterval({ start: monthStart, end: monthEnd });
-
-  const severe = events.filter(e => {
-    if (e.status !== 'overdue') return false;
-    const daysOver = Math.floor((Date.now() - new Date(e.due_date).getTime()) / 86400000);
-    return daysOver >= 7;
-  });
 
   return (
     <Shell>
@@ -456,28 +486,28 @@ export function CompliancePage() {
           <Stack gap={4}>
             {events.length > 0 && (
               <StatStrip>
-                <StatCell>
+                <StatCell type="button" $active={statusFilter === 'overdue'} onClick={() => toggleStatus('overdue')} aria-pressed={statusFilter === 'overdue'} title="Filter to overdue">
                   <StatIcon $tone={overdue > 0 ? 'destructive' : 'muted'}><AlertCircle /></StatIcon>
                   <div>
                     <StatValue $alert={overdue > 0}>{overdue}</StatValue>
                     <StatLabel>Overdue</StatLabel>
                   </div>
                 </StatCell>
-                <StatCell>
+                <StatCell type="button" $active={statusFilter === 'due'} onClick={() => toggleStatus('due')} aria-pressed={statusFilter === 'due'} title="Filter to due today">
                   <StatIcon $tone={dueToday > 0 ? 'warning' : 'muted'}><Clock /></StatIcon>
                   <div>
                     <StatValue>{dueToday}</StatValue>
                     <StatLabel>Due Today</StatLabel>
                   </div>
                 </StatCell>
-                <StatCell>
+                <StatCell type="button" $active={statusFilter === 'upcoming'} onClick={() => toggleStatus('upcoming')} aria-pressed={statusFilter === 'upcoming'} title="Filter to upcoming">
                   <StatIcon $tone="muted"><Calendar /></StatIcon>
                   <div>
                     <StatValue>{upcoming}</StatValue>
                     <StatLabel>Upcoming</StatLabel>
                   </div>
                 </StatCell>
-                <StatCell>
+                <StatCell type="button" $active={statusFilter === 'filed'} onClick={() => toggleStatus('filed')} aria-pressed={statusFilter === 'filed'} title="Filter to filed">
                   <StatIcon $tone="success"><CheckCircle2 /></StatIcon>
                   <div>
                     <StatValue>{filed}</StatValue>
@@ -486,68 +516,25 @@ export function CompliancePage() {
                 </StatCell>
               </StatStrip>
             )}
-            {severe.length > 0 && (
-              <EscalationBanner>
-                <AlertTriangle />
-                <div style={{ flex: 1 }}>
-                  <EscTitle>
-                    {severe.length} filing{severe.length > 1 ? 's' : ''} severely overdue (&gt;7 days)
-                  </EscTitle>
-                  <EscBody>
-                    {severe.slice(0, 3).map(e => e.client_name || e.title).join(', ')}
-                    {severe.length > 3 && ` and ${severe.length - 3} more`}
-                    {' '}— immediate action required to avoid penalties.
-                  </EscBody>
-                </div>
-                <Button size="sm" variant="outline" onClick={() => setStatusFilter('overdue')}>View All</Button>
-              </EscalationBanner>
-            )}
-
-            <ToolbarWrap>
-              {/* Row 1: search + view toggle */}
-              <ToolbarRow>
-                <SearchWrap>
-                  <SearchIconStyled aria-hidden="true" />
-                  <Input
-                    value={search}
-                    onChange={e => setSearch(e.target.value)}
-                    placeholder="Search client or filing…"
-                    style={{ paddingLeft: 34 }}
-                    aria-label="Search compliance events"
-                  />
-                </SearchWrap>
-                <ViewToggle role="tablist" aria-label="View mode">
-                  <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
-                  <ViewBtn type="button" $active={view === 'calendar'} onClick={() => setView('calendar')} aria-selected={view === 'calendar'}>
-                    <Calendar />Calendar
-                  </ViewBtn>
-                </ViewToggle>
-              </ToolbarRow>
-
-              {/* Row 2: filters → clear + count */}
-              <ToolbarRow>
-                <div style={{ width: 160 }}>
-                  <Select value={statusFilter} onChange={setStatusFilter} options={COMPLIANCE_STATUS_FILTER_OPTIONS} aria-label="Status filter" />
-                </div>
-                <div style={{ width: 172 }}>
-                  <Select value={typeFilter} onChange={setTypeFilter} options={COMPLIANCE_TYPE_OPTIONS} aria-label="Compliance type filter" />
-                </div>
-                <div style={{ width: 140 }}>
-                  <Select
-                    value={fyFilter}
-                    onChange={setFyFilter}
-                    options={availableFYs.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
-                    aria-label="Financial year filter"
-                  />
-                </div>
-                {(typeFilter !== 'all' || fyFilter !== 'all' || search) && (
-                  <Button variant="ghost" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); setSearch(''); }}>
-                    Clear
-                  </Button>
-                )}
-                <ResultCount style={{ marginLeft: 'auto' }}>{filteredEvents.length} of {events.length} events</ResultCount>
-              </ToolbarRow>
-            </ToolbarWrap>
+            <CmdBar>
+              <SearchField value={search} onChange={setSearch} placeholder="Search client or filing…" />
+              <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={COMPLIANCE_STATUS_FILTER_OPTIONS} />
+              <FilterMenu label="Type" value={typeFilter} onChange={setTypeFilter} options={COMPLIANCE_TYPE_OPTIONS} />
+              <FilterMenu
+                label="Year"
+                value={fyFilter}
+                onChange={setFyFilter}
+                options={availableFYs.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
+              />
+              <ToolbarSpacer />
+              <ResultCount>{filteredEvents.length} of {events.length}</ResultCount>
+              <ViewToggle role="tablist" aria-label="View mode">
+                <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
+                <ViewBtn type="button" $active={view === 'calendar'} onClick={() => setView('calendar')} aria-selected={view === 'calendar'}>
+                  <Calendar />Calendar
+                </ViewBtn>
+              </ViewToggle>
+            </CmdBar>
 
             {view === 'calendar' ? (
               <Card noPadding>
