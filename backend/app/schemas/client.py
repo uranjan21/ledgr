@@ -1,7 +1,18 @@
 from datetime import date, datetime
 from uuid import UUID
 
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, EmailStr, field_validator
+
+
+class DocChecklistItemCreate(BaseModel):
+    """One document requirement selected during client onboarding."""
+    doc_type: str
+    label: str
+    service_type: str                   # gst | tds | itr | roc | audit
+    frequency: str                      # monthly | quarterly | annually
+    required: bool = True
+    is_custom: bool = False
+    description: str = ""
 
 
 class ComplianceProfileCreate(BaseModel):
@@ -40,6 +51,7 @@ class ClientCreate(BaseModel):
     portal_username: str | None = None
     portal_password_hint: str | None = None
     compliance_profile: ComplianceProfileCreate | None = None
+    doc_checklist: list[DocChecklistItemCreate] = []
 
 
 class ClientUpdate(BaseModel):

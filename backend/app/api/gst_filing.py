@@ -89,6 +89,7 @@ class CycleRead(BaseModel):
     assigned_to: UUID | None
     portal_opened_at: datetime | None
     filed_at: datetime | None
+    acknowledgement_number: str | None
     created_at: datetime
     updated_at: datetime
     # Populated when filing auto-creates an invoice
@@ -103,6 +104,7 @@ class CycleUpdate(BaseModel):
     doc_notes: str | None = None
     return_type: str | None = None
     assigned_to: UUID | None = None
+    acknowledgement_number: str | None = None
 
 
 class GenerateCyclesRequest(BaseModel):
@@ -124,6 +126,7 @@ class BulkReminderResponse(BaseModel):
 
 class ConfirmationEmailUpdate(BaseModel):
     confirmation_email_received_at: datetime | None = None
+    acknowledgement_number: str | None = None
 
 
 class ConsolidatedSummary(BaseModel):
@@ -517,6 +520,8 @@ async def confirm_email_received(
         _require_doc_for_status("filed", cycle.doc_status)
 
     cycle.confirmation_email_received_at = body.confirmation_email_received_at
+    if body.acknowledgement_number:
+        cycle.acknowledgement_number = body.acknowledgement_number
     auto_invoice: Invoice | None = None
     if body.confirmation_email_received_at:
         was_already_filed = cycle.status == "filed"

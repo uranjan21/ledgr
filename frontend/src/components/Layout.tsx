@@ -9,8 +9,7 @@ import styled, { css } from 'styled-components';
 import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown,
-  Menu, MessageSquare, Shield, Search, BookOpen, BarChart3, BarChart2,
-  Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase, Star,
+  Menu, MessageSquare, Search, BarChart3, Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase, Star,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';

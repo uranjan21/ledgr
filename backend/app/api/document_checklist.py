@@ -65,6 +65,10 @@ class ChecklistItemRead(BaseModel):
     client_id: uuid.UUID
     doc_type: str
     label: str
+    service_type: str | None = None
+    frequency: str | None = None
+    required: bool = True
+    is_custom: bool = False
     status: str
     period: str | None
     notes: str | None
@@ -75,6 +79,13 @@ class ChecklistItemRead(BaseModel):
     updated_at: datetime
     client_name: str | None = None
     client_email: str | None = None
+
+
+@router.get("/templates")
+async def get_service_templates():
+    """Return all service document templates grouped by service → frequency."""
+    from app.core.service_doc_templates import SERVICE_DOC_TEMPLATES
+    return SERVICE_DOC_TEMPLATES
 
 
 @router.get("/doc-types")

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import styled, { keyframes, css } from 'styled-components';
-import { Input, Sheet, Button, Badge, Stack } from '@ledgr/ui';
+import { Input, Sheet, Badge, Stack } from '@ledgr/ui';
 import {
   Sparkles, X, Table, FileText, AlertTriangle,
   ClipboardList, Zap, ChevronDown, ChevronRight, Copy, Check,

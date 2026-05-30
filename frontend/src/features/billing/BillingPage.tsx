@@ -1,7 +1,7 @@
 /**
  * BillingPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
@@ -344,6 +344,10 @@ export function BillingPage() {
             <Repeat style={{ width: 14, height: 14 }} />
             Recurring ({recurringBillings.filter(r => r.is_active).length})
           </TabsTrigger>
+          <TabsTrigger value="by-client">
+            <CircleDollarSign style={{ width: 14, height: 14 }} />
+            By Client
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="invoices">
@@ -521,6 +525,10 @@ export function BillingPage() {
               )}
             </Card>
           </Stack>
+        </TabsContent>
+
+        <TabsContent value="by-client">
+          <ByClientView invoices={invoices} clients={clients} isLoading={isLoading} onViewInvoice={setReceiptInv} />
         </TabsContent>
       </Tabs>
 
@@ -799,3 +807,268 @@ function CreateRecurringDialog({ open, onClose }: { open: boolean; onClose: () =
     </Dialog>
   );
 }
+
+/* ── By-Client Consolidated View ────────────────────────────────────── */
+
+const ClientCard = styled.div`
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+`;
+
+const ClientCardHeader = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '40'};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  gap: ${({ theme }) => theme.spacing[3]};
+  flex-wrap: wrap;
+`;
+
+const ClientCardName = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+`;
+
+const ClientKpiRow = styled.div`
+  display: flex;
+  gap: ${({ theme }) => theme.spacing[4]};
+  flex-wrap: wrap;
+`;
+
+const ClientKpi = styled.div<{ $tone?: 'success' | 'warning' | 'destructive' }>`
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 80px;
+`;
+
+const KpiVal = styled.span<{ $tone?: 'success' | 'warning' | 'destructive' }>`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme, $tone }) =>
+    $tone === 'success' ? theme.color.success :
+    $tone === 'warning' ? theme.color.warning :
+    $tone === 'destructive' ? theme.color.destructive :
+    theme.color.foreground};
+`;
+
+const KpiLbl = styled.span`
+  font-size: 10px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+`;
+
+const ClientProgress = styled.div`
+  height: 3px;
+  background: ${({ theme }) => theme.color.muted};
+  border-radius: ${({ theme }) => theme.radii.full};
+  overflow: hidden;
+  width: 80px;
+`;
+
+const ClientProgressFill = styled.div<{ $pct: number }>`
+  height: 100%;
+  width: ${({ $pct }) => Math.min($pct, 100)}%;
+  background: ${({ theme, $pct }) => $pct === 100 ? theme.color.success : theme.color.primary};
+  border-radius: ${({ theme }) => theme.radii.full};
+`;
+
+const ClientInvoiceRow = styled.div`
+  display: grid;
+  grid-template-columns: 1fr 1fr auto auto 80px;
+  gap: ${({ theme }) => theme.spacing[3]};
+  align-items: center;
+  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+
+  &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
+`;
+
+function ByClientView({
+  invoices,
+  clients,
+  isLoading,
+  onViewInvoice,
+}: {
+  invoices: Invoice[];
+  clients: Client[];
+  isLoading: boolean;
+  onViewInvoice: (inv: Invoice) => void;
+}) {
+  const queryClient = useQueryClient();
+
+  const updateStatus = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.patch(`/invoices/${id}`, { status, ...(status === 'paid' ? { paid_on: new Date().toISOString().split('T')[0] } : {}) }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+
+  // Group invoices by client
+  const byClient = useMemo(() => {
+    const map = new Map<string, { clientId: string; name: string; invoices: Invoice[] }>();
+    for (const inv of invoices) {
+      const key = inv.client_id;
+      if (!map.has(key)) map.set(key, { clientId: inv.client_id, name: inv.client_name || 'Unknown', invoices: [] });
+      map.get(key)!.invoices.push(inv);
+    }
+    // Sort clients by outstanding amount desc (most urgent first)
+    return Array.from(map.values()).sort((a, b) => {
+      const outA = a.invoices.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
+      const outB = b.invoices.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
+      return outB - outA;
+    });
+  }, [invoices]);
+
+  // Build the consolidated outstanding reminder + send via WhatsApp (or copy as fallback)
+  const sendPaymentReminder = (clientId: string, name: string, clientInvs: Invoice[], outstanding: number) => {
+    const unpaid = clientInvs.filter(i => ['sent', 'overdue'].includes(i.status));
+    const refList = unpaid.map(i => `• ${i.number} — ₹${i.total.toLocaleString('en-IN')}${i.status === 'overdue' ? ' (overdue)' : ''}`).join('\n');
+    const msg =
+      `Dear ${name},\n\n` +
+      `This is a gentle reminder regarding the following pending invoice${unpaid.length > 1 ? 's' : ''}:\n${refList}\n\n` +
+      `Total Outstanding: ₹${outstanding.toLocaleString('en-IN')}\n\n` +
+      `Kindly arrange payment at your earliest convenience. Thank you!`;
+
+    const client = clients.find(c => c.id === clientId);
+    const mobile = (client?.mobile || client?.phone || '').replace(/[^0-9]/g, '');
+    if (mobile) {
+      window.open(`https://wa.me/${mobile.startsWith('91') ? mobile : '91' + mobile}?text=${encodeURIComponent(msg)}`, '_blank');
+      toast.success(`Opening WhatsApp for ${name}`, { description: `₹${outstanding.toLocaleString('en-IN')} across ${unpaid.length} invoice${unpaid.length > 1 ? 's' : ''}` });
+    } else {
+      navigator.clipboard?.writeText(msg);
+      toast.info(`No mobile on file for ${name}`, { description: 'Reminder copied to clipboard — paste into email or WhatsApp.' });
+    }
+  };
+
+  if (isLoading) {
+    return <Stack gap={3} style={{ paddingTop: 16 }}>{[1, 2, 3].map(i => <Skeleton key={i} height={120} />)}</Stack>;
+  }
+
+  if (byClient.length === 0) {
+    return (
+      <EmptyState
+        icon={<CircleDollarSign />}
+        title="No invoices yet"
+        description="Create invoices for clients to see a consolidated billing view here."
+      />
+    );
+  }
+
+  return (
+    <Stack gap={4} style={{ paddingTop: 8 }}>
+      <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>
+        {byClient.length} clients · sorted by outstanding amount
+      </p>
+      {byClient.map(({ clientId, name, invoices: clientInvs }) => {
+        const total = clientInvs.reduce((s, i) => s + i.total, 0);
+        const paid = clientInvs.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
+        const outstanding = clientInvs.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
+        const overdueCount = clientInvs.filter(i => i.status === 'overdue').length;
+        const collPct = total > 0 ? Math.round((paid / total) * 100) : 0;
+
+        return (
+          <ClientCard key={clientId}>
+            <ClientCardHeader>
+              <div>
+                <ClientCardName>{name}</ClientCardName>
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
+                  {clientInvs.length} invoice{clientInvs.length !== 1 ? 's' : ''}
+                </p>
+              </div>
+
+              <ClientKpiRow>
+                <ClientKpi>
+                  <KpiVal>₹{total.toLocaleString('en-IN')}</KpiVal>
+                  <KpiLbl>Total Billed</KpiLbl>
+                </ClientKpi>
+                <ClientKpi>
+                  <KpiVal $tone="success">₹{paid.toLocaleString('en-IN')}</KpiVal>
+                  <KpiLbl>Collected</KpiLbl>
+                </ClientKpi>
+                <ClientKpi>
+                  <KpiVal $tone={outstanding > 0 ? 'warning' : 'success'}>
+                    ₹{outstanding.toLocaleString('en-IN')}
+                  </KpiVal>
+                  <KpiLbl>Outstanding</KpiLbl>
+                </ClientKpi>
+                {overdueCount > 0 && (
+                  <ClientKpi>
+                    <KpiVal $tone="destructive">{overdueCount}</KpiVal>
+                    <KpiLbl>Overdue</KpiLbl>
+                  </ClientKpi>
+                )}
+                <ClientKpi>
+                  <Stack direction="row" align="center" gap={1}>
+                    <KpiVal>{collPct}%</KpiVal>
+                  </Stack>
+                  <ClientProgress><ClientProgressFill $pct={collPct} /></ClientProgress>
+                  <KpiLbl>Collected</KpiLbl>
+                </ClientKpi>
+              </ClientKpiRow>
+
+              {outstanding > 0 && (
+                <Button
+                  size="sm"
+                  variant="outline"
+                  startIcon={<Send style={{ width: 13, height: 13 }} />}
+                  onClick={() => sendPaymentReminder(clientId, name, clientInvs, outstanding)}
+                >
+                  Send Reminder
+                </Button>
+              )}
+            </ClientCardHeader>
+
+            {/* Invoice rows */}
+            {clientInvs.sort((a, b) => (b.issued_on || '') > (a.issued_on || '') ? 1 : -1).map(inv => {
+              const tone = STATUS_TONE[inv.status] || 'neutral';
+              const StatusIcon = STATUS_ICONS[inv.status] || FileText;
+              return (
+                <ClientInvoiceRow key={inv.id}>
+                  <Stack direction="row" align="center" gap={2}>
+                    <StatusIconBox $tone={tone} style={{ width: 24, height: 24 }}>
+                      <StatusIcon style={{ width: 12, height: 12 }} />
+                    </StatusIconBox>
+                    <span style={{ fontFamily: 'var(--ledgr-font-mono)', fontSize: 12 }}>{inv.number}</span>
+                  </Stack>
+                  <span style={{ color: 'var(--ledgr-muted-foreground)', fontSize: 12 }}>{inv.issued_on || '—'}</span>
+                  <Badge tone={tone} size="sm">{inv.status}</Badge>
+                  <span style={{ fontWeight: 600, textAlign: 'right' }}>₹{inv.total.toLocaleString('en-IN')}</span>
+                  <Stack direction="row" gap={1} justify="end">
+                    <Tooltip content="View invoice">
+                      <IconBtn type="button" onClick={() => onViewInvoice(inv)} style={{ padding: 4 }}>
+                        <Eye style={{ width: 13, height: 13 }} />
+                      </IconBtn>
+                    </Tooltip>
+                    {inv.status !== 'paid' && (
+                      <Tooltip content="Mark as Paid (cash/manual)">
+                        <IconBtn
+                          type="button"
+                          onClick={() => updateStatus.mutate({ id: inv.id, status: 'paid' })}
+                          style={{ padding: 4, color: 'var(--ledgr-success)' }}
+                        >
+                          <CheckCircle2 style={{ width: 13, height: 13 }} />
+                        </IconBtn>
+                      </Tooltip>
+                    )}
+                  </Stack>
+                </ClientInvoiceRow>
+              );
+            })}
+          </ClientCard>
+        );
+      })}
+    </Stack>
+  );
+}
+

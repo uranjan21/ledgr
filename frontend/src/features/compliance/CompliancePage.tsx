@@ -7,11 +7,10 @@ import styled, { css } from 'styled-components';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO } from 'date-fns';
 import {
   Card, Button, Input, Label, Textarea,
-  Select, SelectItem,
-  Tabs, TabsList, TabsTrigger, TabsContent,
+  Select, Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog,
   PageHeader, EmptyState, Skeleton, Stack,
-  StatusBadge, Badge, DatePicker,
+  Badge, DatePicker,
 } from '@ledgr/ui';
 import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, Search, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { api } from '@/api/client';

@@ -1,802 +1,545 @@
-import { useState } from 'react';
+/**
+ * CollectionTracker — two-panel document collection management.
+ *
+ * Left panel  : client list with pending-doc counts + multi-select for bulk remind.
+ * Right panel : selected client's document checklist organised by service, with
+ *               per-doc status controls and individual / bulk reminder actions.
+ */
+import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/api/client';
-import { DOC_COLLECTION_STATUS_OPTIONS } from '@/lib/selectIcons';
-import type { DocumentChecklistItem, Client } from '@/types';
-import styled, { css } from 'styled-components';
+import styled from 'styled-components';
+import { Stack, Badge, Button, Input, EmptyState, Skeleton, Dialog } from '@ledgr/ui';
 import {
-  Card, Badge, Button, Input, Select, Dialog, Tooltip, Stack, EmptyState, Skeleton, SegmentedControl,
-} from '@ledgr/ui';
-import {
-  ClipboardList, CheckCircle2, Clock, Bell, BanIcon, Search,
-  Send, RefreshCw, Users, FileCheck, AlertTriangle, ChevronDown,
-  ChevronRight, Mail, Filter, Sparkles, Package, ArrowRight,
+  Search, CheckCircle2, Clock, Bell, BanIcon, Send, ChevronDown, ChevronRight, BarChart2, ShieldCheck, FileText,
+  Building2, Receipt, ClipboardList, Info,
 } from 'lucide-react';
+import { api } from '@/api/client';
+import type { DocumentChecklistItem, Client } from '@/types';
 
-// ── Status config ─────────────────────────────────────────────────────────────
-const STATUS_CONFIG: Record<string, {
-  label: string; tone: 'success' | 'warning' | 'info' | 'neutral';
-  icon: typeof CheckCircle2; desc: string; nextLabel: string;
-}> = {
-  received:       { label: 'Received',  tone: 'success', icon: CheckCircle2, desc: 'Document has been collected',           nextLabel: 'Reminded' },
-  pending:        { label: 'Pending',   tone: 'warning', icon: Clock,        desc: 'Waiting for client to provide',         nextLabel: 'Received' },
-  reminded:       { label: 'Reminded',  tone: 'info',    icon: Bell,         desc: 'Reminder sent, awaiting response',      nextLabel: 'N/A' },
-  not_applicable: { label: 'N/A',       tone: 'neutral', icon: BanIcon,      desc: 'Not applicable for this client',        nextLabel: 'Pending' },
+/* ── Service metadata ────────────────────────────────────────────────── */
+
+const SERVICE_META: Record<string, { label: string; Icon: React.ElementType; hue: string }> = {
+  gst:   { label: 'GST Filing',        Icon: BarChart2,   hue: '#0ea5e9' },
+  tds:   { label: 'TDS / TCS Returns', Icon: ShieldCheck, hue: '#8b5cf6' },
+  itr:   { label: 'Income Tax Return', Icon: FileText,    hue: '#10b981' },
+  roc:   { label: 'ROC / MCA Filings', Icon: Building2,   hue: '#f59e0b' },
+  audit: { label: 'Tax Audit',         Icon: Receipt,     hue: '#ef4444' },
 };
 
-const STATUS_CYCLE = ['pending', 'received', 'reminded', 'not_applicable'];
+const SERVICE_ORDER = ['gst', 'tds', 'itr', 'roc', 'audit'];
 
-const STATUS_COLORS = {
-  received:       { bg: '#ecfdf5', border: '#a7f3d0', color: '#059669' },
-  pending:        { bg: '#fffbeb', border: '#fde68a', color: '#d97706' },
-  reminded:       { bg: '#eff6ff', border: '#bfdbfe', color: '#2563eb' },
-  not_applicable: { bg: '#f9fafb', border: '#e5e7eb', color: '#9ca3af' },
-};
+/* ── Status config ───────────────────────────────────────────────────── */
 
-// ── Shared layout ─────────────────────────────────────────────────────────────
-const Wrap = styled.div`
+const STATUS = {
+  pending:        { label: 'Pending',   Icon: Clock,        bg: '#fffbeb', border: '#fde68a', color: '#d97706' },
+  received:       { label: 'Received',  Icon: CheckCircle2, bg: '#ecfdf5', border: '#a7f3d0', color: '#059669' },
+  reminded:       { label: 'Reminded',  Icon: Bell,         bg: '#eff6ff', border: '#bfdbfe', color: '#2563eb' },
+  not_applicable: { label: 'N/A',       Icon: BanIcon,      bg: '#f9fafb', border: '#e5e7eb', color: '#9ca3af' },
+} as const;
+
+type StatusKey = keyof typeof STATUS;
+
+/* ── Styled components ───────────────────────────────────────────────── */
+
+const Shell = styled.div`
   display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[5]};
-`;
-
-// ── KPI Strip (matches CompliancePage / ClientDetailPage pattern) ─────────────
-const StatStrip = styled.div`
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  background: ${({ theme }) => theme.color.card};
+  height: calc(100vh - 200px);
+  min-height: 540px;
   border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  box-shadow: ${({ theme }) => theme.shadow.xs};
+  border-radius: ${({ theme }) => theme.radii.xl};
   overflow: hidden;
-
-  @media (min-width: 640px) {
-    grid-template-columns: repeat(4, 1fr);
-  }
+  box-shadow: ${({ theme }) => theme.shadow.sm};
+  background: ${({ theme }) => theme.color.card};
 `;
 
-const StatCell = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  border-right: 1px solid ${({ theme }) => theme.color.border};
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+/* ── Left: client list ── */
 
-  /* Mobile 2-col: bottom row no bottom border, right column no right border */
-  &:nth-child(n+3) { border-bottom: none; }
-  &:nth-child(even) { border-right: none; }
-
-  @media (min-width: 640px) {
-    border-bottom: none;
-    &:nth-child(even) { border-right: 1px solid ${({ theme }) => theme.color.border}; }
-    &:last-child { border-right: none; }
-  }
-`;
-
-const StatIcon = styled.div<{ $tone: 'primary' | 'success' | 'warning' | 'info' | 'muted' }>`
-  width: 32px;
-  height: 32px;
-  border-radius: ${({ theme }) => theme.radii.md};
-  display: flex;
-  align-items: center;
-  justify-content: center;
+const ClientPanel = styled.div`
+  width: 300px;
   flex-shrink: 0;
-  & svg { width: 15px; height: 15px; }
-
-  ${({ theme, $tone }) => {
-    if ($tone === 'muted') return css`background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
-    const colors: Record<string, string> = {
-      primary: theme.color.primary,
-      success: theme.color.success,
-      warning: theme.color.warning,
-      info:    theme.color.info,
-    };
-    const c = colors[$tone];
-    return css`background: ${c}18; color: ${c};`;
-  }}
-`;
-
-const StatCellValue = styled.p`
-  margin: 0;
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize.xl};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: ${({ theme }) => theme.color.foreground};
-`;
-
-const StatCellLabel = styled.p`
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  white-space: nowrap;
-`;
-
-// ── Progress bar ──────────────────────────────────────────────────────────────
-const ProgressCard = styled(Card)`
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-`;
-
-const ProgressHeader = styled.div`
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-
-  span:first-child {
-    font-size: 0.875rem;
-    font-weight: 500;
-    color: ${({ theme }) => theme.color.foreground};
-  }
-
-  span:last-child {
-    font-size: 0.875rem;
-    font-weight: 700;
-    color: ${({ theme }) => theme.color.primary};
-  }
+  flex-direction: column;
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.muted + '30'};
 `;
 
-const ProgressTrack = styled.div`
-  width: 100%;
-  height: 8px;
-  background: ${({ theme }) => theme.color.muted};
-  border-radius: 9999px;
-  overflow: hidden;
-`;
-
-const ProgressFill = styled.div<{ $pct: number }>`
-  height: 100%;
-  width: ${({ $pct }) => $pct}%;
-  background: ${({ theme }) => theme.color.success};
-  border-radius: 9999px;
-  transition: width 300ms ease;
-`;
-
-const ProgressHint = styled.p`
-  font-size: 0.625rem;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  margin: 4px 0 0;
-`;
-
-// ── Toolbar ───────────────────────────────────────────────────────────────────
-const Toolbar = styled.div`
+const ClientPanelTop = styled.div`
+  padding: ${({ theme }) => theme.spacing[3]};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
   display: flex;
   flex-direction: column;
   gap: ${({ theme }) => theme.spacing[2]};
 `;
 
-const FilterRow = styled.div`
-  /* Desktop default: single flex row */
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-
-  /* Mobile only: search full-width, two selects side-by-side below */
-  @media (max-width: 639px) {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-
-    & > *:first-child {
-      grid-column: 1 / -1;
-    }
-  }
-`;
-
-const ActionRow = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex-wrap: wrap;
+const ClientPanelTitle = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const SearchWrap = styled.div`
   position: relative;
+  & svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 13px; height: 13px; color: ${({ theme }) => theme.color.mutedForeground}; pointer-events: none; }
+`;
+
+const ClientList = styled.div`
   flex: 1;
-  min-width: 0;
-
-  @media (min-width: 640px) {
-    max-width: 256px;
-  }
-
-  svg {
-    position: absolute;
-    left: 12px;
-    top: 50%;
-    transform: translateY(-50%);
-    width: 14px;
-    height: 14px;
-    color: ${({ theme }) => theme.color.mutedForeground};
-    pointer-events: none;
-  }
+  overflow-y: auto;
 `;
 
-
-// ── Status chip ───────────────────────────────────────────────────────────────
-const StatusChip = styled.span<{ $status: string }>`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 0.6875rem;
-  font-weight: 600;
-  padding: 2px 8px;
-  border-radius: 9999px;
-  border: 1px solid;
-
-  svg {
-    width: 12px;
-    height: 12px;
-  }
-
-  ${({ $status }) => {
-    const c = STATUS_COLORS[$status as keyof typeof STATUS_COLORS] || STATUS_COLORS.pending;
-    return css`
-      background: ${c.bg};
-      border-color: ${c.border};
-      color: ${c.color};
-    `;
-  }}
-`;
-
-// ── Client group ──────────────────────────────────────────────────────────────
-const GroupWrap = styled.div`
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radius.xl};
-  overflow: hidden;
-`;
-
-const GroupHeader = styled.button`
-  width: 100%;
+const ClientRow = styled.div<{ $selected: boolean; $checked: boolean }>`
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted}60;
-  border: none;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `10px ${theme.spacing[3]}`};
   cursor: pointer;
-  text-align: left;
-  transition: background 150ms ease;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border + '66'};
+  background: ${({ theme, $selected }) => $selected ? theme.color.primary + '12' : 'transparent'};
+  border-left: 3px solid ${({ theme, $selected }) => $selected ? theme.color.primary : 'transparent'};
+  transition: background 120ms ease;
 
-  &:hover {
-    background: ${({ theme }) => theme.color.muted};
-  }
+  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '12' : theme.color.muted + '40'}; }
 `;
 
-const ClientAvatar = styled.div`
-  width: 32px;
-  height: 32px;
-  border-radius: ${({ theme }) => theme.radius.lg};
-  background: ${({ theme }) => theme.color.primary}18;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.875rem;
-  font-weight: 700;
-  color: ${({ theme }) => theme.color.primary};
+const ClientCheckbox = styled.input`
+  width: 14px;
+  height: 14px;
+  cursor: pointer;
+  accent-color: ${({ theme }) => theme.color.primary};
   flex-shrink: 0;
 `;
 
-const ClientName = styled.span`
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: ${({ theme }) => theme.color.foreground};
-`;
-
-const ClientCount = styled.span`
-  font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  margin-left: 8px;
-`;
-
-const GroupProgressTrack = styled.div`
-  width: 96px;
-  height: 6px;
-  background: ${({ theme }) => theme.color.muted};
-  border-radius: 9999px;
-  overflow: hidden;
-`;
-
-const GroupProgressFill = styled.div<{ $pct: number }>`
-  height: 100%;
-  width: ${({ $pct }) => $pct}%;
-  background: ${({ $pct, theme }) =>
-    $pct === 100 ? theme.color.success :
-    $pct > 50    ? theme.color.warning :
-                   theme.color.destructive};
-  border-radius: 9999px;
-  transition: width 300ms ease;
-`;
-
-const PctText = styled.span`
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  width: 32px;
-`;
-
-const ItemRow = styled.div`
+const ClientAvatar = styled.div`
+  width: 30px;
+  height: 30px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme }) => theme.color.primary + '18'};
+  color: ${({ theme }) => theme.color.primary};
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-  transition: background 150ms ease;
-
-  &:hover {
-    background: ${({ theme }) => theme.color.muted}40;
-  }
-
-  svg {
-    width: 16px;
-    height: 16px;
-    color: ${({ theme }) => theme.color.mutedForeground};
-    flex-shrink: 0;
-  }
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
 `;
 
-const ItemLabel = styled.p`
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: ${({ theme }) => theme.color.foreground};
+const ClientInfo = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const ClientNameText = styled.p`
   margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 `;
 
-const ItemMeta = styled.p<{ $tone?: 'success' | 'muted' }>`
-  font-size: 0.625rem;
-  margin: 2px 0 0;
-  color: ${({ $tone, theme }) =>
-    $tone === 'success' ? theme.color.success : theme.color.mutedForeground};
-`;
-
-const StatusCycleBtn = styled.button`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: ${({ theme }) => theme.radius.md};
-  border: none;
-  background: ${({ theme }) => theme.color.muted};
+const ClientMeta = styled.p`
+  margin: 1px 0 0;
+  font-size: 10px;
   color: ${({ theme }) => theme.color.mutedForeground};
-  cursor: pointer;
-  transition: background 150ms ease;
-
-  &:hover {
-    background: ${({ theme }) => theme.color.border};
-  }
-
-  svg {
-    width: 12px;
-    height: 12px;
-  }
 `;
 
-// ── Matrix view ───────────────────────────────────────────────────────────────
-const MatrixWrap = styled.div`
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radius.xl};
+const PendingBadge = styled.span<{ $count: number }>`
+  font-size: 10px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+  background: ${({ $count, theme }) => $count === 0 ? theme.color.success + '18' : '#fffbeb'};
+  color: ${({ $count, theme }) => $count === 0 ? theme.color.success : '#d97706'};
+  border: 1px solid ${({ $count, theme }) => $count === 0 ? theme.color.success + '33' : '#fde68a'};
+`;
+
+const BulkBar = styled.div`
+  padding: ${({ theme }) => theme.spacing[2]};
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.primary + '0A'};
+`;
+
+/* ── Right: document detail ── */
+
+const DocPanel = styled.div`
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
 `;
 
-const MatrixScroll = styled.div`
-  overflow-x: auto;
+const DocPanelHeader = styled.div`
+  padding: ${({ theme }) => `${theme.spacing[4]} ${theme.spacing[5]}`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.card};
+  flex-shrink: 0;
 `;
 
-const MatrixTable = styled.table`
-  width: 100%;
-  font-size: 0.875rem;
-  border-collapse: collapse;
+const DocPanelName = styled.h2`
+  margin: 0 0 2px;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.lg};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
 `;
 
-const MatrixTh = styled.th`
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[2]}`};
-  background: ${({ theme }) => theme.color.muted}80;
-  font-size: 0.625rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  text-align: center;
-  min-width: 88px;
-
-  &:first-child {
-    text-align: left;
-    min-width: 176px;
-    position: sticky;
-    left: 0;
-    z-index: 10;
-    padding-left: ${({ theme }) => theme.spacing[4]};
-  }
+const StatRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[4]};
+  flex-wrap: wrap;
 `;
 
-const MatrixTd = styled.td`
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[2]}`};
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-  text-align: center;
-
-  &:first-child {
-    position: sticky;
-    left: 0;
-    z-index: 5;
-    background: ${({ theme }) => theme.color.card};
-    text-align: left;
-    padding-left: ${({ theme }) => theme.spacing[4]};
-  }
-`;
-
-const MatrixRow = styled.tr`
-  &:hover ${MatrixTd} {
-    background: ${({ theme }) => theme.color.muted}30;
-    &:first-child {
-      background: ${({ theme }) => theme.color.card};
-    }
-  }
-`;
-
-const CellBtn = styled.button<{ $status: string }>`
+const StatPill = styled.span<{ $tone?: 'success' | 'warning' | 'info' | 'muted' }>`
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: ${({ theme }) => theme.radius.lg};
-  border: 2px solid;
-  cursor: pointer;
-  transition: transform 150ms ease, box-shadow 150ms ease;
-
-  &:hover {
-    transform: scale(1.1);
-    box-shadow: ${({ theme }) => theme.shadow.md};
-  }
-
-  &:active {
-    transform: scale(0.95);
-  }
-
-  svg {
-    width: 16px;
-    height: 16px;
-  }
-
-  ${({ $status }) => {
-    const c = STATUS_COLORS[$status as keyof typeof STATUS_COLORS] || STATUS_COLORS.pending;
-    return css`
-      background: ${c.bg};
-      border-color: ${c.border};
-      color: ${c.color};
-    `;
-  }}
-`;
-
-const MatrixLegend = styled.div`
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: ${({ theme }) => theme.spacing[4]};
-  padding: ${({ theme }) => `10px ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted}40;
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-`;
-
-const LegendLabel = styled.span`
-  font-size: 0.625rem;
-  font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
-
-const LegendItem = styled.span<{ $status: string }>`
-  display: flex;
-  align-items: center;
   gap: 4px;
-  font-size: 0.6875rem;
-  color: ${({ $status }) => STATUS_COLORS[$status as keyof typeof STATUS_COLORS]?.color || '#9ca3af'};
-
-  svg {
-    width: 12px;
-    height: 12px;
-  }
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme, $tone }) => ({
+    success: theme.color.success,
+    warning: '#d97706',
+    info:    '#2563eb',
+    muted:   theme.color.mutedForeground,
+  }[$tone ?? 'muted'])};
+  & svg { width: 12px; height: 12px; }
 `;
 
-// ── Dialogs ───────────────────────────────────────────────────────────────────
-const InfoBanner = styled.div<{ $tone: 'success' | 'warning' | 'info' }>`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
-  border-radius: ${({ theme }) => theme.radius.lg};
-  font-size: 0.875rem;
-
-  svg {
-    flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-  }
-
-  ${({ $tone, theme }) => {
-    switch ($tone) {
-      case 'success': return css`background: ${theme.color.success}10; color: ${theme.color.success};`;
-      case 'warning': return css`background: ${theme.color.warning}10; color: ${theme.color.warning};`;
-      case 'info':    return css`background: ${theme.color.info}10;    color: ${theme.color.info};`;
-    }
-  }}
-`;
-
-const HintText = styled.p`
-  font-size: 0.75rem;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  margin: 0;
-  line-height: 1.5;
-`;
-
-const ReminderDetailList = styled.div`
+const DocPanelBody = styled.div`
+  flex: 1;
+  overflow-y: auto;
+  padding: ${({ theme }) => theme.spacing[4]};
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[2]};
-  max-height: 192px;
-  overflow-y: auto;
+  gap: ${({ theme }) => theme.spacing[3]};
 `;
 
-const ReminderDetail = styled.div`
+/* ── Service section ── */
+
+const ServiceBlock = styled.div`
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+`;
+
+const ServiceHeader = styled.button<{ $hue: string }>`
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `10px ${theme.spacing[4]}`};
+  background: ${({ theme }) => theme.color.muted + '50'};
+  border: none;
+  cursor: pointer;
+  text-align: left;
+  transition: background 120ms ease;
+  &:hover { background: ${({ theme }) => theme.color.muted + '80'}; }
+
+  & .svc-icon {
+    width: 22px;
+    height: 22px;
+    border-radius: ${({ theme }) => theme.radii.sm};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: ${({ $hue }) => $hue + '20'};
+    color: ${({ $hue }) => $hue};
+    flex-shrink: 0;
+    & svg { width: 12px; height: 12px; }
+  }
+  & .svc-label {
+    flex: 1;
+    font-size: ${({ theme }) => theme.typography.fontSize.sm};
+    font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  }
+  & svg.chevron { width: 14px; height: 14px; color: ${({ theme }) => theme.color.mutedForeground}; }
+`;
+
+const FreqChip = styled.span`
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 9999px;
+  background: ${({ theme }) => theme.color.primary + '15'};
+  color: ${({ theme }) => theme.color.primary};
+  text-transform: capitalize;
+`;
+
+/* ── Document row ── */
+
+const DocRow = styled.div<{ $status: StatusKey }>`
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `9px ${theme.spacing[4]}`};
+  border-top: 1px solid ${({ theme }) => theme.color.border + '80'};
+  background: ${({ $status }) => $status === 'received' ? '#f0fdf4' : $status === 'not_applicable' ? '#f9fafb' : 'transparent'};
+  transition: background 120ms ease;
+
+  &:hover { background: ${({ theme, $status }) => $status === 'received' ? '#dcfce7' : $status === 'not_applicable' ? '#f3f4f6' : theme.color.muted + '30'}; }
+`;
+
+const DocStatusDot = styled.span<{ $status: StatusKey }>`
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: ${({ $status }) => STATUS[$status]?.color ?? '#9ca3af'};
+`;
+
+const DocLabelWrap = styled.div`
+  flex: 1;
+  min-width: 0;
+`;
+
+const DocLabelText = styled.p<{ $faded?: boolean }>`
+  margin: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme, $faded }) => $faded ? theme.color.mutedForeground : theme.color.foreground};
+  text-decoration: ${({ $faded }) => $faded ? 'line-through' : 'none'};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const DocSubText = styled.p`
+  margin: 1px 0 0;
+  font-size: 10px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const StatusToggle = styled.button<{ $status: StatusKey }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: 9999px;
+  border: 1px solid;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: filter 120ms ease, transform 80ms ease;
+  background: ${({ $status }) => STATUS[$status]?.bg};
+  border-color: ${({ $status }) => STATUS[$status]?.border};
+  color: ${({ $status }) => STATUS[$status]?.color};
+  &:hover { filter: brightness(0.94); }
+  &:active { transform: scale(0.97); }
+  &:disabled { opacity: 0.4; cursor: not-allowed; }
+  & svg { width: 10px; height: 10px; }
+`;
+
+const RemindBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 8px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  border: 1px solid #bfdbfe;
+  background: #eff6ff;
+  color: #2563eb;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 100ms ease;
+  &:hover { background: #dbeafe; }
+  &:disabled { opacity: 0.4; cursor: not-allowed; }
+  & svg { width: 10px; height: 10px; }
+`;
+
+/* ── Reminder result dialog ── */
+
+const ResultCard = styled.div`
+  background: #ecfdf5;
+  border: 1px solid #a7f3d0;
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing[3]};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  color: #059669;
+  display: flex;
+  align-items: center;
+  gap: ${({ theme }) => theme.spacing[2]};
+  & svg { width: 16px; height: 16px; flex-shrink: 0; }
+`;
+
+const ClientResultRow = styled.div`
   display: flex;
   align-items: flex-start;
   gap: ${({ theme }) => theme.spacing[2]};
-  padding-bottom: ${({ theme }) => theme.spacing[2]};
+  padding: ${({ theme }) => `${theme.spacing[2]} 0`};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  font-size: 0.875rem;
-
-  &:last-child {
-    border-bottom: none;
-  }
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  &:last-child { border-bottom: none; }
 `;
 
-const ReminderAvatar = styled.div`
+const MiniAvatar = styled.div`
   width: 24px;
   height: 24px;
-  border-radius: ${({ theme }) => theme.radius.md};
-  background: ${({ theme }) => theme.color.primary}18;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.625rem;
-  font-weight: 700;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme }) => theme.color.primary + '18'};
   color: ${({ theme }) => theme.color.primary};
-  flex-shrink: 0;
-  margin-top: 2px;
-`;
-
-const StyledLabel = styled.label`
-  font-size: 0.875rem;
-  font-weight: 500;
-  color: ${({ theme }) => theme.color.foreground};
-  display: block;
-  margin-bottom: 4px;
-`;
-
-// ── Loading / empty ───────────────────────────────────────────────────────────
-const LoadingWrap = styled.div`
+  font-size: 10px;
+  font-weight: 700;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: ${({ theme }) => `${theme.spacing[12]} 0`};
-  gap: ${({ theme }) => theme.spacing[2]};
-  color: ${({ theme }) => theme.color.mutedForeground};
-  font-size: 0.875rem;
-
-  svg {
-    width: 16px;
-    height: 16px;
-    animation: spin 1s linear infinite;
-  }
-
-  @keyframes spin {
-    to { transform: rotate(360deg); }
-  }
+  flex-shrink: 0;
+  margin-top: 1px;
 `;
 
-// ── Sub-components ────────────────────────────────────────────────────────────
-function StatusChipUI({ status }: { status: string }) {
-  const cfg = STATUS_CONFIG[status] || STATUS_CONFIG.pending;
-  const Icon = cfg.icon;
-  return (
-    <StatusChip $status={status}>
-      <Icon /> {cfg.label}
-    </StatusChip>
-  );
+/* ── Helpers ─────────────────────────────────────────────────────────── */
+
+function pendingCount(items: DocumentChecklistItem[]) {
+  return items.filter(i => i.status === 'pending' || i.status === 'reminded').length;
 }
 
-function ClientGroup({ clientName, items, onUpdateStatus }: {
-  clientName: string;
+function receivedCount(items: DocumentChecklistItem[]) {
+  return items.filter(i => i.status === 'received').length;
+}
+
+/* ── Service section component ───────────────────────────────────────── */
+
+function ServiceSection({
+  serviceType, frequency, items, onUpdateStatus, onRemind, updatingId,
+}: {
+  serviceType: string;
+  frequency: string | null;
   items: DocumentChecklistItem[];
-  onUpdateStatus: (id: string, status: string) => void;
+  onUpdateStatus: (id: string, status: StatusKey) => void;
+  onRemind: (ids: string[]) => void;
+  updatingId: string | null;
 }) {
-  const [open, setOpen] = useState(true);
-  const received = items.filter(i => i.status === 'received').length;
-  const total = items.length;
-  const pct = total > 0 ? Math.round((received / total) * 100) : 0;
+  const [open, setOpen] = useState(false);
+  const meta = SERVICE_META[serviceType] ?? { label: serviceType, Icon: ClipboardList, hue: '#6b7280' };
+  const { Icon, hue, label } = meta;
+
+  const pending = items.filter(i => i.status === 'pending' || i.status === 'reminded');
+  const received = receivedCount(items);
+  const pct = items.length > 0 ? Math.round((received / items.length) * 100) : 0;
 
   return (
-    <GroupWrap>
-      <GroupHeader onClick={() => setOpen(o => !o)}>
-        <Stack direction="row" gap="sm" align="center">
-          <ClientAvatar>{clientName.charAt(0)}</ClientAvatar>
-          <div>
-            <ClientName>{clientName}</ClientName>
-            <ClientCount>{received}/{total} received</ClientCount>
+    <ServiceBlock>
+      <ServiceHeader $hue={hue} onClick={() => setOpen(o => !o)} type="button">
+        <div className="svc-icon"><Icon /></div>
+        <span className="svc-label">{label}</span>
+        {frequency && <FreqChip>{frequency}</FreqChip>}
+
+        {/* Compact progress strip — visible even when collapsed */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
+          <div style={{ width: 60, height: 4, background: '#e5e7eb', borderRadius: 9999, overflow: 'hidden' }}>
+            <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#059669' : '#f59e0b', borderRadius: 9999, transition: 'width 300ms ease' }} />
           </div>
-        </Stack>
-        <Stack direction="row" gap="sm" align="center">
-          <GroupProgressTrack>
-            <GroupProgressFill $pct={pct} />
-          </GroupProgressTrack>
-          <PctText>{pct}%</PctText>
-          {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-        </Stack>
-      </GroupHeader>
+          <Badge tone={pending.length === 0 ? 'success' : 'warning'} size="sm">
+            {received}/{items.length}
+          </Badge>
+          {pending.length > 0 && !open && (
+            <span style={{ fontSize: 10, fontWeight: 600, color: '#d97706' }}>{pending.length} pending</span>
+          )}
+        </div>
+
+        {pending.length > 0 && open && (
+          <RemindBtn
+            type="button"
+            onClick={e => { e.stopPropagation(); onRemind(pending.map(i => i.id)); }}
+          >
+            <Bell /> Remind ({pending.length})
+          </RemindBtn>
+        )}
+        {open ? <ChevronDown className="chevron" /> : <ChevronRight className="chevron" />}
+      </ServiceHeader>
 
       {open && items.map(item => {
-        const idx = STATUS_CYCLE.indexOf(item.status);
-        const nextStatus = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
+        const status = item.status as StatusKey;
+        const StatusIcon = STATUS[status]?.Icon ?? Clock;
+        const isNA = status === 'not_applicable';
+        const isPending = status === 'pending' || status === 'reminded';
+        const isUpdating = updatingId === item.id;
+
+        // Status toggle cycles: pending → received → not_applicable → pending
+        const cycleStatus = (): StatusKey => {
+          if (status === 'pending' || status === 'reminded') return 'received';
+          if (status === 'received') return 'not_applicable';
+          return 'pending';
+        };
+        const nextLabel = status === 'pending' || status === 'reminded' ? 'Mark received' : status === 'received' ? 'Mark N/A' : 'Restore';
 
         return (
-          <ItemRow key={item.id}>
-            <Stack direction="row" gap="sm" align="center" style={{ minWidth: 0, flex: 1 }}>
-              <FileCheck />
-              <div style={{ minWidth: 0 }}>
-                <ItemLabel>{item.label}</ItemLabel>
-                {item.last_reminded_at && (
-                  <ItemMeta>Last reminded: {new Date(item.last_reminded_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</ItemMeta>
-                )}
-                {item.received_date && (
-                  <ItemMeta $tone="success">Received: {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</ItemMeta>
-                )}
-              </div>
-            </Stack>
+          <DocRow key={item.id} $status={status}>
+            <DocStatusDot $status={status} />
 
-            <Stack direction="row" gap="xs" align="center">
-              <StatusChipUI status={item.status} />
-              <Tooltip content={`Click to mark as ${STATUS_CONFIG[nextStatus]?.label}`} side="left">
-                <StatusCycleBtn onClick={() => onUpdateStatus(item.id, nextStatus)}>
-                  <ChevronRight />
-                </StatusCycleBtn>
-              </Tooltip>
-            </Stack>
-          </ItemRow>
+            <DocLabelWrap>
+              <Stack direction="row" align="center" gap={2}>
+                <DocLabelText $faded={isNA}>{item.label}</DocLabelText>
+                {item.required && !item.is_custom && (
+                  <span style={{ fontSize: 10, fontWeight: 600, padding: '0 5px', borderRadius: 4, background: '#eff6ff', color: '#2563eb', border: '1px solid #bfdbfe', flexShrink: 0 }}>Required</span>
+                )}
+                {item.is_custom && (
+                  <span style={{ fontSize: 10, fontWeight: 600, padding: '0 5px', borderRadius: 4, background: '#faf5ff', color: '#7c3aed', border: '1px solid #ddd6fe', flexShrink: 0 }}>Custom</span>
+                )}
+              </Stack>
+              {(item.received_date || item.last_reminded_at) && (
+                <DocSubText>
+                  {item.received_date && `Received ${new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`}
+                  {item.last_reminded_at && status === 'reminded' && `Reminded ${new Date(item.last_reminded_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`}
+                </DocSubText>
+              )}
+            </DocLabelWrap>
+
+            {/* Single toggle chip — click to advance status */}
+            <StatusToggle
+              $status={status}
+              type="button"
+              disabled={isUpdating}
+              title={nextLabel}
+              onClick={() => onUpdateStatus(item.id, cycleStatus())}
+            >
+              <StatusIcon /> {STATUS[status]?.label}
+            </StatusToggle>
+
+            {/* Remind button — only shown when action is meaningful */}
+            {isPending && (
+              <RemindBtn type="button" disabled={isUpdating} onClick={() => onRemind([item.id])}>
+                <Bell /> Remind
+              </RemindBtn>
+            )}
+          </DocRow>
         );
       })}
-    </GroupWrap>
+    </ServiceBlock>
   );
 }
 
-function MatrixView({ items, onUpdateStatus }: {
-  items: DocumentChecklistItem[];
-  onUpdateStatus: (id: string, status: string) => void;
-}) {
-  const clientMap = new Map<string, string>();
-  const docTypes = new Set<string>();
-  items.forEach(item => {
-    if (item.client_name) clientMap.set(item.client_id, item.client_name);
-    docTypes.add(item.doc_type);
-  });
-  const clients = Array.from(clientMap.entries());
-  const types = Array.from(docTypes);
+/* ── Main component ──────────────────────────────────────────────────── */
 
-  const lookup = new Map<string, DocumentChecklistItem>();
-  items.forEach(item => { lookup.set(`${item.client_id}|${item.doc_type}`, item); });
-
-  const typeLabels: Record<string, string> = {};
-  items.forEach(item => { typeLabels[item.doc_type] = item.label; });
-
-  return (
-    <MatrixWrap>
-      <MatrixScroll>
-        <MatrixTable>
-          <thead>
-            <tr>
-              <MatrixTh>Client</MatrixTh>
-              {types.map(t => (
-                <MatrixTh key={t}>
-                  <Tooltip content={typeLabels[t] || t} side="top">
-                    <span style={{ cursor: 'default' }}>
-                      {(typeLabels[t] || t).replace(/[()]/g, '').split(' ').map((word, i) => (
-                        <span key={i} style={{ display: 'block' }}>{word}</span>
-                      ))}
-                    </span>
-                  </Tooltip>
-                </MatrixTh>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {clients.map(([cid, cname]) => (
-              <MatrixRow key={cid}>
-                <MatrixTd>
-                  <Stack direction="row" gap="xs" align="center">
-                    <ClientAvatar style={{ width: 24, height: 24, fontSize: '0.625rem' }}>{cname.charAt(0)}</ClientAvatar>
-                    <span style={{ fontSize: '0.875rem', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 128 }}>{cname}</span>
-                  </Stack>
-                </MatrixTd>
-
-                {types.map(t => {
-                  const item = lookup.get(`${cid}|${t}`);
-                  if (!item) {
-                    return (
-                      <MatrixTd key={t}>
-                        <Tooltip content={`${typeLabels[t] || t} — not tracked for ${cname}`} side="top">
-                          <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28, color: '#d1d5db', cursor: 'default', fontSize: '1rem' }}>—</span>
-                        </Tooltip>
-                      </MatrixTd>
-                    );
-                  }
-
-                  const cfg = STATUS_CONFIG[item.status] || STATUS_CONFIG.pending;
-                  const Icon = cfg.icon;
-                  const idx = STATUS_CYCLE.indexOf(item.status);
-                  const nextStatus = STATUS_CYCLE[(idx + 1) % STATUS_CYCLE.length];
-
-                  return (
-                    <MatrixTd key={t}>
-                      <Tooltip
-                        content={`${cfg.label} — click to mark as ${STATUS_CONFIG[nextStatus]?.label}`}
-                        side="top"
-                      >
-                        <CellBtn $status={item.status} onClick={() => onUpdateStatus(item.id, nextStatus)}>
-                          <Icon />
-                        </CellBtn>
-                      </Tooltip>
-                    </MatrixTd>
-                  );
-                })}
-              </MatrixRow>
-            ))}
-          </tbody>
-        </MatrixTable>
-      </MatrixScroll>
-
-      <MatrixLegend>
-        <LegendLabel>Legend:</LegendLabel>
-        {Object.entries(STATUS_CONFIG).map(([key, cfg]) => (
-          <LegendItem key={key} $status={key}>
-            <cfg.icon /> {cfg.label}
-          </LegendItem>
-        ))}
-      </MatrixLegend>
-    </MatrixWrap>
-  );
-}
-
-// ── Main Component ────────────────────────────────────────────────────────────
 export function CollectionTracker() {
-  const [period, setPeriod]                     = useState('FY 2025-26');
-  const [statusFilter, setStatusFilter]         = useState('all');
-  const [search, setSearch]                     = useState('');
-  const [viewMode, setViewMode]                 = useState<'list' | 'matrix'>('matrix');
-  const [showGenerateDialog, setShowGenerateDialog] = useState(false);
-  const [showReminderDialog, setShowReminderDialog] = useState(false);
-  const [generatePeriod, setGeneratePeriod]     = useState('FY 2025-26');
-  const [reminderResult, setReminderResult]     = useState<{
-    reminded_count: number; clients_notified: number;
-    details: Array<{ client_name: string; documents: string[] }>;
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [checkedClientIds, setCheckedClientIds] = useState<Set<string>>(new Set());
+  const [search, setSearch] = useState('');
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [reminderDialogOpen, setReminderDialogOpen] = useState(false);
+  const [reminderResult, setReminderResult] = useState<{
+    reminded_count: number;
+    clients_notified: number;
+    details: { client_name: string; documents: string[] }[];
   } | null>(null);
+  const [pendingReminderIds, setPendingReminderIds] = useState<string[]>([]);
 
   const queryClient = useQueryClient();
 
-  const { data: items = [], isLoading } = useQuery<DocumentChecklistItem[]>({
-    queryKey: ['document-checklist', period, statusFilter],
-    queryFn: () => {
-      const p = new URLSearchParams();
-      if (period) p.set('period', period);
-      if (statusFilter !== 'all') p.set('status', statusFilter);
-      return api.get(`/document-checklist?${p.toString()}`);
-    },
+  const { data: allItems = [], isLoading: itemsLoading } = useQuery<DocumentChecklistItem[]>({
+    queryKey: ['document-checklist-all'],
+    queryFn: () => api.get('/document-checklist'),
   });
 
-  const { data: clients = [] } = useQuery<Client[]>({
+  const { data: clients = [], isLoading: clientsLoading } = useQuery<Client[]>({
     queryKey: ['clients'],
     queryFn: () => api.get('/clients'),
   });
@@ -804,277 +547,306 @@ export function CollectionTracker() {
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) =>
       api.patch(`/document-checklist/${id}`, { status }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['document-checklist'] }),
-  });
-
-  const generate = useMutation({
-    mutationFn: (body: { period: string }) => api.post('/document-checklist/generate', body),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['document-checklist'] });
-      setShowGenerateDialog(false);
-    },
+    onMutate: ({ id }) => setUpdatingId(id),
+    onSettled: () => setUpdatingId(null),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['document-checklist-all'] }),
   });
 
   const bulkRemind = useMutation({
-    mutationFn: (body: { checklist_ids?: string[] }) =>
-      api.post<{ reminded_count: number; clients_notified: number; details: Array<{ client_name: string; documents: string[] }> }>('/document-checklist/bulk-remind', body),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['document-checklist'] });
+    mutationFn: (ids: string[]) =>
+      api.post<{ reminded_count: number; clients_notified: number; details: { client_name: string; documents: string[] }[] }>(
+        '/document-checklist/bulk-remind',
+        { checklist_ids: ids },
+      ),
+    onSuccess: data => {
+      queryClient.invalidateQueries({ queryKey: ['document-checklist-all'] });
       setReminderResult(data);
     },
   });
 
-  const filtered = search
-    ? items.filter(i =>
-        i.client_name?.toLowerCase().includes(search.toLowerCase()) ||
-        i.label.toLowerCase().includes(search.toLowerCase())
-      )
-    : items;
+  // Build per-client summary from all items
+  const clientItemMap = useMemo(() => {
+    const map = new Map<string, DocumentChecklistItem[]>();
+    allItems.forEach(item => {
+      if (!map.has(item.client_id)) map.set(item.client_id, []);
+      map.get(item.client_id)!.push(item);
+    });
+    return map;
+  }, [allItems]);
 
-  const grouped = new Map<string, DocumentChecklistItem[]>();
-  filtered.forEach(item => {
-    const key = item.client_name || 'Unknown';
-    if (!grouped.has(key)) grouped.set(key, []);
-    grouped.get(key)!.push(item);
-  });
+  // Clients that have checklist items (joined with client metadata)
+  const clientsWithDocs = useMemo(() => {
+    return clients
+      .filter(c => clientItemMap.has(c.id))
+      .filter(c => !search || c.name.toLowerCase().includes(search.toLowerCase()))
+      .sort((a, b) => {
+        // Sort: pending first, then alphabetical
+        const pa = pendingCount(clientItemMap.get(a.id) ?? []);
+        const pb = pendingCount(clientItemMap.get(b.id) ?? []);
+        return pb - pa || a.name.localeCompare(b.name);
+      });
+  }, [clients, clientItemMap, search]);
 
-  const total     = items.length;
-  const received  = items.filter(i => i.status === 'received').length;
-  const pending   = items.filter(i => i.status === 'pending').length;
-  const reminded  = items.filter(i => i.status === 'reminded').length;
-  const pendingItems = items.filter(i => i.status === 'pending' || i.status === 'reminded');
-  const pct = total > 0 ? Math.round((received / total) * 100) : 0;
+  const selectedItems = selectedClientId ? (clientItemMap.get(selectedClientId) ?? []) : [];
+  const selectedClient = clients.find(c => c.id === selectedClientId);
+
+  // Group selected client's items by service
+  const itemsByService = useMemo(() => {
+    const map = new Map<string, DocumentChecklistItem[]>();
+    selectedItems.forEach(item => {
+      const key = item.service_type ?? 'other';
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(item);
+    });
+    return map;
+  }, [selectedItems]);
+
+  // Order services canonically
+  const orderedServices = useMemo(() => {
+    const ordered: string[] = [];
+    SERVICE_ORDER.forEach(s => { if (itemsByService.has(s)) ordered.push(s); });
+    itemsByService.forEach((_, key) => { if (!ordered.includes(key)) ordered.push(key); });
+    return ordered;
+  }, [itemsByService]);
+
+  const selectedPending = selectedItems.filter(i => i.status === 'pending' || i.status === 'reminded');
+
+  // Bulk: all pending items across checked clients
+  const bulkPendingIds = useMemo(() => {
+    if (checkedClientIds.size === 0) return [];
+    const ids: string[] = [];
+    checkedClientIds.forEach(cid => {
+      (clientItemMap.get(cid) ?? [])
+        .filter(i => i.status === 'pending' || i.status === 'reminded')
+        .forEach(i => ids.push(i.id));
+    });
+    return ids;
+  }, [checkedClientIds, clientItemMap]);
+
+  const handleRemind = (ids: string[]) => {
+    setPendingReminderIds(ids);
+    setReminderResult(null);
+    setReminderDialogOpen(true);
+  };
+
+  const toggleCheck = (e: React.MouseEvent, cid: string) => {
+    e.stopPropagation();
+    setCheckedClientIds(prev => {
+      const next = new Set(prev);
+      if (next.has(cid)) next.delete(cid); else next.add(cid);
+      return next;
+    });
+  };
+
+  const isLoading = itemsLoading || clientsLoading;
 
   return (
-    <Wrap>
-      {/* KPI strip — matches CompliancePage / ClientDetailPage pattern */}
-      <StatStrip>
-        <Tooltip content="Total documents tracked across all clients for this period" side="bottom">
-          <StatCell>
-            <StatIcon $tone="primary"><Package /></StatIcon>
-            <div>
-              <StatCellValue>{total}</StatCellValue>
-              <StatCellLabel>Total Required</StatCellLabel>
-            </div>
-          </StatCell>
-        </Tooltip>
-        <Tooltip content="Documents already submitted by clients" side="bottom">
-          <StatCell>
-            <StatIcon $tone="success"><CheckCircle2 /></StatIcon>
-            <div>
-              <StatCellValue>{received}</StatCellValue>
-              <StatCellLabel>Received</StatCellLabel>
-            </div>
-          </StatCell>
-        </Tooltip>
-        <Tooltip content="Documents not yet received — clients need to submit these" side="bottom">
-          <StatCell>
-            <StatIcon $tone="warning"><Clock /></StatIcon>
-            <div>
-              <StatCellValue>{pending}</StatCellValue>
-              <StatCellLabel>Pending</StatCellLabel>
-            </div>
-          </StatCell>
-        </Tooltip>
-        <Tooltip content="Reminders sent, awaiting client response" side="bottom">
-          <StatCell>
-            <StatIcon $tone="info"><Bell /></StatIcon>
-            <div>
-              <StatCellValue>{reminded}</StatCellValue>
-              <StatCellLabel>Reminded</StatCellLabel>
-            </div>
-          </StatCell>
-        </Tooltip>
-      </StatStrip>
+    <>
+      <Shell>
+        {/* ── Left: Client list ── */}
+        <ClientPanel>
+          <ClientPanelTop>
+            <Stack direction="row" align="center" justify="between">
+              <ClientPanelTitle>Clients</ClientPanelTitle>
+              {clientsWithDocs.length > 0 && (
+                <button
+                  type="button"
+                  style={{ fontSize: 11, background: 'none', border: 'none', color: 'var(--ledgr-primary)', cursor: 'pointer' }}
+                  onClick={() => {
+                    if (checkedClientIds.size === clientsWithDocs.length) setCheckedClientIds(new Set());
+                    else setCheckedClientIds(new Set(clientsWithDocs.map(c => c.id)));
+                  }}
+                >
+                  {checkedClientIds.size === clientsWithDocs.length ? 'Deselect all' : 'Select all'}
+                </button>
+              )}
+            </Stack>
+            <SearchWrap>
+              <Search />
+              <Input
+                placeholder="Search clients…"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                style={{ paddingLeft: 30, fontSize: 13 }}
+              />
+            </SearchWrap>
+          </ClientPanelTop>
 
-      {/* Collection rate progress */}
-      {total > 0 && (
-        <ProgressCard>
-          <ProgressHeader>
-            <span>Collection Rate</span>
-            <span>{pct}%</span>
-          </ProgressHeader>
-          <ProgressTrack><ProgressFill $pct={pct} /></ProgressTrack>
-          <ProgressHint>{received} of {total} documents collected for {period}</ProgressHint>
-        </ProgressCard>
-      )}
+          <ClientList>
+            {isLoading ? (
+              <Stack gap={2} style={{ padding: 12 }}>
+                {[1, 2, 3, 4].map(i => <Skeleton key={i} height={52} />)}
+              </Stack>
+            ) : clientsWithDocs.length === 0 ? (
+              <div style={{ padding: '32px 16px', textAlign: 'center', color: 'var(--ledgr-muted-foreground)', fontSize: 13 }}>
+                {search ? 'No clients match.' : 'No document checklists yet.\nOnboard clients with compliance services.'}
+              </div>
+            ) : (
+              clientsWithDocs.map(client => {
+                const items = clientItemMap.get(client.id) ?? [];
+                const pending = pendingCount(items);
+                const isSelected = selectedClientId === client.id;
+                const isChecked = checkedClientIds.has(client.id);
 
-      {/* Toolbar */}
-      <Toolbar>
-        {/* Row 1: search + filters — all same size (sm = 32px) */}
-        <FilterRow>
-          <SearchWrap>
-            <Search />
-            <Input
-              placeholder="Search client or document…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              size="sm"
-              style={{ paddingLeft: 32 }}
-            />
-          </SearchWrap>
+                return (
+                  <ClientRow
+                    key={client.id}
+                    $selected={isSelected}
+                    $checked={isChecked}
+                    onClick={() => setSelectedClientId(isSelected ? null : client.id)}
+                  >
+                    <ClientCheckbox
+                      type="checkbox"
+                      checked={isChecked}
+                      onClick={e => toggleCheck(e, client.id)}
+                      onChange={() => {}}
+                    />
+                    <ClientAvatar>{client.name.charAt(0).toUpperCase()}</ClientAvatar>
+                    <ClientInfo>
+                      <ClientNameText>{client.name}</ClientNameText>
+                      <ClientMeta>{items.length} doc{items.length !== 1 ? 's' : ''} tracked</ClientMeta>
+                    </ClientInfo>
+                    <PendingBadge $count={pending}>
+                      {pending === 0 ? '✓ All in' : `${pending} pending`}
+                    </PendingBadge>
+                  </ClientRow>
+                );
+              })
+            )}
+          </ClientList>
 
-          <Select
-            value={statusFilter}
-            onChange={setStatusFilter}
-            fullWidth={false}
-            size="sm"
-            options={DOC_COLLECTION_STATUS_OPTIONS}
-            style={{ width: 148 }}
-          />
-
-          <Select
-            value={period}
-            onChange={setPeriod}
-            fullWidth={false}
-            size="sm"
-            options={[
-              { value: 'FY 2025-26', label: 'FY 2025-26' },
-              { value: 'FY 2024-25', label: 'FY 2024-25' },
-              { value: 'Q1 2025',    label: 'Q1 2025' },
-              { value: 'Q2 2025',    label: 'Q2 2025' },
-            ]}
-            style={{ width: 140 }}
-          />
-        </FilterRow>
-
-        {/* Row 2: view toggle + action buttons */}
-        <ActionRow>
-          <SegmentedControl
-            value={viewMode}
-            onChange={setViewMode}
-            size="sm"
-            aria-label="View mode"
-            options={[
-              { value: 'list',   icon: <Users size={14} />,        label: 'By Client' },
-              { value: 'matrix', icon: <ClipboardList size={14} />, label: 'Matrix' },
-            ]}
-          />
-
-          <Stack direction="row" gap={2} style={{ marginLeft: 'auto' }}>
-            <Tooltip content="Creates standard document requirements for all active clients" side="bottom">
-              <Button variant="outline" size="sm" onClick={() => setShowGenerateDialog(true)}>
-                <Sparkles size={14} style={{ marginRight: 6 }} /> Generate Checklist
+          {checkedClientIds.size > 0 && bulkPendingIds.length > 0 && (
+            <BulkBar>
+              <Button fullWidth size="sm" onClick={() => handleRemind(bulkPendingIds)}>
+                <Send style={{ width: 13, height: 13 }} /> Remind {checkedClientIds.size} client{checkedClientIds.size !== 1 ? 's' : ''}
               </Button>
-            </Tooltip>
-            <Tooltip
-              content={pendingItems.length > 0
-                ? `${pendingItems.length} pending documents across clients will be reminded`
-                : 'No pending documents to remind — all collected!'}
-              side="bottom"
-            >
-              <Button size="sm" onClick={() => setShowReminderDialog(true)} disabled={pendingItems.length === 0}>
-                <Send size={14} style={{ marginRight: 6 }} />
-                Bulk Remind
-                {pendingItems.length > 0 && (
-                  <Badge tone="neutral" size="sm" style={{ marginLeft: 6 }}>{pendingItems.length}</Badge>
+            </BulkBar>
+          )}
+        </ClientPanel>
+
+        {/* ── Right: Document detail ── */}
+        <DocPanel>
+          {!selectedClient ? (
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%' }}>
+              <EmptyState
+                icon={<ClipboardList />}
+                title={clientsWithDocs.length === 0 ? 'No checklists yet' : 'Select a client'}
+                description={clientsWithDocs.length === 0
+                  ? 'When you onboard a client with compliance services, their required documents will appear here.'
+                  : 'Choose a client from the left panel to view and manage their document checklist.'}
+              />
+            </div>
+          ) : (
+            <>
+              <DocPanelHeader>
+                <Stack direction="row" align="start" justify="between" gap={3}>
+                  <div>
+                    <DocPanelName>{selectedClient.name}</DocPanelName>
+                    <StatRow style={{ marginTop: 6 }}>
+                      <StatPill $tone="success">
+                        <CheckCircle2 /> {receivedCount(selectedItems)} received
+                      </StatPill>
+                      <StatPill $tone="warning">
+                        <Clock /> {selectedPending.length} pending
+                      </StatPill>
+                      {selectedItems.filter(i => i.status === 'reminded').length > 0 && (
+                        <StatPill $tone="info">
+                          <Bell /> {selectedItems.filter(i => i.status === 'reminded').length} reminded
+                        </StatPill>
+                      )}
+                      <StatPill $tone="muted">
+                        {selectedItems.length} total docs tracked
+                      </StatPill>
+                    </StatRow>
+                  </div>
+                  {selectedPending.length > 0 && (
+                    <Button
+                      size="sm"
+                      onClick={() => handleRemind(selectedPending.map(i => i.id))}
+                    >
+                      <Send style={{ width: 13, height: 13 }} />
+                      Remind All Pending ({selectedPending.length})
+                    </Button>
+                  )}
+                </Stack>
+              </DocPanelHeader>
+
+              <DocPanelBody>
+                {selectedItems.length === 0 ? (
+                  <EmptyState
+                    icon={<ClipboardList />}
+                    title="No documents tracked"
+                    description="This client has no document requirements configured. Edit their compliance profile to add services."
+                  />
+                ) : (
+                  orderedServices.map(serviceType => {
+                    const items = itemsByService.get(serviceType) ?? [];
+                    const freq = items[0]?.frequency ?? null;
+                    return (
+                      <ServiceSection
+                        key={serviceType}
+                        serviceType={serviceType}
+                        frequency={freq}
+                        items={items}
+                        onUpdateStatus={(id, status) => updateStatus.mutate({ id, status })}
+                        onRemind={handleRemind}
+                        updatingId={updatingId}
+                      />
+                    );
+                  })
                 )}
-              </Button>
-            </Tooltip>
-          </Stack>
-        </ActionRow>
-      </Toolbar>
+              </DocPanelBody>
+            </>
+          )}
+        </DocPanel>
+      </Shell>
 
-      {/* Content */}
-      {isLoading ? (
-        <LoadingWrap><RefreshCw /> Loading collection tracker…</LoadingWrap>
-      ) : items.length === 0 ? (
-        <EmptyState
-          icon={<ClipboardList size={48} />}
-          title="No document checklist found"
-          description='Click "Generate Checklist" to create a document collection tracker for all clients.'
-          action={{ label: 'Generate Now', onClick: () => setShowGenerateDialog(true) }}
-        />
-      ) : viewMode === 'matrix' ? (
-        <MatrixView items={filtered} onUpdateStatus={(id, status) => updateStatus.mutate({ id, status })} />
-      ) : (
-        <Stack gap="sm">
-          {Array.from(grouped.entries()).map(([clientName, clientItems]) => (
-            <ClientGroup
-              key={clientName}
-              clientName={clientName}
-              items={clientItems}
-              onUpdateStatus={(id, status) => updateStatus.mutate({ id, status })}
-            />
-          ))}
-        </Stack>
-      )}
-
-      {/* Generate Dialog */}
+      {/* Reminder dialog */}
       <Dialog
-        open={showGenerateDialog}
-        onClose={() => setShowGenerateDialog(false)}
-        title="Generate Document Checklist"
-        size="md"
-      >
-        <Stack gap="md">
-          <div>
-            <StyledLabel>Period</StyledLabel>
-            <Input
-              value={generatePeriod}
-              onChange={e => setGeneratePeriod(e.target.value)}
-              placeholder="e.g. FY 2025-26"
-            />
-          </div>
-          <HintText>
-            This will generate standard document requirements (Form 16, Bank Statement, PAN, etc.) for{' '}
-            {clients.filter((c: Client) => c.status === 'active').length} active clients.
-            Existing items for the same period won't be duplicated.
-          </HintText>
-          <Stack direction="row" gap="sm" justify="flex-end">
-            <Button variant="outline" onClick={() => setShowGenerateDialog(false)}>Cancel</Button>
-            <Button onClick={() => generate.mutate({ period: generatePeriod })} loading={generate.isPending}>
-              <Sparkles size={14} style={{ marginRight: 6 }} /> Generate
-            </Button>
-          </Stack>
-        </Stack>
-      </Dialog>
-
-      {/* Bulk Remind Dialog */}
-      <Dialog
-        open={showReminderDialog}
-        onClose={() => { setShowReminderDialog(false); setReminderResult(null); }}
-        title="Bulk Document Reminder"
+        open={reminderDialogOpen}
+        onOpenChange={open => { if (!open) { setReminderDialogOpen(false); setReminderResult(null); } }}
         size="md"
       >
         {reminderResult ? (
-          <Stack gap="md">
-            <InfoBanner $tone="success">
+          <Stack gap={4}>
+            <ResultCard>
               <CheckCircle2 />
-              <span>{reminderResult.reminded_count} reminders queued for {reminderResult.clients_notified} clients</span>
-            </InfoBanner>
-            <ReminderDetailList>
+              Reminder logged for {reminderResult.reminded_count} document{reminderResult.reminded_count !== 1 ? 's' : ''} across {reminderResult.clients_notified} client{reminderResult.clients_notified !== 1 ? 's' : ''}.
+            </ResultCard>
+            <div style={{ maxHeight: 240, overflowY: 'auto' }}>
               {reminderResult.details.map((d, i) => (
-                <ReminderDetail key={i}>
-                  <ReminderAvatar>{d.client_name.charAt(0)}</ReminderAvatar>
+                <ClientResultRow key={i}>
+                  <MiniAvatar>{d.client_name.charAt(0)}</MiniAvatar>
                   <div>
-                    <p style={{ fontSize: '0.875rem', fontWeight: 500, margin: '0 0 2px' }}>{d.client_name}</p>
-                    <p style={{ fontSize: '0.75rem', color: 'var(--ledgr-muted-foreground)', margin: 0 }}>{d.documents.join(', ')}</p>
+                    <p style={{ margin: '0 0 2px', fontSize: 13, fontWeight: 600 }}>{d.client_name}</p>
+                    <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{d.documents.join(' · ')}</p>
                   </div>
-                </ReminderDetail>
+                </ClientResultRow>
               ))}
-            </ReminderDetailList>
-            <Button fullWidth onClick={() => { setShowReminderDialog(false); setReminderResult(null); }}>Done</Button>
+            </div>
+            <Button onClick={() => { setReminderDialogOpen(false); setReminderResult(null); }}>Done</Button>
           </Stack>
         ) : (
-          <Stack gap="md">
-            <InfoBanner $tone="warning">
-              <AlertTriangle />
-              <span>{pendingItems.length} pending documents across multiple clients</span>
-            </InfoBanner>
-            <HintText>
-              This will mark all pending/reminded items as "reminded" and log the reminder timestamp.
-              In production, this would trigger WhatsApp/Email notifications to each client.
-            </HintText>
-            <Stack direction="row" gap="sm" justify="flex-end">
-              <Button variant="outline" onClick={() => setShowReminderDialog(false)}>Cancel</Button>
-              <Button onClick={() => bulkRemind.mutate({})} loading={bulkRemind.isPending}>
-                <Send size={14} style={{ marginRight: 6 }} /> Send Reminders
+          <Stack gap={4}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '10px 14px', background: '#fffbeb', border: '1px solid #fde68a', borderRadius: 8, fontSize: 13, color: '#92400e' }}>
+              <Info style={{ width: 16, height: 16, flexShrink: 0, marginTop: 1 }} />
+              <span>
+                Sending reminder for <strong>{pendingReminderIds.length} document{pendingReminderIds.length !== 1 ? 's' : ''}</strong>.
+                Items will be marked as <em>Reminded</em> and the timestamp recorded.
+              </span>
+            </div>
+            <Stack direction="row" gap={2} justify="end">
+              <Button variant="outline" onClick={() => setReminderDialogOpen(false)}>Cancel</Button>
+              <Button
+                loading={bulkRemind.isPending}
+                onClick={() => bulkRemind.mutate(pendingReminderIds)}
+              >
+                <Send style={{ width: 13, height: 13 }} /> Confirm &amp; Send
               </Button>
             </Stack>
           </Stack>
         )}
       </Dialog>
-    </Wrap>
+    </>
   );
 }

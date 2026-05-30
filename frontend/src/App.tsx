@@ -10,18 +10,14 @@ import { DashboardPage } from '@/features/dashboard/DashboardPage';
 import { ClientsPage } from '@/features/clients/ClientsPage';
 import { ClientDetailPage } from '@/features/clients/ClientDetailPage';
 import { CompliancePage } from '@/features/compliance/CompliancePage';
-import { TasksPage } from '@/features/tasks/TasksPage';
 import { DocumentsPage } from '@/features/documents/DocumentsPage';
 import { BillingPage } from '@/features/billing/BillingPage';
 import { SettingsPage } from '@/features/settings/SettingsPage';
-import { AdminPage } from '@/features/admin/AdminPage';
-import { EmployeePage } from '@/features/admin/EmployeePage';
 import { PrivacyPage } from '@/features/legal/PrivacyPage';
 import { SupportPage } from '@/features/support/SupportPage';
 import { GuidePage } from '@/features/guide/GuidePage';
 import { AboutPage } from '@/features/about/AboutPage';
 import { FilingHubPage } from '@/features/filing/FilingHubPage';
-import { ReportsPage } from '@/features/reports/ReportsPage';
 import { ClientPortalPage } from '@/features/clients/ClientPortalPage';
 import { ComingSoonPage } from '@/features/coming-soon/ComingSoonPage';
 import { api } from '@/api/client';
@@ -89,9 +85,10 @@ export default function App() {
             <Route path="/documents" element={<DocumentsPage />} />
             <Route path="/filing" element={<FilingHubPage />} />
 
+            <Route path="/billing" element={<BillingPage />} />
+
             {/* ── Phase 2 — Coming Soon ── */}
             <Route path="/tasks" element={<ComingSoonPage />} />
-            <Route path="/billing" element={<ComingSoonPage />} />
             <Route path="/reports" element={<ComingSoonPage />} />
             <Route path="/admin" element={<ComingSoonPage />} />
             <Route path="/admin/staff/:id" element={<ComingSoonPage />} />

@@ -1,6 +1,7 @@
 import base64
 import json
 import logging
+import re
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -102,8 +103,11 @@ Only output valid JSON."""
 
     from app.core.config import settings
     result, tokens = await call_claude(prompt, model=settings.ANTHROPIC_REASONING_MODEL, max_tokens=1500)
+    # Strip markdown code fences Claude sometimes wraps around JSON
+    clean = re.sub(r"^```(?:json)?\s*", "", result.strip(), flags=re.MULTILINE)
+    clean = re.sub(r"\s*```\s*$", "", clean.strip(), flags=re.MULTILINE)
     try:
-        parsed = json.loads(result)
+        parsed = json.loads(clean)
     except json.JSONDecodeError:
         parsed = {"fields": {}, "summary": "Could not extract fields", "urgent": False}
 
@@ -118,20 +122,33 @@ async def extract_document(document_id: UUID, file_content: bytes, session: Asyn
     total_tokens = 0
     text = ""
 
-    if doc.mime_type and "pdf" in doc.mime_type:
-        text = extract_text_from_pdf(file_content)
-    elif doc.mime_type and ("word" in doc.mime_type or "docx" in doc.mime_type):
-        text = extract_text_from_docx(file_content)
-    elif doc.mime_type and ("excel" in doc.mime_type or "spreadsheet" in doc.mime_type):
-        text = extract_text_from_xlsx(file_content)
-    elif not doc.mime_type or "text" in doc.mime_type:
-        try:
-            text = file_content.decode("utf-8", errors="ignore")
-        except Exception:
-            text = ""
+    # When no file is available (e.g. demo/seeded documents), build context from
+    # existing metadata so re-analysis still produces a meaningful result.
+    if not file_content:
+        parts = [f"Document filename: {doc.filename}"]
+        if doc.doc_class:
+            parts.append(f"Document type: {doc.doc_class}")
+        if doc.ai_summary:
+            parts.append(f"Previous summary: {doc.ai_summary}")
+        if doc.extracted_fields:
+            parts.append(f"Previously extracted fields: {json.dumps(doc.extracted_fields)}")
+        text = "\n".join(parts) if len(parts) > 1 else ""
+
+    if not text and file_content:
+        if doc.mime_type and "pdf" in doc.mime_type:
+            text = extract_text_from_pdf(file_content)
+        elif doc.mime_type and ("word" in doc.mime_type or "docx" in doc.mime_type):
+            text = extract_text_from_docx(file_content)
+        elif doc.mime_type and ("excel" in doc.mime_type or "spreadsheet" in doc.mime_type):
+            text = extract_text_from_xlsx(file_content)
+        elif not doc.mime_type or "text" in doc.mime_type:
+            try:
+                text = file_content.decode("utf-8", errors="ignore")
+            except Exception:
+                text = ""
 
     # Fallback: use Claude vision for images or when text extraction fails
-    if not text and doc.mime_type and ("image" in doc.mime_type or "pdf" in doc.mime_type):
+    if not text and file_content and doc.mime_type and ("image" in doc.mime_type or "pdf" in doc.mime_type):
         logger.info("No text extracted — using Claude vision for %s (mime: %s)", doc.filename, doc.mime_type)
         client = get_claude_client()
         b64 = base64.b64encode(file_content).decode()

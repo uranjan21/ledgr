@@ -22,7 +22,8 @@ export type TabsVariant = 'underline' | 'pills' | 'segmented';
 
 export interface TabsProps {
   value?: string;
-  defaultValue: string;
+  /** Optional — only needed for uncontrolled tabs. Controlled tabs use `value`. */
+  defaultValue?: string;
   onValueChange?: (value: string) => void;
   orientation?: 'horizontal' | 'vertical';
   variant?: TabsVariant;
@@ -46,7 +47,7 @@ export function Tabs({
   children,
   className,
 }: TabsProps) {
-  const [val, setVal] = useControllableState({ value, defaultValue, onChange: onValueChange });
+  const [val, setVal] = useControllableState({ value, defaultValue: defaultValue ?? '', onChange: onValueChange });
   const baseId = useId();
   return (
     <TabsContext.Provider value={{ value: val, setValue: setVal, orientation, variant, baseId }}>

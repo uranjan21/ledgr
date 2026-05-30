@@ -9,8 +9,7 @@ import {
   Card, CardHeader, CardTitle,
   Badge, StatusBadge, Button, Input, Label, Select,
   Tabs, TabsList, TabsTrigger, TabsContent,
-  Dialog, Tooltip, EmptyState, Skeleton, Stack, StatCard,
-} from '@ledgr/ui';
+  Dialog, Tooltip, EmptyState, Skeleton, Stack, } from '@ledgr/ui';
 import {
   Calendar as CalendarIcon, ListChecks, Receipt as ReceiptIcon, StickyNote, History,
   AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin,

@@ -48,6 +48,7 @@ class GSTFilingCycle(SQLModel, table=True):
     confirmation_email_received_at: datetime | None = Field(default=None)
     gst_portal_url: str | None = Field(default=None)
     escalation_status: str = Field(default="normal", max_length=20)  # normal|escalated|resolved
+    acknowledgement_number: str | None = Field(default=None, max_length=100)  # ARN from GST portal
 
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

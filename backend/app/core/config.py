@@ -43,8 +43,8 @@ class Settings(BaseSettings):
 
     ANTHROPIC_API_KEY: str = ""
     # Valid model IDs as of SDK 0.52.x — verified against anthropic.types.Model
-    ANTHROPIC_SMALL_MODEL: str = "claude-3-5-haiku-20241022"       # fast, cheap — classification/QA
-    ANTHROPIC_REASONING_MODEL: str = "claude-sonnet-4-20250514"    # capable — extraction/analysis
+    ANTHROPIC_SMALL_MODEL: str = "claude-haiku-4-5-20251001"       # fast, cheap — classification/QA
+    ANTHROPIC_REASONING_MODEL: str = "claude-sonnet-4-6"           # capable — extraction/analysis
 
     BACKEND_CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000"
     ENVIRONMENT: str = "development"

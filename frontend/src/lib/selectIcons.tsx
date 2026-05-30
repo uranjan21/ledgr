@@ -6,7 +6,6 @@
  *
  * Icon style: 12×12 Lucide SVG, inline CSS color token.
  */
-import React from 'react';
 import {
   CheckCircle2, Clock, XCircle, AlertCircle, Loader2,
   ArrowUp, ArrowRight, ArrowDown,

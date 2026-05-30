@@ -11,6 +11,39 @@ from app.core.database import init_db, get_session
 logger = logging.getLogger(__name__)
 
 
+async def _run_migrations() -> None:
+    """Add columns introduced after initial table creation (non-destructive)."""
+    from app.core.database import async_session
+    from sqlalchemy import text
+
+    migrations: dict[str, list[tuple[str, str]]] = {
+        "document_checklists": [
+            ("service_type", "VARCHAR(50)"),
+            ("frequency",    "VARCHAR(20)"),
+            ("required",     "INTEGER NOT NULL DEFAULT 1"),
+            ("is_custom",    "INTEGER NOT NULL DEFAULT 0"),
+        ],
+        "firms": [
+            ("upi_id", "VARCHAR(100)"),
+            ("phone",  "VARCHAR(20)"),
+        ],
+        "gst_filing_cycles": [
+            ("acknowledgement_number", "VARCHAR(100)"),
+        ],
+    }
+
+    async with async_session() as session:
+        for table, cols in migrations.items():
+            for col, col_def in cols:
+                try:
+                    await session.execute(
+                        text(f"ALTER TABLE {table} ADD COLUMN {col} {col_def}")
+                    )
+                    await session.commit()
+                except Exception:
+                    await session.rollback()  # column already exists — safe to ignore
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Database initialization - comment out for now if DB is not available
@@ -18,6 +51,11 @@ async def lifespan(app: FastAPI):
         await init_db()
     except Exception as e:
         print(f"Warning: Could not initialize database: {e}")
+
+    try:
+        await _run_migrations()
+    except Exception as e:
+        print(f"Warning: Could not run migrations: {e}")
 
     from app.jobs.scheduler import start_scheduler
     try:

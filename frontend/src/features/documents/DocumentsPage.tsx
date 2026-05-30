@@ -2,11 +2,11 @@
  * DocumentsPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  * Document grid + AI extraction + collapsible preview/summary/data panels + multi-doc selection.
  */
-import { useState, useRef, useCallback } from 'react';
+import { useState, useRef, useCallback, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
 import {
-  Button, Input, Textarea, Select, Dialog, Sheet, Tabs, TabsList, TabsTrigger, TabsContent,
+  Button, Input, Textarea, Select, Sheet, Tabs, TabsList, TabsTrigger, TabsContent,
   Badge, Card, EmptyState, Skeleton, Stack, Checkbox, ConfirmDialog,
   SegmentedControl,
 } from '@ledgr/ui';
@@ -14,7 +14,7 @@ import {
   Upload, FileText, Sparkles, Brain, Trash2, Search, Table,
   Code, X, Download, File, ChevronDown, ChevronRight, Edit2,
   Image, FileSpreadsheet, FileType, AlertCircle, CheckCircle2, Clock,
-  ClipboardList, RefreshCw,
+  ClipboardList, RefreshCw, Plus, Check,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { Document as Doc, Client } from '@/types';
@@ -68,6 +68,15 @@ function FileIcon({ mime }: { mime: string | null }) {
   if (mime?.startsWith('image')) return <Image {...common} color="#2563eb" />;
   if (mime?.includes('sheet') || mime?.includes('excel')) return <FileSpreadsheet {...common} color="#16a34a" />;
   return <FileText {...common} color="var(--ledgr-muted-foreground, #5a6a63)" />;
+}
+
+function fileMeta(mime: string | null): { Icon: typeof FileType; color: string; ext: string } {
+  if (mime?.includes('pdf'))                           return { Icon: FileType,        color: '#dc2626', ext: 'PDF' };
+  if (mime?.startsWith('image'))                       return { Icon: Image,           color: '#2563eb', ext: 'IMG' };
+  if (mime?.includes('sheet') || mime?.includes('excel')) return { Icon: FileSpreadsheet, color: '#16a34a', ext: 'XLS' };
+  if (mime?.includes('word') || mime?.includes('docx'))   return { Icon: FileText,       color: '#7c3aed', ext: 'DOC' };
+  if (mime?.includes('text') || mime?.includes('csv'))    return { Icon: FileText,       color: '#0891b2', ext: 'TXT' };
+  return { Icon: File, color: '#6b7280', ext: 'FILE' };
 }
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
@@ -237,78 +246,175 @@ const ErrorBanner = styled.div`
   & svg { width: 16px; height: 16px; flex-shrink: 0; }
 `;
 
-const TableShell = styled.div`
+/*
+  Single source of truth for all row columns — group header, col headers, data rows
+  all reference this so every column stays pixel-perfect aligned.
+  Everything is left-aligned (incl. Size) for a clean, consistent grid.
+
+  [☐]   [icon]  [Name──────]  [Type──]  [Size──]  [Uploaded]  [Status──]  [Actions]
+  24px   34px    2.4fr         1.5fr     0.9fr     1.2fr       1.2fr       96px
+*/
+const COL_TEMPLATE = `24px 34px 2.4fr 1.5fr 0.9fr 1.2fr 1.2fr 96px`;
+
+/* ── Grouped / collapsible doc list ── */
+const DocGroup = styled.div`
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.lg};
   overflow: hidden;
   box-shadow: ${({ theme }) => theme.shadow.xs};
-  max-height: 600px;
-  display: flex;
-  flex-direction: column;
 `;
 
-const TableScroll = styled.div`
-  overflow-x: auto;
-  overflow-y: auto;
-  flex: 1;
-`;
-
-const StyledTable = styled.table`
+const DocGroupHeader = styled.button<{ $open: boolean }>`
   width: 100%;
-  border-collapse: collapse;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-`;
-
-const Th = styled.th<{ $narrow?: boolean }>`
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
-  background: ${({ theme }) => theme.color.muted + 'CC'};
-  text-align: left;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
-  color: ${({ theme }) => theme.color.mutedForeground};
-  position: sticky;
-  top: 0;
-  z-index: 5;
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  ${({ $narrow }) => $narrow && css`width: 32px; padding-left: 12px; padding-right: 4px;`}
-`;
-
-const Tr = styled.tr<{ $selected: boolean }>`
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
-  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  display: grid;
+  grid-template-columns: ${COL_TEMPLATE};
+  align-items: center;
+  gap: 14px;
+  padding: 10px 20px;
+  background: ${({ theme, $open }) => $open ? theme.color.primary + '06' : theme.color.muted + '30'};
+  border: none;
   cursor: pointer;
+  text-align: left;
+  transition: background 120ms ease;
+  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
 
-  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '15' : theme.color.muted + '40'}; }
+  & .chevron { width: 14px; height: 14px; color: ${({ theme }) => theme.color.mutedForeground}; }
 `;
 
-const Td = styled.td<{ $narrow?: boolean }>`
-  padding: ${({ theme }) => `10px ${theme.spacing[3]}`};
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  color: ${({ theme }) => theme.color.foreground};
-  white-space: nowrap;
-  ${({ $narrow }) => $narrow && css`width: 32px; padding-left: 12px; padding-right: 4px;`}
-`;
-
-const FileNameCell = styled.div`
+const GroupAvatar = styled.div`
+  width: 28px;
+  height: 28px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  background: ${({ theme }) => theme.color.primary + '18'};
+  color: ${({ theme }) => theme.color.primary};
+  font-size: 11px;
+  font-weight: 700;
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-width: 0;
+  justify-content: center;
+  flex-shrink: 0;
 `;
 
-const FileName = styled.span`
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  max-width: 20rem;
+const GroupTitle = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+`;
 
-  tr:hover & { color: ${({ theme }) => theme.color.primary}; }
+const DocGroupBody = styled.div`
+  /* No overflow here — let DocGroup's border-radius clip cleanly */
+`;
+
+/* ── Document row system ───────────────────────────────────────────
+   Both the header and every data row share the SAME CSS Grid template
+   (COL_TEMPLATE) so columns are pixel-perfect aligned and evenly spaced.
+   ──────────────────────────────────────────────────────────────── */
+
+const ROW_GRID = `
+  display: grid;
+  grid-template-columns: ${COL_TEMPLATE};
+  align-items: center;
+  gap: 14px;
+  padding: 0 20px;
+`;
+
+const DocColHeaders = styled.div`
+  ${ROW_GRID}
+  height: 34px;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.muted + '55'};
+`;
+
+const ColH = styled.span`
+  display: block;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const DocItemRow = styled.div<{ $selected: boolean }>`
+  ${ROW_GRID}
+  min-height: 48px;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border + '44'};
+  cursor: pointer;
+  background: ${({ theme, $selected }) => $selected ? theme.color.primary + '08' : 'transparent'};
+  transition: background 100ms ease;
+
+  &:last-child { border-bottom: none; }
+  &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '12' : theme.color.muted + '35'}; }
+  &:hover .row-actions { opacity: 1; }
+`;
+
+const DocIconBubble = styled.div<{ $color: string }>`
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: ${({ $color }) => $color + '15'};
+  color: ${({ $color }) => $color};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  & svg { width: 15px; height: 15px; }
+`;
+
+const DocItemName = styled.p`
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: ${({ theme }) => theme.color.foreground};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  line-height: 1.3;
+`;
+
+/* Generic column cell — grid places it automatically, no width needed */
+const DocCol = styled.span<{ $muted?: boolean }>`
+  font-size: 12px;
+  color: ${({ theme, $muted }) => $muted ? theme.color.mutedForeground : theme.color.foreground};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+`;
+
+const RowActions = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 120ms ease;
+`;
+
+const RowActionBtn = styled.button<{ $danger?: boolean }>`
+  width: 30px;
+  height: 30px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  border: none;
+  background: transparent;
+  color: ${({ theme, $danger }) => $danger ? theme.color.destructive : theme.color.mutedForeground};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 80ms ease, color 80ms ease;
+  &:hover {
+    background: ${({ theme, $danger }) => $danger ? theme.color.destructive + '15' : theme.color.muted};
+    color: ${({ theme, $danger }) => $danger ? theme.color.destructive : theme.color.foreground};
+  }
+  & svg { width: 14px; height: 14px; }
 `;
 
 const AIStatus = styled.span<{ $tone: 'success' | 'primary' | 'muted' }>`
@@ -323,24 +429,6 @@ const AIStatus = styled.span<{ $tone: 'success' | 'primary' | 'muted' }>`
     muted:   theme.color.mutedForeground,
   }[$tone])};
   & svg { width: 14px; height: 14px; }
-`;
-
-const AnalyzeBtn = styled.button`
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  color: ${({ theme }) => theme.color.primary};
-  background: ${({ theme }) => theme.color.primary + '10'};
-  border: 1px solid ${({ theme }) => theme.color.primary + '33'};
-  padding: 2px 8px;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  cursor: pointer;
-  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-
-  &:hover { background: ${({ theme }) => theme.color.primary + '20'}; border-color: ${({ theme }) => theme.color.primary + '55'}; }
-  & svg { width: 12px; height: 12px; }
 `;
 
 const SectionRoot = styled.div`
@@ -475,6 +563,288 @@ const DataTableWrap = styled.div`
   overflow: hidden;
 `;
 
+/* ── Inline field editor (premium — no raw JSON for end users) ──────── */
+
+const EditRows = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const EditRow = styled.div`
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr) 28px;
+  gap: ${({ theme }) => theme.spacing[2]};
+  align-items: center;
+`;
+
+const FieldInput = styled.input`
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme }) => theme.color.background};
+  color: ${({ theme }) => theme.color.foreground};
+  transition: border-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              box-shadow ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  &::placeholder { color: ${({ theme }) => theme.color.mutedForeground}; }
+  &:focus-visible {
+    outline: none;
+    border-color: ${({ theme }) => theme.color.primary};
+    box-shadow: 0 0 0 3px ${({ theme }) => theme.color.primary + '22'};
+  }
+`;
+
+const FieldKeyInput = styled(FieldInput)`
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+const RemoveFieldBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  cursor: pointer;
+  transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { background: ${({ theme }) => theme.color.destructive + '15'}; color: ${({ theme }) => theme.color.destructive}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 1px; }
+  & svg { width: 14px; height: 14px; }
+`;
+
+/** Coerce an edited string back to its natural JSON type (number/bool/null/string). */
+function coerceValue(raw: string): unknown {
+  const t = raw.trim();
+  if (t === '') return '';
+  if (t === 'true') return true;
+  if (t === 'false') return false;
+  if (t === 'null') return null;
+  // Numeric (but preserve things like GSTINs / leading-zero IDs as strings)
+  if (/^-?\d+(\.\d+)?$/.test(t) && !/^0\d/.test(t) && t.length <= 15) {
+    const n = Number(t);
+    if (!Number.isNaN(n)) return n;
+  }
+  return raw;
+}
+
+interface FieldRow { id: string; key: string; value: string }
+
+let _fieldRowSeq = 0;
+const nextRowId = () => `fr-${++_fieldRowSeq}`;
+
+/**
+ * ExtractedDataEditor — premium human-in-the-loop validation of AI-extracted
+ * data. View as Table/JSON; edit field-by-field inline (no raw JSON required),
+ * add or remove fields, then save. Reserved metadata keys (urgent, deadline_date)
+ * are preserved on save but hidden from the editable surface.
+ */
+function ExtractedDataEditor({
+  fields, canEdit, onSave,
+}: {
+  fields: Record<string, unknown>;
+  canEdit: boolean;
+  onSave: (f: Record<string, unknown>) => void;
+}) {
+  const RESERVED = ['urgent', 'urgency_reason', 'deadline_date'];
+  const displayEntries = Object.entries(fields).filter(([k]) => !RESERVED.includes(k));
+
+  const [dataView, setDataView] = useState<'table' | 'json'>('table');
+  const [editing, setEditing] = useState(false);
+  const [rows, setRows] = useState<FieldRow[]>([]);
+  const [advanced, setAdvanced] = useState(false);
+  const [jsonText, setJsonText] = useState('');
+  const [error, setError] = useState('');
+
+  const beginEdit = () => {
+    setRows(displayEntries.map(([k, v]) => ({
+      id: nextRowId(),
+      key: k,
+      value: typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v),
+    })));
+    setJsonText(JSON.stringify(fields, null, 2));
+    setAdvanced(false);
+    setError('');
+    setEditing(true);
+  };
+
+  const commit = () => {
+    // Preserve reserved metadata that the inline editor doesn't surface
+    const preserved: Record<string, unknown> = {};
+    for (const k of RESERVED) if (k in fields) preserved[k] = fields[k];
+
+    if (advanced) {
+      try {
+        const parsed = JSON.parse(jsonText);
+        onSave(parsed);
+        setEditing(false);
+        setError('');
+      } catch {
+        setError('Invalid JSON — check your syntax.');
+      }
+      return;
+    }
+
+    const out: Record<string, unknown> = { ...preserved };
+    for (const r of rows) {
+      const key = r.key.trim();
+      if (!key) continue;
+      out[key] = coerceValue(r.value);
+    }
+    onSave(out);
+    setEditing(false);
+    setError('');
+  };
+
+  const updateRow = (id: string, patch: Partial<FieldRow>) =>
+    setRows(rs => rs.map(r => (r.id === id ? { ...r, ...patch } : r)));
+  const removeRow = (id: string) => setRows(rs => rs.filter(r => r.id !== id));
+  const addRow = () => setRows(rs => [...rs, { id: nextRowId(), key: '', value: '' }]);
+
+  // ── Edit mode ──
+  if (editing) {
+    return (
+      <Stack gap={3}>
+        {!advanced ? (
+          <EditRows>
+            <EditRow style={{ marginBottom: -4 }}>
+              <span style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ledgr-muted-foreground)' }}>Field</span>
+              <span style={{ fontSize: 10, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ledgr-muted-foreground)' }}>Value</span>
+              <span />
+            </EditRow>
+            {rows.map(r => (
+              <EditRow key={r.id}>
+                <FieldKeyInput
+                  value={r.key}
+                  onChange={e => updateRow(r.id, { key: e.target.value })}
+                  placeholder="field name"
+                  aria-label="Field name"
+                />
+                <FieldInput
+                  value={r.value}
+                  onChange={e => updateRow(r.id, { value: e.target.value })}
+                  placeholder="value"
+                  aria-label={`Value for ${r.key || 'field'}`}
+                />
+                <RemoveFieldBtn type="button" onClick={() => removeRow(r.id)} aria-label={`Remove ${r.key || 'field'}`}>
+                  <Trash2 />
+                </RemoveFieldBtn>
+              </EditRow>
+            ))}
+            <div>
+              <Button size="sm" variant="ghost" startIcon={<Plus />} onClick={addRow}>Add field</Button>
+            </div>
+          </EditRows>
+        ) : (
+          <Stack gap={2}>
+            <Textarea
+              value={jsonText}
+              onChange={e => { setJsonText(e.target.value); setError(''); }}
+              rows={10}
+              style={{ fontFamily: 'monospace', fontSize: 12 }}
+              aria-label="Edit extracted data as JSON"
+            />
+          </Stack>
+        )}
+
+        {error && <span style={{ fontSize: 12, color: 'var(--ledgr-destructive)' }}>{error}</span>}
+
+        <Stack direction="row" justify="between" align="center">
+          <Button
+            size="sm"
+            variant="ghost"
+            startIcon={advanced ? <Table style={{ width: 13, height: 13 }} /> : <Code style={{ width: 13, height: 13 }} />}
+            onClick={() => {
+              if (!advanced) {
+                // entering JSON mode — sync current rows into JSON
+                const preserved: Record<string, unknown> = {};
+                for (const k of RESERVED) if (k in fields) preserved[k] = fields[k];
+                const obj: Record<string, unknown> = { ...preserved };
+                for (const r of rows) { if (r.key.trim()) obj[r.key.trim()] = coerceValue(r.value); }
+                setJsonText(JSON.stringify(obj, null, 2));
+              } else {
+                // leaving JSON mode — parse back into rows if valid
+                try {
+                  const parsed = JSON.parse(jsonText);
+                  setRows(Object.entries(parsed).filter(([k]) => !RESERVED.includes(k)).map(([k, v]) => ({
+                    id: nextRowId(), key: k, value: typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v),
+                  })));
+                  setError('');
+                } catch { setError('Invalid JSON — fix before switching to table.'); return; }
+              }
+              setAdvanced(a => !a);
+            }}
+          >
+            {advanced ? 'Table editor' : 'Advanced (JSON)'}
+          </Button>
+          <Stack direction="row" gap={2}>
+            <Button size="sm" variant="outline" onClick={() => { setEditing(false); setError(''); }}>Cancel</Button>
+            <Button size="sm" startIcon={<Check style={{ width: 13, height: 13 }} />} onClick={commit}>Save</Button>
+          </Stack>
+        </Stack>
+      </Stack>
+    );
+  }
+
+  // ── View mode ──
+  if (displayEntries.length === 0) {
+    return (
+      <Stack gap={2}>
+        <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted-foreground)' }}>No fields extracted yet.</p>
+        {canEdit && (
+          <div><Button size="sm" variant="outline" startIcon={<Plus />} onClick={beginEdit}>Add fields manually</Button></div>
+        )}
+      </Stack>
+    );
+  }
+
+  return (
+    <Stack gap={2}>
+      <Stack direction="row" justify="between" align="center">
+        <SegmentedControl
+          value={dataView}
+          onChange={(v) => setDataView(v)}
+          size="sm"
+          options={[
+            { value: 'table', icon: <Table style={{ width: 12, height: 12 }} />, label: 'Table' },
+            { value: 'json',  icon: <Code  style={{ width: 12, height: 12 }} />, label: 'JSON' },
+          ]}
+        />
+        {canEdit && (
+          <Button size="sm" variant="ghost" startIcon={<Edit2 />} onClick={beginEdit}>Edit</Button>
+        )}
+      </Stack>
+
+      {dataView === 'table' ? (
+        <DataTableWrap>
+          <DataTable>
+            <thead><tr><th className="key">Property</th><th>Value</th></tr></thead>
+            <tbody>
+              {displayEntries.map(([k, v]) => (
+                <tr key={k}>
+                  <td className="key">{k.replace(/_/g, ' ')}</td>
+                  <td className="val">{typeof v === 'object' && v !== null ? JSON.stringify(v) : String(v)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </DataTable>
+        </DataTableWrap>
+      ) : (
+        <JsonBox>{JSON.stringify(fields, null, 2)}</JsonBox>
+      )}
+    </Stack>
+  );
+}
+
 const DataTable = styled.table`
   width: 100%;
   border-collapse: collapse;
@@ -581,14 +951,32 @@ function Section({
 function DocDetailPanel({
   doc, clients, canEdit, canDelete,
   onClose, onDelete, onExtract, onSaveFields,
-  extractPending,
+  extractPending, extractError,
 }: {
   doc: Doc; clients: Client[]; canEdit: boolean; canDelete: boolean;
   onClose: () => void; onDelete: () => void;
   onExtract: () => void; onSaveFields: (f: Record<string, unknown>) => void;
-  extractPending: boolean;
+  extractPending: boolean; extractError?: string | null;
 }) {
   const previewUrl = filePreviewUrl(doc.id);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+
+  const handleDownload = async () => {
+    setDownloadError(null);
+    try {
+      const blob = await api.download(`/documents/${doc.id}/file`);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = doc.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err) {
+      setDownloadError((err as Error).message ?? 'File not available for download');
+    }
+  };
   const isPdf   = doc.mime_type?.includes('pdf');
   const isImage = doc.mime_type?.startsWith('image/');
   const clientName = clients.find(c => c.id === doc.client_id)?.name;
@@ -597,22 +985,6 @@ function DocDetailPanel({
   const displayEntries = Object.entries(fields).filter(([k]) =>
     !['urgent', 'urgency_reason', 'deadline_date'].includes(k)
   );
-
-  const [dataView, setDataView] = useState<'table' | 'json'>('table');
-  const [editing, setEditing] = useState(false);
-  const [editJson, setEditJson] = useState(JSON.stringify(fields, null, 2));
-  const [jsonError, setJsonError] = useState('');
-
-  const handleSave = () => {
-    try {
-      const parsed = JSON.parse(editJson);
-      onSaveFields(parsed);
-      setEditing(false);
-      setJsonError('');
-    } catch {
-      setJsonError('Invalid JSON');
-    }
-  };
 
   return (
     <Sheet open onOpenChange={() => onClose()} side="right" size="42rem" hideCloseButton>
@@ -624,7 +996,7 @@ function DocDetailPanel({
             <DocClassChip cls={doc.doc_class} />
           </PanelHeaderLeft>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexShrink: 0, flexWrap: 'nowrap' }}>
-            <PanelButton as="a" $variant="outline" href={previewUrl} download={doc.filename} onClick={(e: React.MouseEvent) => e.stopPropagation()}>
+            <PanelButton type="button" $variant="outline" onClick={handleDownload}>
               <Download /><span className="btn-label">Download</span>
             </PanelButton>
             {!doc.ai_summary ? (
@@ -647,6 +1019,12 @@ function DocDetailPanel({
           </div>
         </PanelHeader>
 
+        {(extractError || downloadError) && (
+          <div style={{ padding: '6px 16px', background: 'var(--ledgr-destructive, #dc2626)15', borderBottom: '1px solid var(--ledgr-destructive, #dc2626)33', display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--ledgr-destructive, #dc2626)' }}>
+            <AlertCircle style={{ width: 13, height: 13, flexShrink: 0 }} />
+            {extractError || downloadError}
+          </div>
+        )}
         <PropertyStrip>
           {clientName && <span><strong>Client</strong> · {clientName}</span>}
           <span><strong>Size</strong> · {sizeStr(doc.size)}</span>
@@ -694,61 +1072,8 @@ function DocDetailPanel({
             defaultOpen={displayEntries.length > 0}
             badge={displayEntries.length > 0 ? <Badge tone="primary" size="sm">{displayEntries.length} fields</Badge> : undefined}
           >
-            {displayEntries.length === 0 ? (
-              <p style={{ margin: 0, fontSize: 14, color: 'var(--ledgr-muted-foreground)' }}>No fields extracted yet.</p>
-            ) : (
-              <Stack gap={2}>
-                <Stack direction="row" justify="between" align="center">
-                  <SegmentedControl
-                    value={dataView}
-                    onChange={(v) => setDataView(v)}
-                    size="sm"
-                    options={[
-                      { value: 'table', icon: <Table style={{ width: 12, height: 12 }} />, label: 'Table' },
-                      { value: 'json',  icon: <Code  style={{ width: 12, height: 12 }} />, label: 'JSON' },
-                    ]}
-                  />
-                  {canEdit && !editing && (
-                    <Button size="sm" variant="ghost" startIcon={<Edit2 />}
-                      onClick={() => { setEditing(true); setEditJson(JSON.stringify(fields, null, 2)); }}>
-                      Edit
-                    </Button>
-                  )}
-                </Stack>
-
-                {editing ? (
-                  <Stack gap={2}>
-                    <Textarea
-                      value={editJson}
-                      onChange={e => { setEditJson(e.target.value); setJsonError(''); }}
-                      rows={8}
-                      style={{ fontFamily: 'monospace', fontSize: 12 }}
-                    />
-                    {jsonError && <span style={{ fontSize: 12, color: 'var(--ledgr-destructive)' }}>{jsonError}</span>}
-                    <Stack direction="row" gap={2}>
-                      <Button size="sm" onClick={handleSave}>Save</Button>
-                      <Button size="sm" variant="outline" onClick={() => { setEditing(false); setJsonError(''); }}>Cancel</Button>
-                    </Stack>
-                  </Stack>
-                ) : dataView === 'table' ? (
-                  <DataTableWrap>
-                    <DataTable>
-                      <thead><tr><th className="key">Property</th><th>Value</th></tr></thead>
-                      <tbody>
-                        {displayEntries.map(([k, v]) => (
-                          <tr key={k}>
-                            <td className="key">{k.replace(/_/g, ' ')}</td>
-                            <td className="val">{String(v)}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </DataTable>
-                  </DataTableWrap>
-                ) : (
-                  <JsonBox>{JSON.stringify(fields, null, 2)}</JsonBox>
-                )}
-              </Stack>
-            )}
+            <ExtractedDataEditor fields={fields} canEdit={canEdit} onSave={onSaveFields} />
+            <Aside>AI-extracted — verify and correct each field before using for filing.</Aside>
           </Section>
         </PanelBody>
       </div>
@@ -778,10 +1103,6 @@ export function DocumentsPage() {
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
     });
-  }, []);
-
-  const toggleSelectAll = useCallback((allIds: string[]) => {
-    setSelectedIds(prev => prev.size === allIds.length ? new Set() : new Set(allIds));
   }, []);
 
   const { data: clients = [] } = useQuery<Client[]>({
@@ -820,15 +1141,11 @@ export function DocumentsPage() {
   });
 
   const extract = useMutation({
-    mutationFn: async (docId: string) => {
-      setAnalyzingId(docId);
-      return api.post<{ doc_class: string; summary: string; fields: Record<string, unknown> }>(`/ai/extract-document/${docId}`);
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['documents'] });
-      setAnalyzingId(null);
-    },
-    onError: () => setAnalyzingId(null),
+    mutationFn: (docId: string) =>
+      api.post<{ doc_class: string; summary: string; fields: Record<string, unknown> }>(`/ai/extract-document/${docId}`),
+    onMutate: (docId) => setAnalyzingId(docId),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['documents'] }),
+    onSettled: () => setAnalyzingId(null),
   });
 
   const updateFields = useMutation({
@@ -853,6 +1170,52 @@ export function DocumentsPage() {
   const filteredDocs = docs.filter(d => fyFilter === 'all' || getDocFY(d.created_at) === fyFilter);
   const fySet = new Set(docs.map(d => getDocFY(d.created_at)));
   const fys = ['all', ...Array.from(fySet).sort().reverse()];
+
+  // ── Grouped document view ──────────────────────────────────────────
+  const [expandedGroups, setExpandedGroups] = useState<Set<string>>(new Set());
+
+  const downloadDoc = useCallback((doc: Doc, e: React.MouseEvent) => {
+    e.stopPropagation();
+    api.download(`/documents/${doc.id}/file`).then(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url; a.download = doc.filename;
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }).catch(() => {});
+  }, []);
+
+  const toggleGroup = useCallback((key: string) => {
+    setExpandedGroups(prev => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key); else next.add(key);
+      return next;
+    });
+  }, []);
+
+  // When all clients shown: group by client. When specific client: group by doc_class.
+  const docGroups = useMemo(() => {
+    if (selectedClient === 'all') {
+      const map = new Map<string, { key: string; title: string; initial: string; docs: typeof filteredDocs }>();
+      filteredDocs.forEach(doc => {
+        const client = clients.find(c => c.id === doc.client_id);
+        const name = client?.name ?? 'Unknown Client';
+        if (!map.has(doc.client_id)) map.set(doc.client_id, { key: doc.client_id, title: name, initial: name.charAt(0).toUpperCase(), docs: [] });
+        map.get(doc.client_id)!.docs.push(doc);
+      });
+      return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
+    } else {
+      const map = new Map<string, { key: string; title: string; initial: string; docs: typeof filteredDocs }>();
+      filteredDocs.forEach(doc => {
+        const cls = doc.doc_class ?? 'other';
+        const label = DOC_CLASS_META[cls]?.label ?? cls.replace(/_/g, ' ');
+        if (!map.has(cls)) map.set(cls, { key: cls, title: label, initial: label.charAt(0).toUpperCase(), docs: [] });
+        map.get(cls)!.docs.push(doc);
+      });
+      return Array.from(map.values()).sort((a, b) => a.title.localeCompare(b.title));
+    }
+  }, [filteredDocs, selectedClient, clients]);
 
   return (
     <Shell>
@@ -943,7 +1306,7 @@ export function DocumentsPage() {
             </Toolbar>
 
             {isLoading ? (
-              <Stack gap={2}>{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} height={48} />)}</Stack>
+              <Stack gap={2}>{[1, 2, 3, 4, 5].map(i => <Skeleton key={i} height={52} />)}</Stack>
             ) : docs.length === 0 ? (
               <Card>
                 <EmptyState
@@ -953,67 +1316,125 @@ export function DocumentsPage() {
                 />
               </Card>
             ) : (
-              <TableShell>
-                <TableScroll>
-                  <StyledTable>
-                    <thead>
-                      <tr>
-                        <Th $narrow>
+              <Stack gap={2}>
+                {docGroups.map(group => {
+                  const isOpen = expandedGroups.has(group.key);
+                  const groupAnalyzed = group.docs.filter(d => d.ai_analyzed_at).length;
+                  const allGroupSelected = group.docs.every(d => selectedIds.has(d.id)) && group.docs.length > 0;
+                  return (
+                    <DocGroup key={group.key}>
+                      <DocGroupHeader $open={isOpen} onClick={() => toggleGroup(group.key)} type="button">
+                        {/* col 1 — checkbox */}
+                        <div onClick={(e: React.MouseEvent) => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center' }}>
                           <Checkbox
-                            checked={selectedIds.size === docs.length && docs.length > 0}
-                            onChange={() => toggleSelectAll(docs.map(d => d.id))}
-                            aria-label="Select all visible documents"
+                            checked={allGroupSelected}
+                            onChange={() => {
+                              const ids = group.docs.map(d => d.id);
+                              if (allGroupSelected) {
+                                setSelectedIds(prev => { const next = new Set(prev); ids.forEach(id => next.delete(id)); return next; });
+                              } else {
+                                setSelectedIds(prev => { const next = new Set(prev); ids.forEach(id => next.add(id)); return next; });
+                              }
+                            }}
                             size="sm"
+                            aria-label={`Select all in ${group.title}`}
                           />
-                        </Th>
-                        <Th>Name</Th>
-                        <Th>Client</Th>
-                        <Th>Type</Th>
-                        <Th>Size</Th>
-                        <Th>Uploaded</Th>
-                        <Th>AI Status</Th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {filteredDocs.map(doc => (
-                        <Tr key={doc.id} $selected={selectedIds.has(doc.id)} onClick={() => setOpenDoc(doc)}>
-                          <Td $narrow onClick={(e: React.MouseEvent) => e.stopPropagation()}>
-                            <Checkbox
-                              checked={selectedIds.has(doc.id)}
-                              onChange={(e) => { e.stopPropagation(); toggleSelect(doc.id); }}
-                              aria-label={`Select ${doc.filename}`}
-                              size="sm"
-                            />
-                          </Td>
-                          <Td>
-                            <FileNameCell>
-                              <FileIcon mime={doc.mime_type} />
-                              <FileName>{doc.filename}</FileName>
-                            </FileNameCell>
-                          </Td>
-                          <Td style={{ color: 'var(--ledgr-muted-foreground)' }}>{clients.find(c => c.id === doc.client_id)?.name ?? '—'}</Td>
-                          <Td><DocClassChip cls={doc.doc_class} /></Td>
-                          <Td style={{ color: 'var(--ledgr-muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>{sizeStr(doc.size)}</Td>
-                          <Td style={{ color: 'var(--ledgr-muted-foreground)', fontVariantNumeric: 'tabular-nums' }}>
-                            {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
-                          </Td>
-                          <Td>
-                            {doc.ai_analyzed_at ? (
-                              <AIStatus $tone="success"><CheckCircle2 />Analyzed</AIStatus>
-                            ) : analyzingId === doc.id ? (
-                              <AIStatus $tone="primary"><Sparkles />Analyzing…</AIStatus>
-                            ) : (
-                              <AnalyzeBtn type="button" onClick={(e) => { e.stopPropagation(); extract.mutate(doc.id); }}>
-                                <Sparkles />Analyze
-                              </AnalyzeBtn>
-                            )}
-                          </Td>
-                        </Tr>
-                      ))}
-                    </tbody>
-                  </StyledTable>
-                </TableScroll>
-              </TableShell>
+                        </div>
+                        {/* col 2 — avatar */}
+                        <GroupAvatar>{group.initial}</GroupAvatar>
+                        {/* col 3 — group name + count inline, no gap in the middle */}
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, overflow: 'hidden' }}>
+                          <GroupTitle>{group.title}</GroupTitle>
+                          <Badge tone="neutral" size="sm" style={{ flexShrink: 0 }}>{group.docs.length} doc{group.docs.length !== 1 ? 's' : ''}</Badge>
+                        </span>
+                        {/* col 4 — empty */}
+                        <span />
+                        {/* col 5 — empty */}
+                        <span />
+                        {/* col 6 — empty */}
+                        <span />
+                        {/* col 7 — analysis status */}
+                        <span>
+                          {groupAnalyzed === group.docs.length ? (
+                            <Badge tone="success" size="sm"><CheckCircle2 style={{ width: 10, height: 10 }} /> All analyzed</Badge>
+                          ) : groupAnalyzed > 0 ? (
+                            <Badge tone="warning" size="sm">{groupAnalyzed}/{group.docs.length} analyzed</Badge>
+                          ) : (
+                            <Badge tone="neutral" size="sm">Not analyzed</Badge>
+                          )}
+                        </span>
+                        {/* col 8 — chevron */}
+                        <span style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                          {isOpen ? <ChevronDown className="chevron" /> : <ChevronRight className="chevron" />}
+                        </span>
+                      </DocGroupHeader>
+
+                      {isOpen && (
+                        <DocGroupBody>
+                          {/* Column headers — same grid as rows, perfect alignment */}
+                          <DocColHeaders>
+                            <span />
+                            <span />
+                            <ColH>Name</ColH>
+                            <ColH>Type</ColH>
+                            <ColH>Size</ColH>
+                            <ColH>Uploaded</ColH>
+                            <ColH>AI Status</ColH>
+                            <span />
+                          </DocColHeaders>
+
+                          {group.docs.map(doc => {
+                            const { Icon: FIcon, color } = fileMeta(doc.mime_type);
+                            const isSelected = selectedIds.has(doc.id);
+                            const isAnalyzing = analyzingId === doc.id;
+
+                            return (
+                              <DocItemRow key={doc.id} $selected={isSelected} onClick={() => setOpenDoc(doc)}>
+                                <div onClick={e => e.stopPropagation()} style={{ display: 'flex', alignItems: 'center' }}>
+                                  <Checkbox checked={isSelected} onChange={() => toggleSelect(doc.id)} size="sm" aria-label={`Select ${doc.filename}`} />
+                                </div>
+
+                                <DocIconBubble $color={color}><FIcon /></DocIconBubble>
+
+                                <DocItemName title={doc.filename}>{doc.filename}</DocItemName>
+
+                                <DocCol>
+                                  <DocClassChip cls={doc.doc_class} />
+                                </DocCol>
+
+                                <DocCol $muted>{sizeStr(doc.size)}</DocCol>
+
+                                <DocCol $muted>
+                                  {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}
+                                </DocCol>
+
+                                <DocCol>
+                                  {doc.ai_analyzed_at
+                                    ? <AIStatus $tone="success"><CheckCircle2 />Analyzed</AIStatus>
+                                    : isAnalyzing
+                                      ? <AIStatus $tone="primary"><Sparkles />Analyzing…</AIStatus>
+                                      : <AIStatus $tone="muted"><Clock />Pending</AIStatus>}
+                                </DocCol>
+
+                                <RowActions className="row-actions" onClick={e => e.stopPropagation()}>
+                                  {!doc.ai_analyzed_at && !isAnalyzing && (
+                                    <RowActionBtn title="Analyze with AI" onClick={() => extract.mutate(doc.id)}><Sparkles /></RowActionBtn>
+                                  )}
+                                  {doc.ai_analyzed_at && (
+                                    <RowActionBtn title="Re-analyze" onClick={() => extract.mutate(doc.id)}><Brain /></RowActionBtn>
+                                  )}
+                                  <RowActionBtn title="Download" onClick={e => downloadDoc(doc, e)}><Download /></RowActionBtn>
+                                  {canDelete && <RowActionBtn $danger title="Delete" onClick={e => { e.stopPropagation(); setDeleteDoc(doc); }}><Trash2 /></RowActionBtn>}
+                                </RowActions>
+                              </DocItemRow>
+                            );
+                          })}
+                        </DocGroupBody>
+                      )}
+                    </DocGroup>
+                  );
+                })}
+              </Stack>
             )}
 
             {freshOpenDoc && (
@@ -1027,6 +1448,7 @@ export function DocumentsPage() {
                 onExtract={() => extract.mutate(freshOpenDoc.id)}
                 onSaveFields={fields => updateFields.mutate({ docId: freshOpenDoc.id, fields })}
                 extractPending={extract.isPending && analyzingId === freshOpenDoc.id}
+                extractError={extract.isError && analyzingId === null ? (extract.error as Error)?.message : null}
               />
             )}
 
@@ -1038,7 +1460,7 @@ export function DocumentsPage() {
               confirmLabel="Delete"
               destructive
               loading={deleteDocument.isPending}
-              onConfirm={() => deleteDoc && deleteDocument.mutate(deleteDoc.id)}
+              onConfirm={() => { if (deleteDoc) deleteDocument.mutate(deleteDoc.id); }}
             />
 
             <SelectionToolbar

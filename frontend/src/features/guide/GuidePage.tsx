@@ -914,7 +914,7 @@ function DashboardSection() {
         Your dashboard shows a different view depending on your role. It refreshes automatically and is the first screen you see after logging in.
       </BodyText>
 
-      <Stack gap="md">
+      <Stack gap={4}>
         {[
           {
             tone: 'gold' as const,
@@ -1040,7 +1040,7 @@ function TasksSection() {
         A Notion-style task manager with three views. Tasks can be linked to clients, projects, and multiple team members.
       </BodyText>
 
-      <Stack gap="sm">
+      <Stack gap={3}>
         {[
           { icon: GripVertical, title: 'Board (Kanban)', desc: 'Drag cards between columns: To Do → In Progress → Waiting on Client → Done. Drag the grip handle on the left of each card.' },
           { icon: Table,        title: 'Table (List)',   desc: 'All tasks in a sortable table. Click any row to open the detail panel. Good for a quick status sweep.' },
@@ -1301,7 +1301,7 @@ function AssistantSection() {
 
       <div>
         <CardTitle style={{ marginBottom: 8 }}>Try asking these questions</CardTitle>
-        <Stack gap="xs">
+        <Stack gap={2}>
           {[
             'Which clients have GST due in the next 7 days?',
             'Summarize everything pending for Sharma Traders',
@@ -1343,7 +1343,7 @@ function AdminSection() {
         Accessible only to <strong>Owners</strong>. Manage your team, track employee performance, and get a real-time view of outstanding payments across all clients.
       </BodyText>
 
-      <Stack gap="md">
+      <Stack gap={4}>
         <div>
           <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
             <Users size={16} /> Team Management
@@ -1384,7 +1384,7 @@ function SettingsSection() {
   return (
     <SectionSpace>
       <SectionHeading icon={Settings} title="Settings" link="/settings" linkLabel="Go to Settings" />
-      <Stack gap="md">
+      <Stack gap={4}>
         {[
           {
             tab: 'Firm Profile',
@@ -1427,7 +1427,7 @@ function RolesSection() {
     <SectionSpace>
       <SectionHeading icon={UserCheck} title="Roles & Permissions" />
 
-      <Stack gap="sm">
+      <Stack gap={3}>
         {[
           {
             tone: 'gold' as const,

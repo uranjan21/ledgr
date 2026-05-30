@@ -105,8 +105,8 @@ export function BulkReminderModal({
   };
 
   return (
-    <Dialog open={isOpen} onClose={onClose} title="Send Bulk Reminders" size="lg">
-      <Stack gap="md">
+    <Dialog open={isOpen} onOpenChange={onClose} title="Send Bulk Reminders" size="lg">
+      <Stack gap={4}>
         <div>
           <Label>Select Template</Label>
           <Select
@@ -137,7 +137,7 @@ export function BulkReminderModal({
           Will send to <strong>{cycles.length}</strong> {cycles.length === 1 ? 'client' : 'clients'}
         </SummaryBanner>
 
-        <Stack direction="row" gap="sm" justify="flex-end">
+        <Stack direction="row" gap={3} justify="end">
           <Button variant="outline" onClick={onClose} disabled={isLoading}>Cancel</Button>
           <Button
             onClick={handleSend}

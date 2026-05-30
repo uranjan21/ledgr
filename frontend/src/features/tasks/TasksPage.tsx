@@ -4,7 +4,7 @@
  */
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import styled, { css } from 'styled-components';
+import styled from 'styled-components';
 import {
   DndContext, closestCenter, KeyboardSensor, PointerSensor,
   useSensor, useSensors, type DragEndEvent,
@@ -14,12 +14,12 @@ import { CSS } from '@dnd-kit/utilities';
 import {
   Card, Button, Input, Label, Textarea,
   Select, Checkbox, Switch, Dialog, Sheet, Separator,
-  Tooltip, Badge, EmptyState, Skeleton, Stack,
+  Badge, EmptyState, Stack,
   SegmentedControl, DatePicker, PageHeader,
 } from '@ledgr/ui';
 import {
   Plus, AlertTriangle, Sparkles, GripVertical, LayoutGrid, List,
-  Calendar, User2, Tag, Folder, Check, X, CheckSquare,
+  Calendar, User2, Tag, Check, CheckSquare,
   LayoutTemplate, RefreshCw, Clock, ChevronRight,
 } from 'lucide-react';
 import { api } from '@/api/client';

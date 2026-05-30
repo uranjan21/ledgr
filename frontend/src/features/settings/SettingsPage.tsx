@@ -264,6 +264,22 @@ function FirmSettings() {
           <Stack gap={1}><Label>Membership No.</Label><Input value={f.membership_no || ''} onChange={(e) => setForm({ ...form, membership_no: e.target.value })} /></Stack>
           <Stack gap={1}><Label>GSTIN</Label><Input value={f.gstin || ''} onChange={(e) => setForm({ ...form, gstin: e.target.value })} /></Stack>
           <Stack gap={1}><Label>Address</Label><Input value={f.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Stack>
+          <Stack gap={1}>
+            <Label>Phone</Label>
+            <Input type="tel" value={(f as any).phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value } as any)} placeholder="+91 98765 43210" />
+          </Stack>
+          <Stack gap={1}>
+            <Label>UPI ID (for invoice QR payments)</Label>
+            <Input
+              value={(f as any).upi_id || ''}
+              onChange={(e) => setForm({ ...form, upi_id: e.target.value } as any)}
+              placeholder="yourname@upi or yourname@okaxis"
+              style={{ fontFamily: 'monospace' }}
+            />
+            <p style={{ margin: 0, fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
+              When set, a UPI QR code is automatically added to printed invoices so clients can pay via PhonePe, GPay, or Paytm.
+            </p>
+          </Stack>
           <div><Button type="submit" loading={update.isPending}>Save Changes</Button></div>
         </Limit>
       </form>

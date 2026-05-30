@@ -218,7 +218,26 @@ async def serve_document(
     except Exception:
         pass
 
-    raise HTTPException(status_code=404, detail="File not found on disk")
+    # File not on disk and not in Supabase — return a metadata placeholder so
+    # demo / seeded documents are still downloadable as a text summary.
+    import json as _json
+    lines = [
+        f"Document: {doc.filename}",
+        f"Type: {doc.doc_class or 'unknown'}",
+        f"Uploaded: {doc.created_at}",
+    ]
+    if doc.ai_summary:
+        lines += ["", "AI Summary:", doc.ai_summary]
+    if doc.extracted_fields:
+        lines += ["", "Extracted fields:", _json.dumps(doc.extracted_fields, indent=2)]
+    lines += ["", "Note: original file not available (demo/seeded document)."]
+    placeholder = "\n".join(lines).encode()
+    safe_name = doc.filename.rsplit(".", 1)[0] + "_summary.txt"
+    return Response(
+        content=placeholder,
+        media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}"'},
+    )
 
 
 @router.patch("/{document_id}/fields", response_model=DocumentRead)

@@ -201,15 +201,6 @@ async def extract_doc(
         except Exception:
             pass
 
-    if not file_content:
-        raise HTTPException(
-            status_code=400,
-            detail=(
-                "Could not retrieve file content. Re-upload this document so Ledgr can store it "
-                "locally or in Supabase Storage before AI analysis."
-            ),
-        )
-
     from app.ai.document_extraction import extract_document
     try:
         result = await extract_document(document_id, file_content, session)

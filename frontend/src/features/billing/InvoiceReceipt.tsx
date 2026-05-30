@@ -9,6 +9,11 @@ interface InvoiceReceiptProps {
   onClose: () => void;
 }
 
+function buildUpiQrUrl(upiId: string, name: string, amount: number, invoiceNumber: string): string {
+  const upiPayload = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(name)}&am=${amount.toFixed(2)}&tn=${encodeURIComponent(`Invoice ${invoiceNumber}`)}&cu=INR`;
+  return `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(upiPayload)}`;
+}
+
 // ── Build standalone print HTML (fully self-contained, no Tailwind) ───────────
 function buildPrintHtml(
   invoice: Invoice,
@@ -17,6 +22,9 @@ function buildPrintHtml(
   clientGstin?: string | null,
   clientAddress?: string | null,
 ): string {
+  const upiQrUrl = (firm?.upi_id && invoice.status !== 'paid')
+    ? buildUpiQrUrl(firm.upi_id, firm.ca_name || firm.name || 'CA', invoice.total, invoice.number)
+    : null;
   const fmt = (n: number) =>
     Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -159,6 +167,17 @@ function buildPrintHtml(
     .footer-text { font-size: 11px; color: #9ca3af; }
     .footer-text strong { color: #0c372e; font-weight: 600; }
     .footer-right { font-size: 11px; color: #9ca3af; }
+    .qr-section {
+      display: flex; gap: 24px; align-items: flex-start;
+      background: #f0fdf4; border: 1px solid #bbf7d0;
+      border-radius: 12px; padding: 20px 24px; margin-top: 24px;
+    }
+    .qr-img { width: 140px; height: 140px; border-radius: 8px; flex-shrink: 0; }
+    .qr-label { font-size: 10px; font-weight: 700; color: #16a34a; text-transform: uppercase; letter-spacing: 1.2px; margin-bottom: 6px; }
+    .qr-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 2px; }
+    .qr-vpa { font-size: 12px; color: #059669; font-family: monospace; font-weight: 600; }
+    .qr-amount { font-size: 18px; font-weight: 800; color: #0c372e; margin-top: 8px; }
+    .qr-hint { font-size: 11px; color: #6b7280; margin-top: 8px; line-height: 1.6; }
     @media print {
       body { background: #fff; }
       .page { margin: 0; border-radius: 0; box-shadow: none; max-width: 100%; }
@@ -262,6 +281,22 @@ function buildPrintHtml(
           For queries, please contact your CA directly.
         </div>
       </div>
+
+      ${upiQrUrl ? `
+      <!-- UPI Payment QR -->
+      <div class="qr-section">
+        <img src="${upiQrUrl}" alt="UPI QR Code" class="qr-img" />
+        <div>
+          <div class="qr-label">Pay via UPI</div>
+          <div class="qr-title">Scan to Pay Instantly</div>
+          <div class="qr-vpa">${firm?.upi_id}</div>
+          <div class="qr-amount">₹${fmt(invoice.total)}</div>
+          <div class="qr-hint">
+            Open any UPI app (PhonePe, GPay, Paytm, BHIM) · Scan this QR<br/>
+            Amount is pre-filled · Add invoice # <strong>${invoice.number}</strong> in remarks
+          </div>
+        </div>
+      </div>` : ''}
 
       <!-- Footer -->
       <div class="footer">

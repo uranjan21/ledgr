@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, ElementType, ReactNode } from 'react';
 import styled, { css } from 'styled-components';
 import { focusRing } from '../../utils/focusRing';
 
@@ -24,6 +24,21 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   endIcon?: ReactNode;
   /** Stretch to fill parent width. */
   fullWidth?: boolean;
+  /**
+   * Render as a different element or component (polymorphic).
+   * e.g. `as="a"` for an external link, or `as={Link}` for a router link.
+   * styled-components forwards the element; the props below cover the common
+   * anchor / router-link attributes used alongside it.
+   */
+  as?: ElementType;
+  /** Anchor href when rendered with `as="a"`. */
+  href?: string;
+  /** Anchor target when rendered with `as="a"`. */
+  target?: string;
+  /** Anchor rel when rendered with `as="a"`. */
+  rel?: string;
+  /** Router destination when rendered with `as={Link}`. */
+  to?: string;
 }
 
 /* ── Style maps ──────────────────────────────────────────────────────── */

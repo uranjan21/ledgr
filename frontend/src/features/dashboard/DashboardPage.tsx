@@ -13,7 +13,7 @@ import {
 import {
   CheckCircle, AlertTriangle, Clock, Sparkles, CheckSquare, Calendar,
   FileText, BarChart3, AlertCircle, ChevronRight,
-  Flame,
+  Flame, IndianRupee,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
@@ -519,12 +519,16 @@ function OwnerSkeleton() {
 
 const WorkStrip = styled.div`
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   background: ${({ theme }) => theme.color.card};
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.lg};
   box-shadow: ${({ theme }) => theme.shadow.xs};
   overflow: hidden;
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(2, 1fr);
+  }
 `;
 
 const WorkCell = styled.div<{ $tone?: 'destructive' | 'warning' | 'success' }>`
@@ -716,6 +720,19 @@ function OwnerDashboard() {
           <WorkCellText>
             <WorkCellValue>{overdue_tasks_count}</WorkCellValue>
             <WorkCellLabel>Overdue tasks</WorkCellLabel>
+          </WorkCellText>
+        </WorkCell>
+        <WorkCell as="a" href="/billing" style={{ textDecoration: 'none', cursor: 'pointer' }}>
+          <WorkIcon $tone={stats.unpaid_invoices_count > 0 ? 'warning' : 'success'}><IndianRupee /></WorkIcon>
+          <WorkCellText>
+            <WorkCellValue style={{ fontSize: stats.unpaid_invoices_amount >= 100000 ? '1.1rem' : undefined }}>
+              {fmtMoney(stats.unpaid_invoices_amount)}
+            </WorkCellValue>
+            <WorkCellLabel>
+              {stats.unpaid_invoices_count > 0
+                ? `${stats.unpaid_invoices_count} unpaid invoice${stats.unpaid_invoices_count !== 1 ? 's' : ''}`
+                : 'All invoices paid'}
+            </WorkCellLabel>
           </WorkCellText>
         </WorkCell>
       </WorkStrip>
@@ -961,7 +978,6 @@ function MaintainerDashboard() {
   });
 
   const pendingTasks = tasks.filter(t => t.status !== 'done');
-  const doneTasks    = tasks.filter(t => t.status === 'done');
 
   return (
     <Shell>

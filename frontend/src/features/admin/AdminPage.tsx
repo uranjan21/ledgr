@@ -10,7 +10,7 @@ import {
   Card, Button, Input, Label, Select,
   Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog, Tooltip, Avatar, Badge, StatCard,
-  PageHeader, EmptyState, Skeleton, Stack, MonthPicker,
+  EmptyState, Skeleton, Stack, MonthPicker,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator,
 } from '@ledgr/ui';
@@ -18,7 +18,7 @@ import {
   Users, IndianRupee, Shield, Trash2, Edit2, Plus,
   ChevronRight, AlertTriangle, Banknote, CheckCircle2, Clock,
   Search, MoreHorizontal, Wallet, PauseCircle,
-  Filter, UserCog, Activity,
+  UserCog, Activity,
   Building2, CreditCard,
 } from 'lucide-react';
 import { api } from '@/api/client';
@@ -493,18 +493,21 @@ function SalaryTab() {
                           </Tooltip>
                         )}
                         <DropdownMenu>
-                          <DropdownMenuTrigger
-                            aria-label="More actions"
-                            style={{
-                              padding: 6,
-                              borderRadius: 6,
-                              background: 'transparent',
-                              border: 'none',
-                              cursor: 'pointer',
-                              color: 'var(--ledgr-muted, #6b7280)',
-                            }}
-                          >
-                            <MoreHorizontal style={{ width: 16, height: 16 }} />
+                          <DropdownMenuTrigger>
+                            <button
+                              type="button"
+                              aria-label="More actions"
+                              style={{
+                                padding: 6,
+                                borderRadius: 6,
+                                background: 'transparent',
+                                border: 'none',
+                                cursor: 'pointer',
+                                color: 'var(--ledgr-muted, #6b7280)',
+                              }}
+                            >
+                              <MoreHorizontal style={{ width: 16, height: 16 }} />
+                            </button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
                             {r.status !== 'paid' && (

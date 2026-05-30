@@ -6,6 +6,8 @@ export interface Firm {
   gstin: string | null;
   address: string | null;
   logo_url: string | null;
+  upi_id: string | null;
+  phone: string | null;
 }
 
 export type UserRole = 'owner' | 'maintainer' | 'staff';
@@ -224,6 +226,7 @@ export interface GSTFilingCycle {
   assigned_to: string | null;
   portal_opened_at: string | null;
   filed_at: string | null;
+  acknowledgement_number: string | null;
   created_at: string;
   updated_at: string;
   // Populated on just-filed responses
@@ -319,6 +322,10 @@ export interface DocumentChecklistItem {
   client_id: string;
   doc_type: string;
   label: string;
+  service_type: string | null;
+  frequency: string | null;
+  required: boolean;
+  is_custom: boolean;
   status: 'pending' | 'received' | 'reminded' | 'not_applicable';
   period: string | null;
   notes: string | null;

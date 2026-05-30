@@ -14,4 +14,6 @@ class Firm(SQLModel, table=True):
     gstin: str | None = Field(default=None, max_length=15)
     address: str | None = Field(default=None)
     logo_url: str | None = Field(default=None)
+    upi_id: str | None = Field(default=None, max_length=100)   # UPI VPA for QR payment
+    phone: str | None = Field(default=None, max_length=20)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

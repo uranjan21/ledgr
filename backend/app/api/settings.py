@@ -35,6 +35,8 @@ class FirmUpdate(BaseModel):
     membership_no: str | None = None
     gstin: str | None = None
     address: str | None = None
+    upi_id: str | None = None
+    phone: str | None = None
 
 
 class StaffCreate(BaseModel):
@@ -86,6 +88,8 @@ def _firm_response(firm: Firm) -> dict:
         "membership_no": firm.membership_no,
         "gstin": firm.gstin,
         "address": firm.address,
+        "upi_id": firm.upi_id,
+        "phone": firm.phone,
         "created_at": firm.created_at.isoformat() if firm.created_at else None,
     }
 

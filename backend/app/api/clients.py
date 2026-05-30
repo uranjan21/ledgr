@@ -8,6 +8,7 @@ from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
 from app.models.compliance import ComplianceProfile
+from app.models.document_checklist import DocumentChecklist
 from app.models.timeline import TimelineEntry
 from app.models.user import User
 from app.schemas.client import ClientCreate, ClientRead, ClientUpdate, ComplianceProfileCreate, ComplianceProfileRead
@@ -76,6 +77,29 @@ async def create_client(
         summary=f"Client '{client.name}' onboarded",
     )
     session.add(timeline)
+
+    # Seed document checklist items selected during onboarding
+    if body.doc_checklist:
+        from datetime import date
+        today = date.today()
+        # Compute a human-readable period string for the current month
+        period = today.strftime("%B %Y")           # e.g. "May 2026"
+
+        for item in body.doc_checklist:
+            checklist_item = DocumentChecklist(
+                firm_id=firm_id,
+                client_id=client.id,
+                doc_type=item.doc_type,
+                label=item.label,
+                service_type=item.service_type,
+                frequency=item.frequency,
+                required=item.required,
+                is_custom=item.is_custom,
+                status="pending",
+                period=period,
+            )
+            session.add(checklist_item)
+
     await session.commit()
     await session.refresh(client)
 

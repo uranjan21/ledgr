@@ -548,7 +548,7 @@ function PasswordStrength({ password }: { password: string }) {
   );
 }
 
-interface PasswordInputProps extends React.InputHTMLAttributes<HTMLInputElement> {
+interface PasswordInputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> {
   invalid?: boolean;
   id: string;
 }

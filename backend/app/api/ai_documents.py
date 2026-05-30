@@ -4,6 +4,7 @@ Reads extracted data from N selected documents, sends to Claude with a stated pu
 returns a structured report: summary, consolidated table, checklist, action items.
 """
 import json
+import re
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -148,8 +149,10 @@ Only output valid JSON."""
 
     text, tokens = await call_claude(prompt, max_tokens=4000)
 
+    clean = re.sub(r"^```(?:json)?\s*", "", text.strip(), flags=re.MULTILINE)
+    clean = re.sub(r"\s*```\s*$", "", clean.strip(), flags=re.MULTILINE)
     try:
-        report = json.loads(text)
+        report = json.loads(clean)
     except json.JSONDecodeError:
         report = {
             "summary": text,

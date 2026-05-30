@@ -23,10 +23,9 @@ import {
 } from '@ledgr/ui';
 import {
   FileText, Phone, MessageSquare, ExternalLink, Search,
-  CheckCircle2, AlertCircle, Circle, Send as SendIcon,
+  CheckCircle2, AlertCircle, Send as SendIcon,
   ShieldCheck, Loader2, XCircle, Lock,
-  Zap, BarChart3, Plus, Send, Clock, IndianRupee, X,
-  Upload, Mail, CreditCard, Percent, Building2, Calculator,
+  Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
@@ -122,6 +121,31 @@ function docGateReason(filingStatus: string, docStatus: string): string | null {
   return minRank === 1
     ? 'Documents must be at least partially received'
     : 'Documents must be fully received';
+}
+
+/**
+ * Synthesizes the single most useful "why is this pending / what's next" label
+ * for a GST cycle — answers the CA's at-a-glance question without reading three
+ * separate columns. Returns null when the filing is complete.
+ */
+type ReasonTone = 'neutral' | 'warning' | 'destructive' | 'info' | 'success';
+function pendingReason(cycle: { status: string; doc_status: string; reminder_count: number }): { label: string; tone: ReasonTone } | null {
+  if (cycle.status === 'filed') return null;
+  if (cycle.status === 'filing_in_progress') return { label: 'Filing on portal', tone: 'info' };
+  if (cycle.status === 'data_verified') return { label: 'Ready to file', tone: 'success' };
+
+  if (cycle.doc_status === 'not_received') {
+    if (cycle.reminder_count >= 2) return { label: `Reminded ${cycle.reminder_count}× — escalate`, tone: 'destructive' };
+    if (cycle.reminder_count >= 1) return { label: 'Reminder sent — awaiting docs', tone: 'warning' };
+    return { label: 'Awaiting documents', tone: 'warning' };
+  }
+  if (cycle.doc_status === 'partially_received') return { label: 'Docs partial — chase remaining', tone: 'warning' };
+  if (cycle.doc_status === 'received') {
+    return cycle.status === 'data_received'
+      ? { label: 'Docs in — verify next', tone: 'info' }
+      : { label: 'Docs received', tone: 'info' };
+  }
+  return null;
 }
 
 /** Normalize ComplianceEvent statuses to our 6-state workflow */
@@ -391,18 +415,6 @@ const SegCtrlWrap = styled.div`
  * On mobile: both expand to fill the row equally.
  * On desktop: fixed widths with spacer pushing the action button right.
  */
-const FilterGroup = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex: 1;
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    flex: none;
-    gap: ${({ theme }) => theme.spacing[2]};
-  }
-`;
-
 const FilterItem = styled.div`
   flex: 1;
 
@@ -524,6 +536,31 @@ const Mobile = styled.p`
   align-items: center;
   gap: 4px;
   & svg { width: 12px; height: 12px; }
+`;
+
+/* "Why pending / what's next" chip — derived from status + doc_status + reminders */
+const ReasonChip = styled.span<{ $tone: ReasonTone }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 1px 7px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  line-height: 1.5;
+  white-space: nowrap;
+  ${({ theme, $tone }) => {
+    const c = {
+      neutral:     theme.color.mutedForeground,
+      info:        theme.color.info,
+      warning:     theme.color.warning,
+      destructive: theme.color.destructive,
+      success:     theme.color.success,
+    }[$tone];
+    return css`background: ${c + '15'}; color: ${c}; border: 1px solid ${c + '33'};`;
+  }}
+  & svg { width: 9px; height: 9px; flex-shrink: 0; }
 `;
 
 const SubTitle = styled.p`
@@ -730,12 +767,14 @@ export function FilingHubPage() {
 /* ── Filed Success Dialog ───────────────────────────────────────────── */
 
 interface FiledSuccessData {
+  cycleId: string;
   clientName: string;
   clientMobile: string | null;
   period: string;
   invoiceId: string;
   invoiceNumber: string;
   invoiceTotal: number;
+  existingArn: string | null;
 }
 
 function FiledSuccessDialog({
@@ -746,6 +785,8 @@ function FiledSuccessDialog({
 }) {
   const queryClient = useQueryClient();
   const [paid, setPaid] = useState(false);
+  const [arn, setArn] = useState(data?.existingArn || '');
+  const [arnSaved, setArnSaved] = useState(false);
 
   const markPaid = useMutation({
     mutationFn: () => api.patch(`/invoices/${data!.invoiceId}`, {
@@ -756,6 +797,14 @@ function FiledSuccessDialog({
       setPaid(true);
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+
+  const saveArn = useMutation({
+    mutationFn: () => api.patch(`/gst-filing/${data!.cycleId}`, { acknowledgement_number: arn }),
+    onSuccess: () => {
+      setArnSaved(true);
+      queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
     },
   });
 
@@ -805,6 +854,28 @@ function FiledSuccessDialog({
             <Button as="a" href="/billing" size="sm" variant="ghost">View</Button>
           </Stack>
         </InvoiceBox>
+
+        {/* ARN capture */}
+        <Stack gap={1}>
+          <Label style={{ fontSize: 12 }}>Acknowledgement Number (ARN)</Label>
+          <Stack direction="row" gap={2}>
+            <Input
+              value={arn}
+              onChange={e => { setArn(e.target.value); setArnSaved(false); }}
+              placeholder="e.g. AA2604260123456"
+              style={{ fontFamily: 'monospace', fontSize: 13 }}
+            />
+            <Button
+              size="sm"
+              variant={arnSaved ? 'ghost' : 'outline'}
+              onClick={() => arn && saveArn.mutate()}
+              disabled={!arn || saveArn.isPending || arnSaved}
+              startIcon={arnSaved ? <CheckCircle2 style={{ width: 14, height: 14 }} /> : undefined}
+            >
+              {arnSaved ? 'Saved' : saveArn.isPending ? 'Saving…' : 'Save ARN'}
+            </Button>
+          </Stack>
+        </Stack>
 
         {data.clientMobile ? (
           <Stack gap={1}>
@@ -951,12 +1022,14 @@ function GSTHub() {
       // Show success dialog if filing just completed + invoice was auto-created
       if (data.status === 'filed' && data.auto_invoice_number && data.auto_invoice_id) {
         setFiledSuccess({
+          cycleId: data.id,
           clientName: data.client_name || 'Client',
           clientMobile: data.client_mobile,
           period: data.period,
           invoiceId: data.auto_invoice_id,
           invoiceNumber: data.auto_invoice_number,
           invoiceTotal: data.auto_invoice_total || 0,
+          existingArn: data.acknowledgement_number,
         });
       }
     },
@@ -979,12 +1052,14 @@ function GSTHub() {
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       if (data.auto_invoice_number && data.auto_invoice_id) {
         setFiledSuccess({
+          cycleId: data.id,
           clientName: data.client_name || 'Client',
           clientMobile: data.client_mobile,
           period: data.period,
           invoiceId: data.auto_invoice_id,
           invoiceNumber: data.auto_invoice_number,
           invoiceTotal: data.auto_invoice_total || 0,
+          existingArn: data.acknowledgement_number,
         });
       }
     },
@@ -1218,6 +1293,17 @@ function GSTCycleRow({
           </Badge>
         </div>
         {cycle.client_mobile && <Mobile><Phone />{cycle.client_mobile}</Mobile>}
+        {(() => {
+          const reason = pendingReason(cycle);
+          return reason ? (
+            <div>
+              <ReasonChip $tone={reason.tone}>
+                {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
+                {reason.label}
+              </ReasonChip>
+            </div>
+          ) : null;
+        })()}
       </div>
 
       {/* Doc status — the gate controller */}
