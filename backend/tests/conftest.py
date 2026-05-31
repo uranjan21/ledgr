@@ -1,0 +1,90 @@
+"""
+Pytest fixtures for CA-Desk backend tests.
+
+Spins up an in-memory SQLite database (shared across connections via StaticPool),
+creates all tables, seeds a firm + owner user, and overrides the app's
+get_session dependency so requests hit the test DB instead of the real one.
+"""
+import uuid
+
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.orm import sessionmaker
+from sqlalchemy.pool import StaticPool
+from sqlmodel import SQLModel
+
+from app.core.database import get_session
+from app.core.security import hash_password
+from app.main import app
+
+# Import every model so SQLModel.metadata is fully populated before create_all.
+from app.models import (  # noqa: F401
+    firm, user, client, compliance, task, project,
+    document, invoice, timeline, note, audit_log, ai_interaction, salary, client_message,
+    gst_filing, recurring_billing, communication_log, reminder_template, cycle_document_link,
+    office, task_template, automation_rule, reminder_config,
+)
+from app.models.firm import Firm
+from app.models.user import User
+
+TEST_EMAIL = "owner@test.cadesk.in"
+TEST_PASSWORD = "test1234"
+
+
+@pytest_asyncio.fixture
+async def engine():
+    eng = create_async_engine(
+        "sqlite+aiosqlite://",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    async with eng.begin() as conn:
+        await conn.run_sync(SQLModel.metadata.create_all)
+    yield eng
+    await eng.dispose()
+
+
+@pytest_asyncio.fixture
+async def session_factory(engine):
+    return sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
+
+
+@pytest_asyncio.fixture
+async def seed(session_factory):
+    """Seed one firm + owner user; return their ids/credentials."""
+    firm_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    async with session_factory() as s:
+        s.add(Firm(id=firm_id, name="Test & Co", ca_name="CA Test Owner"))
+        s.add(User(
+            id=user_id, firm_id=firm_id, name="CA Test Owner",
+            email=TEST_EMAIL, role="owner", password_hash=hash_password(TEST_PASSWORD),
+        ))
+        await s.commit()
+    return {"firm_id": firm_id, "user_id": user_id, "email": TEST_EMAIL, "password": TEST_PASSWORD}
+
+
+@pytest_asyncio.fixture
+async def client(session_factory, seed):
+    """HTTP client wired to the test DB via dependency override."""
+    async def _override_get_session():
+        async with session_factory() as s:
+            yield s
+
+    app.dependency_overrides[get_session] = _override_get_session
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest_asyncio.fixture
+async def auth_client(client, seed):
+    """Client with a valid bearer token from a real login round-trip."""
+    res = await client.post("/api/auth/login", json={"email": seed["email"], "password": seed["password"]})
+    assert res.status_code == 200, res.text
+    token = res.json()["access_token"]
+    client.headers["Authorization"] = f"Bearer {token}"
+    return client

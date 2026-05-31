@@ -1,179 +1,154 @@
-# Ledgr — Deployment Guide
+# CA-Desk (Ledgr) — Deployment Guide
 
-> All free tiers. Frontend is live. Backend deployment in progress.
+Primary target: **single VPS via Docker Compose** (PostgreSQL + FastAPI backend +
+Caddy edge that serves the SPA, reverse-proxies `/api`, and auto-provisions HTTPS).
 
----
-
-## Current Status
-
-| Service | Platform | Status | URL |
-|---|---|---|---|
-| **Frontend** | Vercel | ✅ **LIVE** | https://ledgr-app-mu.vercel.app |
-| **Backend** | Render | 🔄 Build failing | See §3 below |
-| **Database** | SQLite (local) / Supabase (prod) | ⏳ Pending | — |
+> One command brings up the whole stack: `docker compose up -d --build`.
 
 ---
 
-## Architecture
+## 0. Architecture (what gets deployed)
 
 ```
-GitHub (uranjan21/ca-desk)
-        │
-        ├── Push to main ──► GitHub Actions CI (type-check + build + import validation)
-        │                              │
-        │                   ┌──────────┴──────────┐
-        │                   ▼                     ▼
-        │             Vercel (frontend)     Render (backend)
-        │           ledgr-app-mu.vercel.app  ledgr-api.onrender.com
-        │                                          │
-        │                                    Supabase (PostgreSQL + Storage)
-```
-
----
-
-## Step 1 — Supabase (Database + Storage)
-
-1. Go to [supabase.com](https://supabase.com) → **New Project**
-2. Region: **ap-south-1 (Singapore)** for India
-3. After creation, go to **Project Settings → Database → URI tab**
-4. Copy the connection string and replace `postgresql://` with `postgresql+asyncpg://`
-   ```
-   postgresql+asyncpg://postgres:PASSWORD@db.PROJECT.supabase.co:5432/postgres
-   ```
-5. **Project Settings → API** — copy:
-   - `SUPABASE_URL`
-   - `SUPABASE_ANON_KEY`
-   - `SUPABASE_SERVICE_ROLE_KEY`
-6. **Storage → New Bucket** → name `documents` → set to **Private**
-
----
-
-## Step 2 — Frontend (Vercel) ✅ Already deployed
-
-The frontend is live at: **https://ledgr-app-mu.vercel.app**
-
-To redeploy manually:
-```bash
-cd frontend
-vercel --prod
-```
-
-To update the backend URL once Render is live:
-```bash
-vercel env rm VITE_API_URL production
-vercel env add VITE_API_URL production     # enter: https://YOUR-RENDER-URL/api
-vercel --prod
+            Internet (:80 / :443)
+                  │
+            ┌─────▼──────┐   Caddy  (auto-TLS via Let's Encrypt)
+            │    web     │   • serves React SPA from /srv (index.html fallback)
+            │  (Caddy)   │   • reverse_proxy /api/* → backend:8000
+            └─────┬──────┘
+                  │ internal docker network
+            ┌─────▼──────┐
+            │  backend   │   FastAPI + uvicorn (1 worker → unique scheduler)
+            │ (FastAPI)  │   • persistent volume → /app/storage (uploaded docs)
+            └─────┬──────┘
+                  │ asyncpg
+            ┌─────▼──────┐
+            │     db     │   PostgreSQL 16 (persistent volume → pgdata)
+            └────────────┘
 ```
 
 ---
 
-## Step 3 — Backend (Render) 🔄
+## 1. Prerequisites
 
-### Why builds are failing
-Render's free Python native runtime uses Heroku buildpacks on Ubuntu 22.04. Several packages in the original requirements need Rust/C compilation tools that aren't available:
-- ~~`uvicorn[standard]`~~ → pulls in `uvloop` (Cython) + `httptools` (C)
-- ~~`python-jose[cryptography]`~~ → pulls in `cryptography` (Rust)
-- ~~`asyncpg`~~ → needs `libpq-dev` headers
-- ~~`weasyprint`~~ → needs `libpango`, `libcairo` system libs
-
-Current `requirements.txt` uses only pure-Python packages / manylinux pre-built wheels.
-
-### Option A — Connect via Render Dashboard (Recommended)
-1. Go to [dashboard.render.com](https://dashboard.render.com)
-2. **New → Web Service** → Connect GitHub → select `uranjan21/ca-desk`
-3. Settings:
-   - **Root Directory:** `backend`
-   - **Runtime:** Python 3
-   - **Build Command:** `pip install --upgrade pip && pip install -r requirements.txt`
-   - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-4. Add environment variables (see §4)
-5. Deploy
-
-### Option B — Fix compilation via Docker
-```bash
-# In backend/Dockerfile, change the base image to include system libs:
-FROM python:3.11-slim
-RUN apt-get update && apt-get install -y --no-install-recommends \
-    gcc libffi-dev libssl-dev
-```
-Then on Render: set **Runtime** to **Docker** instead of Python.
-
-### Required Environment Variables for Render
-```
-DATABASE_URL          = postgresql+asyncpg://postgres:PWD@db.PROJ.supabase.co:5432/postgres
-JWT_SECRET            = (generate: python3 -c "import secrets; print(secrets.token_hex(64))")
-JWT_ALGORITHM         = HS256
-JWT_EXPIRE_MINUTES    = 1440
-ANTHROPIC_API_KEY     = sk-ant-...
-ANTHROPIC_SMALL_MODEL = claude-haiku-4-5-20251001
-ANTHROPIC_REASONING_MODEL = claude-sonnet-4-6
-BACKEND_CORS_ORIGINS  = https://ledgr-app-mu.vercel.app
-ENVIRONMENT           = production
-SUPABASE_URL          = https://PROJECT.supabase.co
-SUPABASE_ANON_KEY     = eyJ...
-SUPABASE_SERVICE_ROLE_KEY = eyJ...
-```
-
-### After successful backend deploy
-```bash
-# Seed demo data (once):
-curl -X POST https://YOUR-RENDER-URL/api/seed
-
-# Test health:
-curl https://YOUR-RENDER-URL/api/health
-# Expected: {"status":"ok","service":"Ledgr API"}
-```
+- A VPS (Ubuntu 22.04+ recommended), 1 vCPU / 1–2 GB RAM minimum.
+- **Docker Engine + Compose plugin** installed:
+  ```bash
+  curl -fsSL https://get.docker.com | sh
+  ```
+- A **domain** with a DNS **A record** pointing to the VPS public IP (required for
+  automatic HTTPS). You can start with `DOMAIN=localhost` for a local test.
+- Open inbound ports **80** and **443** on the VPS firewall.
 
 ---
 
-## Step 4 — GitHub Actions Secrets
-
-Go to **GitHub repo → Settings → Secrets and variables → Actions**
-
-| Secret | Value |
-|---|---|
-| `VITE_API_URL` | `https://YOUR-RENDER-URL/api` |
-| `VERCEL_TOKEN` | From vercel.com/account/tokens |
-| `VERCEL_ORG_ID` | From `frontend/.vercel/project.json` → `orgId` |
-| `VERCEL_PROJECT_ID` | From `frontend/.vercel/project.json` → `projectId` |
-| `RENDER_DEPLOY_HOOK_URL` | Render dashboard → Service → Deploy Hooks |
-
-Vercel IDs from this project:
-```
-VERCEL_ORG_ID     = team_ES9y9jrR8zuCbFx1mDXImNQu
-VERCEL_PROJECT_ID = prj_NNO7jlhOLBn7y3X6wVbdynEaQn7F
-```
-
----
-
-## Local Development
+## 2. Configure
 
 ```bash
-# Backend
-cd backend
-pip3 install -r requirements.txt
-cp ../.env.example .env      # set ANTHROPIC_API_KEY + JWT_SECRET
-python3 -m uvicorn app.main:app --reload --port 8000
-curl -X POST http://localhost:8000/api/seed   # seed demo data once
-
-# Frontend  
-cd frontend
-npm install
-npm run dev                  # → http://localhost:5173
+git clone <your-repo> ca-desk && cd ca-desk
+cp .env.production.example .env
+nano .env            # fill in real values (see below)
 ```
 
-Demo login: `demo@cadesk.in` / `Demo@1234`
+### 🔴 Rotate secrets first
+The repo's git history once contained a `.env`. Treat every previously-committed
+secret as compromised and **generate fresh values**:
+
+| Variable | How to set |
+|----------|-----------|
+| `JWT_SECRET` | `python3 -c "import secrets; print(secrets.token_urlsafe(48))"` |
+| `ANTHROPIC_API_KEY` | regenerate in the Anthropic console |
+| `SUPABASE_SERVICE_ROLE_KEY` | rotate in Supabase (only if using Supabase storage) |
+| `POSTGRES_PASSWORD` | any strong random string |
+| `DOMAIN` | your real domain, e.g. `app.example.com` |
+| `BACKEND_CORS_ORIGINS` | `https://app.example.com` |
+
+The backend **refuses to boot** in production with a weak/short `JWT_SECRET` or a
+`*`/empty CORS list — this is a safety feature, not a bug.
 
 ---
 
-## Costs
+## 3. Launch
 
-| Service | Free Tier | When to upgrade |
-|---|---|---|
-| Vercel | 100GB/mo bandwidth, unlimited deploys | When prod traffic exceeds limits |
-| Render | 750h/mo, spins down on idle | $7/mo Starter for always-on |
-| Supabase | 500MB DB, 1GB Storage | $25/mo Pro for more capacity |
-| Anthropic | Pay-per-use | ~$1–5/mo light usage |
-| GitHub Actions | 2000 min/mo free | — |
+```bash
+docker compose up -d --build
+```
 
-**Total monthly cost: ~$0 + Anthropic API usage**
+What happens:
+1. `db` starts, becomes healthy.
+2. `backend` builds, connects to Postgres, **creates all tables on first boot**,
+   runs idempotent migrations, starts the scheduler.
+3. `web` builds the monorepo (`@ledgr/ui` → SPA), Caddy obtains a TLS cert for your
+   `DOMAIN` and starts serving.
+
+Check status:
+```bash
+docker compose ps
+docker compose logs -f backend     # watch backend boot
+curl -k https://localhost/api/health   # → {"status":"ok"}
+```
+
+---
+
+## 4. First use
+
+Open `https://<your-domain>` and **register your firm** (sign-up screen). The first
+user becomes the firm **owner**. No manual seeding is required.
+
+*(Optional)* to load demo data, set `SEED_TOKEN=<random>` in `.env`, restart, and:
+```bash
+curl -X POST https://<domain>/api/seed -H "X-Seed-Token: <random>"
+```
+Remove `SEED_TOKEN` afterwards.
+
+---
+
+## 5. Operations
+
+| Task | Command |
+|------|---------|
+| View logs | `docker compose logs -f [backend\|web\|db]` |
+| Restart a service | `docker compose restart backend` |
+| Stop everything | `docker compose down` (keeps volumes/data) |
+| Update & redeploy | `git pull && docker compose up -d --build` |
+| Backup database | `docker compose exec db pg_dump -U ledgr ledgr > backup_$(date +%F).sql` |
+| Restore database | `cat backup.sql \| docker compose exec -T db psql -U ledgr ledgr` |
+| Backup documents | `docker run --rm -v ca-desk_storage:/s -v $PWD:/b alpine tar czf /b/storage.tgz -C /s .` |
+
+**Persistent data** lives in named volumes: `pgdata` (database), `storage`
+(uploaded documents), `caddy_data` (TLS certs). `docker compose down` keeps them;
+`docker compose down -v` **deletes** them — don't do that in production.
+
+---
+
+## 6. Scaling notes
+
+The default runs the backend with **one uvicorn worker** so the in-process
+APScheduler stays unique. To scale the API:
+
+1. Set `RUN_SCHEDULER=false` on the API service and raise `--workers` / add replicas.
+2. Add **one** dedicated scheduler service from the same image with
+   `RUN_SCHEDULER=true` and a no-traffic command.
+
+This prevents duplicate reminders/billing runs.
+
+---
+
+## 7. Hardening checklist
+
+- [ ] Secrets rotated; `.env` present only on the server (never committed).
+- [ ] `ENVIRONMENT=production` (enables the boot-time secret guard).
+- [ ] Firewall: only 80/443 (and SSH) open; Postgres is **not** published.
+- [ ] DNS A record set; HTTPS cert issued (check `docker compose logs web`).
+- [ ] Automated `pg_dump` backup (cron) + off-server copy.
+- [ ] For durable object storage across servers, configure Supabase Storage
+      (otherwise documents live on the VPS `storage` volume — back it up).
+
+---
+
+## 8. Alternative: managed platforms (Vercel + Render)
+
+The repo also ships `render.yaml` (backend) and `frontend/vercel.json` (SPA) for a
+split managed deploy. Set `VITE_API_URL` (Vercel) to the Render `/api` URL and
+`BACKEND_CORS_ORIGINS` (Render) to the Vercel origin. The same secret-rotation rule
+applies. The Docker Compose path above is recommended for a self-hosted VPS.

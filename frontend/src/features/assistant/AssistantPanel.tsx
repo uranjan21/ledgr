@@ -125,9 +125,7 @@ const Md = styled.div`
 
 const mdComponents: React.ComponentProps<typeof ReactMarkdown>['components'] = {
   table: ({ children }) => <MdTable><table>{children}</table></MdTable>,
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  code: ({ inline, children, ...props }: any) =>
-    inline ? <code {...props}>{children}</code> : <code {...props}>{children}</code>,
+  code: ({ children, ...props }) => <code {...props}>{children}</code>,
   a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>,
 };
 

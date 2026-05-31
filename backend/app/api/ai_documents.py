@@ -79,10 +79,19 @@ async def analyze_multiple_documents(
             pass
         return None
 
+    # Batch-fetch all requested docs in one query instead of one round-trip each.
+    res = await session.execute(
+        select(Document).where(
+            Document.id.in_(body.document_ids),
+            Document.firm_id == firm_id,
+        )
+    )
+    docs_by_id = {d.id: d for d in res.scalars().all()}
+
     docs_data = []
     for doc_id in body.document_ids:
-        doc = await session.get(Document, doc_id)
-        if not doc or doc.firm_id != firm_id:
+        doc = docs_by_id.get(doc_id)
+        if not doc:
             raise HTTPException(status_code=404, detail=f"Document {doc_id} not found")
 
         raw_text = None

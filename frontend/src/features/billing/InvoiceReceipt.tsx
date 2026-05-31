@@ -308,12 +308,6 @@ function buildPrintHtml(
       </div>
     </div>
   </div>
-  <script>
-    // Auto-trigger print after fonts load
-    window.addEventListener('load', function () {
-      setTimeout(function () { window.print(); }, 300);
-    });
-  </script>
 </body>
 </html>`;
 }
@@ -340,6 +334,16 @@ export function InvoiceReceipt({
     win.document.write(html);
     win.document.close();
     win.focus();
+    // Trigger print from the parent — the in-document `load` listener does not
+    // fire reliably for document.write content across browsers.
+    const triggerPrint = () => { try { win.print(); } catch { /* window closed */ } };
+    if (win.document.readyState === 'complete') {
+      setTimeout(triggerPrint, 350);
+    } else {
+      win.onload = () => setTimeout(triggerPrint, 150);
+      // Safety net if onload never fires.
+      setTimeout(triggerPrint, 800);
+    }
   };
 
   const subtotal = invoice.subtotal;

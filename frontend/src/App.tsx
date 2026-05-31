@@ -1,26 +1,44 @@
-import { useEffect } from 'react';
+import { useEffect, lazy, Suspense } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query';
 import { useAuth } from '@/lib/auth';
 import { Layout } from '@/components/Layout';
 import { ErrorBoundary, Toaster } from '@ledgr/ui';
+import { Loader2 } from 'lucide-react';
 import { LoginPage } from '@/features/auth/LoginPage';
-import { DashboardPage } from '@/features/dashboard/DashboardPage';
-import { ClientsPage } from '@/features/clients/ClientsPage';
-import { ClientDetailPage } from '@/features/clients/ClientDetailPage';
-import { CompliancePage } from '@/features/compliance/CompliancePage';
-import { DocumentsPage } from '@/features/documents/DocumentsPage';
-import { BillingPage } from '@/features/billing/BillingPage';
-import { SettingsPage } from '@/features/settings/SettingsPage';
-import { PrivacyPage } from '@/features/legal/PrivacyPage';
-import { SupportPage } from '@/features/support/SupportPage';
-import { GuidePage } from '@/features/guide/GuidePage';
-import { AboutPage } from '@/features/about/AboutPage';
-import { FilingHubPage } from '@/features/filing/FilingHubPage';
-import { ClientPortalPage } from '@/features/clients/ClientPortalPage';
-import { ComingSoonPage } from '@/features/coming-soon/ComingSoonPage';
 import { api } from '@/api/client';
+
+/* Route-level code splitting — each page ships in its own chunk so the
+   initial load no longer pulls every feature. Named exports are wrapped
+   to the default shape React.lazy expects. */
+const named = <K extends string>(p: Promise<Record<K, React.ComponentType>>, key: K) =>
+  p.then(m => ({ default: m[key] }));
+
+const DashboardPage    = lazy(() => named(import('@/features/dashboard/DashboardPage'), 'DashboardPage'));
+const ClientsPage      = lazy(() => named(import('@/features/clients/ClientsPage'), 'ClientsPage'));
+const ClientDetailPage = lazy(() => named(import('@/features/clients/ClientDetailPage'), 'ClientDetailPage'));
+const CompliancePage   = lazy(() => named(import('@/features/compliance/CompliancePage'), 'CompliancePage'));
+const DocumentsPage    = lazy(() => named(import('@/features/documents/DocumentsPage'), 'DocumentsPage'));
+const BillingPage      = lazy(() => named(import('@/features/billing/BillingPage'), 'BillingPage'));
+const SettingsPage     = lazy(() => named(import('@/features/settings/SettingsPage'), 'SettingsPage'));
+const PrivacyPage      = lazy(() => named(import('@/features/legal/PrivacyPage'), 'PrivacyPage'));
+const SupportPage      = lazy(() => named(import('@/features/support/SupportPage'), 'SupportPage'));
+const GuidePage        = lazy(() => named(import('@/features/guide/GuidePage'), 'GuidePage'));
+const AboutPage        = lazy(() => named(import('@/features/about/AboutPage'), 'AboutPage'));
+const FilingHubPage    = lazy(() => named(import('@/features/filing/FilingHubPage'), 'FilingHubPage'));
+const ClientPortalPage = lazy(() => named(import('@/features/clients/ClientPortalPage'), 'ClientPortalPage'));
+const ComingSoonPage   = lazy(() => named(import('@/features/coming-soon/ComingSoonPage'), 'ComingSoonPage'));
+const NotFoundPage     = lazy(() => named(import('@/features/misc/NotFoundPage'), 'NotFoundPage'));
+
+function RouteFallback() {
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '60vh' }}>
+      <Loader2 size={28} style={{ animation: 'spin 0.8s linear infinite', color: 'var(--ledgr-primary)' }} aria-label="Loading" />
+      <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
+    </div>
+  );
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
@@ -63,6 +81,7 @@ export default function App() {
           <AuthBootstrap />
           <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
+          <Suspense fallback={<RouteFallback />}>
           <Routes>
           {/* Public routes */}
           <Route path="/login" element={<LoginPage />} />
@@ -96,8 +115,11 @@ export default function App() {
             <Route path="/support" element={<SupportPage />} />
             <Route path="/guide" element={<GuidePage />} />
             <Route path="/about" element={<AboutPage />} />
+            {/* 404 inside the app shell — keeps nav/sidebar around */}
+            <Route path="*" element={<NotFoundPage />} />
           </Route>
           </Routes>
+          </Suspense>
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

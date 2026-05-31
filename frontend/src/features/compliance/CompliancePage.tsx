@@ -1,7 +1,8 @@
 /**
  * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { useState } from 'react';
+import { useState, Fragment } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
 import { format, startOfMonth, endOfMonth, eachDayOfInterval, isSameDay, parseISO, differenceInCalendarDays } from 'date-fns';
@@ -61,6 +62,13 @@ const URGENCY_GROUPS: { key: UrgencyKey; label: string }[] = [
   { key: 'later',   label: 'Later' },
   { key: 'done',    label: 'Completed' },
 ];
+
+const GROUP_TONE: Record<UrgencyKey, 'destructive' | 'warning' | 'muted' | 'success'> = {
+  overdue: 'destructive',
+  week:    'warning',
+  later:   'muted',
+  done:    'success',
+};
 
 function urgencyOf(e: ComplianceEvent): UrgencyKey {
   if (e.status === 'filed' || e.status === 'na') return 'done';
@@ -238,6 +246,14 @@ const ListSub = styled.p`
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
+/* Deep-link from a deadline to that client's workspace (radar → workshop). */
+const ClientLink = styled(Link)`
+  color: ${({ theme }) => theme.color.primary};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  text-decoration: none;
+  &:hover { text-decoration: underline; }
+`;
+
 const FyChip = styled.span`
   font-size: 10px;
   padding: 1px 6px;
@@ -346,12 +362,19 @@ const CalDayLabel = styled.div`
   padding: ${({ theme }) => theme.spacing[1]};
 `;
 
-const CalCell = styled.div<{ $hasOverdue: boolean; $hasDue: boolean; $isToday: boolean }>`
+const CalCell = styled.div<{ $hasOverdue: boolean; $hasDue: boolean; $isToday: boolean; $clickable?: boolean }>`
   padding: ${({ theme }) => theme.spacing[1]};
   min-height: 64px;
   border-radius: ${({ theme }) => theme.radii.sm};
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   border: 1px solid;
+  cursor: ${({ $clickable }) => ($clickable ? 'pointer' : 'default')};
+  transition: filter ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+              box-shadow ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  ${({ $clickable }) => $clickable && css`
+    &:hover { filter: brightness(0.97); }
+    &:focus-visible { outline: none; box-shadow: 0 0 0 2px ${({ theme }) => theme.color.ring}; }
+  `}
   ${({ theme, $hasOverdue, $hasDue, $isToday }) => $hasOverdue ? css`
     background: ${theme.color.destructive + '10'};
     border-color: ${theme.color.destructive + '33'};
@@ -527,6 +550,12 @@ export function CompliancePage() {
                 options={availableFYs.map(fy => ({ value: fy, label: fy === 'all' ? 'All Years' : `FY ${fy}` }))}
               />
               <ToolbarSpacer />
+              {selectedDay && (
+                <DayChip type="button" onClick={() => setSelectedDay(null)} title="Clear day filter">
+                  {format(selectedDay, 'd MMM yyyy')}
+                  <X />
+                </DayChip>
+              )}
               <ResultCount>{filteredEvents.length} of {events.length}</ResultCount>
               <ViewToggle role="tablist" aria-label="View mode">
                 <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
@@ -557,8 +586,20 @@ export function CompliancePage() {
                     const hasOverdue = dayEvents.some(e => e.status === 'overdue');
                     const hasDue = dayEvents.some(e => e.status === 'due');
                     const isToday = isSameDay(day, new Date());
+                    const hasEvents = dayEvents.length > 0;
                     return (
-                      <CalCell key={day.toISOString()} $hasOverdue={hasOverdue} $hasDue={hasDue} $isToday={isToday}>
+                      <CalCell
+                        key={day.toISOString()}
+                        $hasOverdue={hasOverdue}
+                        $hasDue={hasDue}
+                        $isToday={isToday}
+                        $clickable={hasEvents}
+                        onClick={hasEvents ? () => { setSelectedDay(day); setView('list'); } : undefined}
+                        role={hasEvents ? 'button' : undefined}
+                        tabIndex={hasEvents ? 0 : undefined}
+                        onKeyDown={hasEvents ? (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); setSelectedDay(day); setView('list'); } } : undefined}
+                        title={hasEvents ? `${dayEvents.length} filing${dayEvents.length > 1 ? 's' : ''} on ${format(day, 'd MMM')}` : undefined}
+                      >
                         <CalCellTitle style={isToday ? { color: 'var(--ledgr-primary)', fontWeight: 700 } : undefined}>
                           {format(day, 'd')}
                         </CalCellTitle>
@@ -584,46 +625,59 @@ export function CompliancePage() {
                     description={events.length === 0
                       ? "Click 'Generate Deadlines' above to auto-create due dates from each client's compliance profile."
                       : 'No events match the selected filters.'}
-                    action={(typeFilter !== 'all' || fyFilter !== 'all') ? (
-                      <Button variant="outline" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); }}>
+                    action={(typeFilter !== 'all' || fyFilter !== 'all' || statusFilter !== 'all' || selectedDay) ? (
+                      <Button variant="outline" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); setStatusFilter('all'); setSelectedDay(null); }}>
                         Clear filters
                       </Button>
                     ) : undefined}
                   />
                 ) : (
                   <Stack gap={0}>
-                    {filteredEvents.map((e) => (
-                      <ListItem key={e.id}>
-                        <ListMeta>
-                          <ListHeader>
-                            <ListTitle>{e.title}</ListTitle>
-                            <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
-                          </ListHeader>
-                          <ListSub>{e.client_name} — Due: {e.due_date}</ListSub>
-                        </ListMeta>
-                        <Stack direction="row" align="center" gap={2}>
-                          {e.status !== 'filed' && e.status !== 'na' && (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              startIcon={<CheckCircle2 style={{ width: 13, height: 13 }} />}
-                              onClick={() => updateEventStatus.mutate({ eventId: e.id, status: 'filed' })}
-                              title="Mark as filed"
-                              style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
-                            >
-                              Filed
-                            </Button>
-                          )}
-                          <Select
-                            value={e.status}
-                            onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
-                            options={COMPLIANCE_STATUS_ROW_OPTIONS}
-                            aria-label="Compliance event status"
-                            size="sm"
-                            fullWidth={false}
-                          />
-                        </Stack>
-                      </ListItem>
+                    {groupedEvents.map((group) => (
+                      <Fragment key={group.key}>
+                        <GroupLabel $tone={GROUP_TONE[group.key]}>
+                          {group.label}
+                          <span className="count">{group.items.length}</span>
+                        </GroupLabel>
+                        {group.items.map((e) => (
+                          <ListItem key={e.id}>
+                            <ListMeta>
+                              <ListHeader>
+                                <ListTitle>{e.title}</ListTitle>
+                                <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
+                              </ListHeader>
+                              <ListSub>
+                                {e.client_id
+                                  ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
+                                  : e.client_name}
+                                {' '}— Due: {e.due_date}
+                              </ListSub>
+                            </ListMeta>
+                            <Stack direction="row" align="center" gap={2}>
+                              {e.status !== 'filed' && e.status !== 'na' && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  startIcon={<CheckCircle2 style={{ width: 13, height: 13 }} />}
+                                  onClick={() => updateEventStatus.mutate({ eventId: e.id, status: 'filed' })}
+                                  title="Mark as filed"
+                                  style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
+                                >
+                                  Filed
+                                </Button>
+                              )}
+                              <Select
+                                value={e.status}
+                                onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
+                                options={COMPLIANCE_STATUS_ROW_OPTIONS}
+                                aria-label="Compliance event status"
+                                size="sm"
+                                fullWidth={false}
+                              />
+                            </Stack>
+                          </ListItem>
+                        ))}
+                      </Fragment>
                     ))}
                   </Stack>
                 )}
@@ -682,20 +736,12 @@ function NoticesTab() {
 
   return (
     <Stack gap={4}>
-      <Stack direction="row" justify="between" wrap gap={3}>
-        <Stack direction="row" align="center" gap={2}>
-          <div style={{ width: 176 }}>
-            <Select
-              value={statusFilter}
-              onChange={setStatusFilter}
-              options={NOTICE_STATUS_OPTIONS}
-              aria-label="Notice status"
-            />
-          </div>
-          <span style={{ fontSize: 12, color: 'var(--ledgr-muted, #6b7280)' }}>{filtered.length} notices</span>
-        </Stack>
+      <CmdBar>
+        <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={NOTICE_STATUS_OPTIONS} />
+        <ToolbarSpacer />
+        <ResultCount>{filtered.length} notices</ResultCount>
         <Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Log Notice</Button>
-      </Stack>
+      </CmdBar>
 
       <Card>
         {isLoading ? (

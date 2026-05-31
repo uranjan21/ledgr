@@ -1113,7 +1113,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                             <DocCheckInput type="checkbox" checked readOnly />
                             <span style={{ flex: 1, fontSize: 13, fontWeight: 500 }}>{doc.label}</span>
                             <Badge tone="accent" size="sm">Custom</Badge>
-                            <button type="button" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ledgr-destructive)', padding: 4 }} onClick={() => removeCustomDoc(doc.doc_type)}>
+                            <button type="button" aria-label={`Remove ${doc.doc_type}`} title="Remove document" style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--ledgr-destructive)', padding: 4 }} onClick={() => removeCustomDoc(doc.doc_type)}>
                               <Trash2 style={{ width: 12, height: 12 }} />
                             </button>
                           </CustomDocRow>

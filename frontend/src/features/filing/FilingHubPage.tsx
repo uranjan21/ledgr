@@ -78,7 +78,7 @@ const STATUS_CONFIG: Record<string, { label: string; tone: FilingStatusTone }> =
   pending_data:       { label: 'Pending Data',  tone: 'neutral' },
   data_requested:     { label: 'Requested',     tone: 'warning' },
   data_received:      { label: 'Data Received', tone: 'info' },
-  data_verified:      { label: 'Verified',      tone: 'primary' },
+  data_verified:      { label: 'Ready to File', tone: 'primary' },
   filing_in_progress: { label: 'Filing…',       tone: 'accent' },
   filed:              { label: 'Filed',          tone: 'success' },
 };
@@ -122,6 +122,40 @@ function docGateReason(filingStatus: string, docStatus: string): string | null {
   return minRank === 1
     ? 'Documents must be at least partially received'
     : 'Documents must be fully received';
+}
+
+/* ── Phase-aware filing-status sets ──────────────────────────────────────
+ * The min-rank gate above stops a filing from running *ahead* of the docs.
+ * This set stops the reverse nonsense: offering document-collection statuses
+ * (Pending Data / Requested / Data Received) once the documents are fully in.
+ * Once docs are received, the only sensible path is Ready to File → Filing →
+ * Filed — the collection statuses are hidden because they contradict reality.
+ */
+const ALLOWED_FILING_BY_DOC: Record<string, string[]> = {
+  not_received:       ['pending_data', 'data_requested'],
+  partially_received: ['pending_data', 'data_requested', 'data_received'],
+  received:           ['data_verified', 'filing_in_progress', 'filed'],
+};
+
+/** Filing statuses selectable for a given doc status (always keeps the current
+ *  value so an existing cycle is never stranded with a blank select). */
+function allowedFilingStatuses(docStatus: string, currentStatus: string): string[] {
+  const base = ALLOWED_FILING_BY_DOC[docStatus] ?? ['pending_data', 'data_requested'];
+  return base.includes(currentStatus) ? base : [currentStatus, ...base];
+}
+
+/** When doc status changes, snap filing status to a consistent value:
+ *   → received           : jump to Ready to File (docs in, ready to verify+file)
+ *   → partially_received : Data Received (something arrived)
+ *   → not_received       : back to Requested (awaiting docs again)
+ *  'filed' is terminal and never auto-changed. */
+function reconcileFilingStatus(newDoc: string, currentStatus: string): string {
+  if (currentStatus === 'filed') return 'filed';
+  const allowed = ALLOWED_FILING_BY_DOC[newDoc] ?? [];
+  if (allowed.includes(currentStatus)) return currentStatus;
+  if (newDoc === 'received') return 'data_verified';
+  if (newDoc === 'partially_received') return 'data_received';
+  return 'data_requested';
 }
 
 /**
@@ -1304,7 +1338,7 @@ function GSTHub() {
 
   const allSelected = filtered.length > 0 && filtered.every(c => selected.has(c.id));
   const toggleAll  = () => allSelected ? setSelected(new Set()) : setSelected(new Set(filtered.map(c => c.id)));
-  const toggleOne  = (id: string) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); };
+  const toggleOne  = (id: string) => { const s = new Set(selected); if (s.has(id)) s.delete(id); else s.add(id); setSelected(s); };
   const selectedCycles = filtered.filter(c => selected.has(c.id));
 
   return (
@@ -1417,7 +1451,11 @@ function GSTHub() {
                   selected={selected.has(cycle.id)}
                   onToggle={() => toggleOne(cycle.id)}
                   onStatusChange={status => updateCycle.mutate({ id: cycle.id, status })}
-                  onDocStatusChange={doc_status => updateCycle.mutate({ id: cycle.id, doc_status })}
+                  onDocStatusChange={doc_status => {
+                    // Keep filing status consistent with the new doc status.
+                    const status = reconcileFilingStatus(doc_status, cycle.status);
+                    updateCycle.mutate({ id: cycle.id, doc_status, ...(status !== cycle.status ? { status } : {}) });
+                  }}
                   onOpenPortal={() => openPortal.mutate(cycle.id)}
                   onConfirmEmail={() => confirmEmail.mutate(cycle.id)}
                   onUploadDoc={() => setUploadCycle(cycle)}
@@ -1490,11 +1528,10 @@ function GSTCycleRow({
   onStatusChange: (s: string) => void; onDocStatusChange: (s: string) => void;
   onOpenPortal: () => void; onConfirmEmail: () => void; onUploadDoc: () => void;
 }) {
-  // Only show filing statuses that are reachable given the current doc_status
-  // (always include the current status itself so the select is never blank)
-  const reachableStatusOptions = STATUS_OPTIONS.filter(opt =>
-    isStatusReachable(opt.value, cycle.doc_status) || opt.value === cycle.status
-  );
+  // Filing statuses are both lower-bounded (can't run ahead of docs) and
+  // upper-bounded (collection statuses disappear once docs are fully received).
+  const allowed = allowedFilingStatuses(cycle.doc_status, cycle.status);
+  const reachableStatusOptions = STATUS_OPTIONS.filter(opt => allowed.includes(opt.value));
 
   const nextStatus = NEXT_STATUS[cycle.status];
   const advanceBlocked = cycle.status !== 'filed' && !isStatusReachable(nextStatus, cycle.doc_status);
@@ -1691,7 +1728,7 @@ function ComplianceFilingHub({
 
   const allSelected = filtered.length > 0 && filtered.every(e => selected.has(e.id));
   const toggleAll  = () => allSelected ? setSelected(new Set()) : setSelected(new Set(filtered.map(e => e.id)));
-  const toggleOne  = (id: string) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); };
+  const toggleOne  = (id: string) => { const s = new Set(selected); if (s.has(id)) s.delete(id); else s.add(id); setSelected(s); };
   const selectedEvents = filtered.filter(e => selected.has(e.id));
 
   return (

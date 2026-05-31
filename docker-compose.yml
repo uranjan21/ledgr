@@ -1,0 +1,72 @@
+# CA-Desk (Ledgr) — single-VPS production stack.
+#   docker compose up -d --build
+#
+# Provides: PostgreSQL + FastAPI backend + Caddy edge (SPA + /api proxy + auto-TLS).
+# Configure secrets in .env (copy from .env.production.example) BEFORE starting.
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ledgr}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-ledgr}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-ledgr} -d ${POSTGRES_DB:-ledgr}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    # Not published — only the backend reaches it over the internal network.
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Internal DB URL overrides whatever is in .env. Normalised to asyncpg at startup.
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-ledgr}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-ledgr}
+      ENVIRONMENT: production
+      RUN_SCHEDULER: "true"
+    # Single worker keeps the in-process scheduler unique. To scale the API,
+    # raise --workers/replicas AND set RUN_SCHEDULER=false here, then add one
+    # dedicated scheduler service with RUN_SCHEDULER=true.
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1"]
+    volumes:
+      - storage:/app/storage
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health').getcode()==200 else 1)\""]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+      args:
+        VITE_API_URL: ${VITE_API_URL:-}
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    depends_on:
+      - backend
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  pgdata:
+  storage:
+  caddy_data:
+  caddy_config:

@@ -211,6 +211,7 @@ const IconBtn = styled.button<{ $destructive?: boolean }>`
   border: none;
   color: ${({ theme, $destructive }) => $destructive ? theme.color.destructive : theme.color.mutedForeground};
   cursor: pointer;
+  @media (pointer: coarse) { min-width: 40px; min-height: 40px; }
   transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
   &:hover {

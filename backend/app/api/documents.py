@@ -1,3 +1,4 @@
+import logging
 import mimetypes
 import os
 import re
@@ -21,6 +22,8 @@ from app.models.document import Document
 from app.models.timeline import TimelineEntry
 from app.models.user import User
 from app.schemas.document import DocumentRead
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
 
@@ -149,7 +152,9 @@ async def upload_document(
             sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
             sb.storage.from_("documents").upload(rel_path, content, {"content-type": mime_type, "upsert": "true"})
     except Exception:
-        pass
+        # Cloud copy is best-effort (local disk write already succeeded), but a
+        # silent failure means downloads later fall back to disk only — log it.
+        logger.warning("Supabase upload failed for %s — relying on local copy", rel_path, exc_info=True)
 
     doc = Document(
         firm_id=firm_id, client_id=client_id, filename=filename,
@@ -216,7 +221,8 @@ async def serve_document(
                 headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
             )
     except Exception:
-        pass
+        # Fall through to the metadata-placeholder response below.
+        logger.warning("Supabase download failed for %s — serving placeholder", doc.storage_path, exc_info=True)
 
     # File not on disk and not in Supabase — return a metadata placeholder so
     # demo / seeded documents are still downloadable as a text summary.
@@ -287,7 +293,8 @@ async def delete_document(
             sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
             sb.storage.from_("documents").remove([doc.storage_path])
     except Exception:
-        pass
+        # Orphaned cloud object — DB row still gets deleted; log for cleanup.
+        logger.warning("Supabase remove failed for %s — possible orphaned object", doc.storage_path, exc_info=True)
 
     await session.delete(doc)
     await session.commit()

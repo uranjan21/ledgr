@@ -10,6 +10,7 @@ import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
   Receipt, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown,
   Menu, MessageSquare, Search, BarChart3, Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase, Star,
+  AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
 import { AssistantPanel } from '@/features/assistant/AssistantPanel';
@@ -368,6 +369,7 @@ const IconBtn = styled.button`
   border-radius: ${({ theme }) => theme.radii.md};
   color: ${({ theme }) => theme.color.mutedForeground};
   cursor: pointer;
+  @media (pointer: coarse) { min-width: 40px; min-height: 40px; }
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
               color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
@@ -1015,6 +1017,72 @@ function Breadcrumbs() {
 
 /* ── Header ─────────────────────────────────────────────────────────── */
 
+interface NotifEvent {
+  id: string;
+  title: string;
+  due_date: string;
+  client_name: string | null;
+  status: string;
+}
+
+/** Bell dropdown — surfaces overdue compliance deadlines as live notifications. */
+function NotificationBell() {
+  const navigate = useNavigate();
+  const { data: overdue = [] } = useQuery<NotifEvent[]>({
+    queryKey: ['compliance-events', 'overdue', 'bell'],
+    queryFn: () => api.get('/compliance/events?status_filter=overdue'),
+    staleTime: 60_000,
+  });
+
+  const count = overdue.length;
+  const shown = overdue.slice(0, 6);
+
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger>
+        <NotificationBtn type="button" aria-label={count ? `Notifications, ${count} overdue` : 'Notifications'}>
+          <Bell />
+          {count > 0 && <NotificationDot aria-hidden="true" />}
+        </NotificationBtn>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, padding: '4px 8px', textTransform: 'none', letterSpacing: 'normal' }}>
+            <strong style={{ fontSize: 13 }}>Notifications</strong>
+            {count > 0 && <Badge tone="destructive" size="sm">{count} overdue</Badge>}
+          </div>
+        </DropdownMenuLabel>
+        <DropdownMenuSeparator />
+        {count === 0 ? (
+          <div style={{ padding: '14px 12px', fontSize: 13, color: 'var(--ledgr-muted-foreground)', textAlign: 'center' }}>
+            You're all caught up.
+          </div>
+        ) : (
+          shown.map(e => (
+            <DropdownMenuItem key={e.id} onSelect={() => navigate(`/compliance`)}>
+              <AlertTriangle style={{ color: 'var(--ledgr-destructive)' }} />
+              <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                <span style={{ fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{e.title}</span>
+                <span style={{ fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
+                  {e.client_name || 'Unassigned'} · Due {e.due_date}
+                </span>
+              </div>
+            </DropdownMenuItem>
+          ))
+        )}
+        {count > 0 && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => navigate('/compliance')}>
+              <Calendar />View all in Compliance
+            </DropdownMenuItem>
+          </>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 function HeaderBar({ onMobileMenuClick }: { onMobileMenuClick: () => void }) {
   const { name, role, logout } = useAuth();
   const navigate = useNavigate();
@@ -1035,12 +1103,7 @@ function HeaderBar({ onMobileMenuClick }: { onMobileMenuClick: () => void }) {
         </HiddenBelowSm>
 
         <RightCluster>
-          <Tooltip content="Notifications">
-            <NotificationBtn type="button" aria-label="Notifications">
-              <Bell />
-              <NotificationDot aria-hidden="true" />
-            </NotificationBtn>
-          </Tooltip>
+          <NotificationBell />
 
           <DropdownMenu>
             <DropdownMenuTrigger>

@@ -49,27 +49,33 @@ async def lifespan(app: FastAPI):
     # Database initialization - comment out for now if DB is not available
     try:
         await init_db()
-    except Exception as e:
-        print(f"Warning: Could not initialize database: {e}")
+    except Exception:
+        logger.warning("Could not initialize database", exc_info=True)
 
     try:
         await _run_migrations()
-    except Exception as e:
-        print(f"Warning: Could not run migrations: {e}")
+    except Exception:
+        logger.warning("Could not run migrations", exc_info=True)
 
-    from app.jobs.scheduler import start_scheduler
-    try:
-        start_scheduler()
-    except Exception as e:
-        print(f"Warning: Could not start scheduler: {e}")
+    # Only start the in-process scheduler when enabled — prevents duplicate
+    # jobs (double reminders/billing) when running multiple workers/replicas.
+    if settings.RUN_SCHEDULER:
+        from app.jobs.scheduler import start_scheduler
+        try:
+            start_scheduler()
+        except Exception:
+            logger.warning("Could not start scheduler", exc_info=True)
+    else:
+        logger.info("Scheduler disabled (RUN_SCHEDULER=false)")
 
     yield
 
-    from app.jobs.scheduler import stop_scheduler
-    try:
-        stop_scheduler()
-    except Exception as e:
-        print(f"Warning: Could not stop scheduler: {e}")
+    if settings.RUN_SCHEDULER:
+        from app.jobs.scheduler import stop_scheduler
+        try:
+            stop_scheduler()
+        except Exception:
+            logger.warning("Could not stop scheduler", exc_info=True)
 
 
 app = FastAPI(title="Ledgr API", version="1.0.0", lifespan=lifespan)

@@ -1,0 +1,27 @@
+# syntax=docker/dockerfile:1
+# ── Build stage — compiles the @ledgr/ui workspace package, then the SPA ──────
+# Build context MUST be the repo root (monorepo with npm workspaces).
+FROM node:20-alpine AS build
+WORKDIR /app
+
+# Install deps using the workspace manifests + root lockfile (cache-friendly).
+COPY package.json package-lock.json ./
+COPY frontend/package.json frontend/package.json
+COPY packages/ledgr-ui/package.json packages/ledgr-ui/package.json
+RUN npm ci
+
+# Copy sources and build: design-system first (produces dist + types), then app.
+COPY packages/ledgr-ui packages/ledgr-ui
+COPY frontend frontend
+
+# Same-origin by default ('/api'); override for a split-host backend.
+ARG VITE_API_URL=""
+ENV VITE_API_URL=$VITE_API_URL
+
+RUN npm run build:ui && npm run build:frontend
+
+# ── Runtime stage — Caddy serves the SPA and reverse-proxies /api ─────────────
+FROM caddy:2-alpine
+COPY --from=build /app/frontend/dist /srv
+COPY Caddyfile /etc/caddy/Caddyfile
+EXPOSE 80 443

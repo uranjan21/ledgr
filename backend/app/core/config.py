@@ -10,6 +10,7 @@ import secrets
 import sys
 from typing import Any, Tuple, Type
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, EnvSettingsSource, PydanticBaseSettingsSource
 
 
@@ -51,6 +52,25 @@ class Settings(BaseSettings):
 
     # ── Auth rate limiting ─────────────────────────────────────────────────────
     AUTH_RATE_LIMIT_PER_MIN: int = 10
+
+    # In-process APScheduler. Must run in EXACTLY ONE process — set this to
+    # false on extra web workers/replicas and run a single dedicated scheduler.
+    RUN_SCHEDULER: bool = True
+
+    @field_validator("DATABASE_URL")
+    @classmethod
+    def _normalize_db_url(cls, v: str) -> str:
+        """Supabase/Heroku give `postgres://` or `postgresql://`, but async
+        SQLAlchemy needs the asyncpg driver. Rewrite the scheme so a pasted
+        connection string works without manual editing."""
+        scheme = v.split("://", 1)[0] if "://" in v else ""
+        if "+" in scheme:  # already has a driver (postgresql+asyncpg, sqlite+aiosqlite)
+            return v
+        if v.startswith("postgresql://"):
+            return "postgresql+asyncpg://" + v[len("postgresql://"):]
+        if v.startswith("postgres://"):
+            return "postgresql+asyncpg://" + v[len("postgres://"):]
+        return v
 
     # ── AI usage limits ────────────────────────────────────────────────────────
     # Per-user per-day call limits (0 = disabled).

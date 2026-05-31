@@ -1,0 +1,11 @@
+# Keep the web build context small + never ship secrets/local cruft
+**/node_modules
+**/dist
+**/.venv
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+.git
+graphify-out
+backend

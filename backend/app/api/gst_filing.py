@@ -69,6 +69,30 @@ def _require_doc_for_status(filing_status: str, doc_status: str) -> None:
         )
 
 
+# Phase-aware allowed filing statuses per doc status — the *upper* bound that
+# hides document-collection statuses once the documents are fully received.
+_ALLOWED_FILING_BY_DOC: dict[str, list[str]] = {
+    "not_received":       ["pending_data", "data_requested"],
+    "partially_received": ["pending_data", "data_requested", "data_received"],
+    "received":           ["data_verified", "filing_in_progress", "filed"],
+}
+
+
+def _reconcile_filing_status(new_doc: str, current_status: str) -> str:
+    """Snap filing status to a value consistent with the new doc status.
+    'filed' is terminal and never auto-changed."""
+    if current_status == "filed":
+        return "filed"
+    allowed = _ALLOWED_FILING_BY_DOC.get(new_doc, [])
+    if current_status in allowed:
+        return current_status
+    if new_doc == "received":
+        return "data_verified"
+    if new_doc == "partially_received":
+        return "data_received"
+    return "data_requested"
+
+
 # ── Schemas ───────────────────────────────────────────────────────────────────
 
 class CycleRead(BaseModel):
@@ -373,6 +397,12 @@ async def update_cycle(
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(cycle, field, value)
 
+    # If doc status changed without an explicit filing status, reconcile the
+    # filing status so the two columns never contradict each other (e.g. docs
+    # received → jump to 'Ready to File', not stuck on 'Pending Data').
+    if body.doc_status is not None and body.status is None:
+        cycle.status = _reconcile_filing_status(cycle.doc_status, cycle.status)
+
     # Auto-set timestamps when status changes
     if body.status == "filing_in_progress" and not cycle.portal_opened_at:
         cycle.portal_opened_at = datetime.now(timezone.utc)
@@ -435,12 +465,26 @@ async def bulk_reminder(
     contacts = []
     updated = 0
 
+    # Batch-fetch cycles + clients (2 queries) instead of 2 per id (N+1).
+    cyc_res = await session.execute(
+        select(GSTFilingCycle).where(
+            GSTFilingCycle.id.in_(body.cycle_ids),
+            GSTFilingCycle.firm_id == firm_id,
+        )
+    )
+    cycles_by_id = {c.id: c for c in cyc_res.scalars().all()}
+    client_ids = {c.client_id for c in cycles_by_id.values()}
+    clients_by_id: dict = {}
+    if client_ids:
+        cli_res = await session.execute(select(Client).where(Client.id.in_(client_ids)))
+        clients_by_id = {cl.id: cl for cl in cli_res.scalars().all()}
+
     for cycle_id in body.cycle_ids:
-        cycle = await session.get(GSTFilingCycle, cycle_id)
-        if not cycle or cycle.firm_id != firm_id:
+        cycle = cycles_by_id.get(cycle_id)
+        if not cycle:
             continue
 
-        client = await session.get(Client, cycle.client_id)
+        client = clients_by_id.get(cycle.client_id)
         if not client:
             continue
 

@@ -1,3 +1,4 @@
+import logging
 from uuid import UUID
 from pathlib import Path
 
@@ -11,6 +12,8 @@ from app.core.ai_limiter import ai_limit
 from app.models.ai_interaction import AIInteraction
 from app.models.user import User
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -199,7 +202,12 @@ async def extract_doc(
             sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
             file_content = sb.storage.from_("documents").download(doc.storage_path)
         except Exception:
-            pass
+            logger.warning("Storage download failed for document %s (path=%s)", document_id, doc.storage_path, exc_info=True)
+
+    # Guard: never run extraction on empty content — surface a clean error instead
+    # of silently producing a garbage/empty AI result.
+    if not file_content:
+        raise HTTPException(status_code=404, detail="Document file is unavailable in storage")
 
     from app.ai.document_extraction import extract_document
     try:

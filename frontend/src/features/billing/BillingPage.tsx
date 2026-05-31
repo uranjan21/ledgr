@@ -121,6 +121,18 @@ const TableRow = styled.div<{ $cols: string; $faded?: boolean }>`
   &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
 `;
 
+/* Horizontal scroll wrapper so multi-column tables stay readable on mobile
+   instead of squishing fr-columns into illegible slivers. */
+const TableScroll = styled.div`
+  overflow-x: auto;
+  width: 100%;
+  -webkit-overflow-scrolling: touch;
+`;
+
+const TableMin = styled.div<{ $min: number }>`
+  min-width: ${({ $min }) => $min}px;
+`;
+
 const StatusIconBox = styled.div<{ $tone: 'neutral' | 'info' | 'success' | 'destructive' }>`
   width: 32px;
   height: 32px;
@@ -201,6 +213,7 @@ const IconBtn = styled.button`
   border: none;
   color: ${({ theme }) => theme.color.mutedForeground};
   cursor: pointer;
+  @media (pointer: coarse) { min-width: 40px; min-height: 40px; }
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
               color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
@@ -418,7 +431,8 @@ export function BillingPage() {
                     : undefined}
                 />
               ) : (
-                <div>
+                <TableScroll>
+                  <TableMin $min={680}>
                   <TableHeader $cols={InvoiceCols}>
                     <div>Invoice</div>
                     <div>Client</div>
@@ -488,7 +502,8 @@ export function BillingPage() {
                       </TableRow>
                     );
                   })}
-                </div>
+                  </TableMin>
+                </TableScroll>
               )}
             </Card>
           </Stack>
@@ -511,7 +526,8 @@ export function BillingPage() {
                   action={<Button startIcon={<Plus />} onClick={() => setShowCreateRecurring(true)}>Add Recurring</Button>}
                 />
               ) : (
-                <div>
+                <TableScroll>
+                  <TableMin $min={780}>
                   <TableHeader $cols={RecurringCols}>
                     <div>Client · Service</div>
                     <div>Amount</div>
@@ -521,7 +537,8 @@ export function BillingPage() {
                     <div style={{ textAlign: 'center' }}>Actions</div>
                   </TableHeader>
                   {recurringBillings.map(rb => <RecurringRow key={rb.id} rb={rb} />)}
-                </div>
+                  </TableMin>
+                </TableScroll>
               )}
             </Card>
           </Stack>

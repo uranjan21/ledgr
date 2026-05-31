@@ -113,6 +113,7 @@ const IconBtn = styled.button<{ $destructive?: boolean }>`
   border-radius: ${({ theme }) => theme.radii.md};
   color: ${({ theme, $destructive }) => $destructive ? theme.color.destructive : theme.color.mutedForeground};
   cursor: pointer;
+  @media (pointer: coarse) { min-width: 40px; min-height: 40px; }
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
   &:hover { background: ${({ theme, $destructive }) => $destructive ? theme.color.destructive + '15' : theme.color.muted}; color: ${({ theme, $destructive }) => $destructive ? theme.color.destructive : theme.color.foreground}; }
@@ -266,13 +267,13 @@ function FirmSettings() {
           <Stack gap={1}><Label>Address</Label><Input value={f.address || ''} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Stack>
           <Stack gap={1}>
             <Label>Phone</Label>
-            <Input type="tel" value={(f as any).phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value } as any)} placeholder="+91 98765 43210" />
+            <Input type="tel" value={f.phone || ''} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="+91 98765 43210" />
           </Stack>
           <Stack gap={1}>
             <Label>UPI ID (for invoice QR payments)</Label>
             <Input
-              value={(f as any).upi_id || ''}
-              onChange={(e) => setForm({ ...form, upi_id: e.target.value } as any)}
+              value={f.upi_id || ''}
+              onChange={(e) => setForm({ ...form, upi_id: e.target.value })}
               placeholder="yourname@upi or yourname@okaxis"
               style={{ fontFamily: 'monospace' }}
             />
