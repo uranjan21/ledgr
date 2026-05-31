@@ -3,7 +3,7 @@
 > A production-quality, full-stack SaaS workspace for Indian CAs to manage clients, compliance, documents, tasks, billing, and team — supercharged by AI agents.
 
 **Frontend (Live):** <https://ledgr-app-mu.vercel.app>
-**Repo:** <https://github.com/uranjan21/ca-desk>
+**Repo:** <https://github.com/uranjan21/ledgr>
 **Local dev:** `http://localhost:5173` (frontend) · `http://localhost:8000` (backend)
 
 ---
@@ -114,7 +114,7 @@ cp ../.env.example .env           # fill in ANTHROPIC_API_KEY and JWT_SECRET
 python3 -m uvicorn app.main:app --reload --port 8000
 ```
 
-SQLite database is auto-created at `backend/cadesk.db` on first startup.
+SQLite database is auto-created at `backend/ledgr.db` on first startup.
 
 **Seed demo data** (8 clients, tasks, compliance events, invoices):
 
@@ -134,8 +134,8 @@ npm run dev                        # → http://localhost:5173
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Owner (CA Rajesh Sharma) | `demo@cadesk.in` | `Demo@1234` |
-| Staff (Priya Mehta) | `priya@cadesk.in` | `Staff@1234` |
+| Owner (CA Rajesh Sharma) | `demo@ledgr.in` | `Demo@1234` |
+| Staff (Priya Mehta) | `priya@ledgr.in` | `Staff@1234` |
 
 ---
 

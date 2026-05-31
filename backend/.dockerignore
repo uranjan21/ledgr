@@ -3,7 +3,7 @@ __pycache__
 *.pyo
 .env
 .env.*
-cadesk.db
+ledgr.db
 storage/
 *.db
 .pytest_cache

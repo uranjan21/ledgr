@@ -1,16 +1,16 @@
-# CA-Desk (Ledgr) — Architecture & System Design
+# Ledgr — Architecture & System Design
 
 > A multi-tenant SaaS practice-management platform for Indian Chartered Accountants:
 > client management, GST/TDS/ROC/ITR compliance tracking, AI document extraction,
 > billing, and a client self-service portal.
 
-**Status:** Production-candidate. Frontend on Vercel, backend on Render, Postgres + storage on Supabase.
+**Status:** Production-ready. Deploys on a single VPS via Docker Compose (Caddy edge + FastAPI + PostgreSQL); a managed Vercel/Render/Supabase split is also supported.
 
 ---
 
 ## 1. What it is
 
-CA-Desk digitises the day-to-day of a CA firm:
+Ledgr digitises the day-to-day of a CA firm:
 
 - **Clients** — registry with compliance profiles (which returns each client must file), health scoring, document checklists.
 - **Filing Hub** — the core workflow engine. Tracks every GST/TDS/ROC/ITR filing cycle from *documents pending* → *received* → *verified* → *filed*, with WhatsApp reminders and auto-invoicing on completion.
@@ -34,7 +34,7 @@ CA-Desk digitises the day-to-day of a CA firm:
 | **Storage** | Supabase Storage (prod) · local disk fallback |
 | **Auth** | JWT (PyJWT, HS256), passlib/bcrypt |
 | **Jobs** | APScheduler (in-process scheduler) |
-| **Hosting** | Vercel (frontend) · Render (backend) · Supabase (DB + storage) |
+| **Hosting** | Single VPS via Docker Compose (Caddy + FastAPI + PostgreSQL) · optional managed split (Vercel + Render + Supabase) |
 
 **Scale of the codebase:** 24 data models · 23 API routers · ~115 REST endpoints · 19 frontend feature areas · 7 AI modules.
 

@@ -30,7 +30,7 @@ from app.models.timeline import TimelineEntry
 from app.models.user import User
 from app.services.deadline_engine import generate_deadlines_for_client
 
-DEMO_EMAIL = "demo@cadesk.in"
+DEMO_EMAIL = "demo@ledgr.in"
 DEMO_PASSWORD = "demo1234"
 
 
@@ -61,8 +61,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     await session.flush()
 
     owner = User(firm_id=firm.id, name="CA Rajesh Sharma", email=DEMO_EMAIL, role="owner", password_hash=hash_password(DEMO_PASSWORD))
-    staff1 = User(firm_id=firm.id, name="Priya Mehta", email="priya@cadesk.in", role="staff", password_hash=hash_password("staff1234"))
-    staff2 = User(firm_id=firm.id, name="Amit Verma", email="amit@cadesk.in", role="maintainer", password_hash=hash_password("amit1234"))
+    staff1 = User(firm_id=firm.id, name="Priya Mehta", email="priya@ledgr.in", role="staff", password_hash=hash_password("staff1234"))
+    staff2 = User(firm_id=firm.id, name="Amit Verma", email="amit@ledgr.in", role="maintainer", password_hash=hash_password("amit1234"))
     session.add_all([owner, staff1, staff2])
     await session.flush()
 
@@ -1017,8 +1017,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         AuditLog(firm_id=firm.id, actor_user_id=staff2.id, action="task_status_changed", target_type="task", detail={"title": "DIR-3 KYC for all directors", "from": "in_progress", "to": "done"}, created_at=_utc(days_ago=15)),
         AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="gst_cycle_filed", target_type="gst_cycle", detail={"client": client_objs[0].name, "period": prev_period, "return_type": "GSTR-3B"}, created_at=_utc(days_ago=25)),
         AuditLog(firm_id=firm.id, actor_user_id=staff1.id, action="document_uploaded", target_type="document", target_id=docs[0].id if docs else None, detail={"filename": "Sales_Register.xlsx", "client": client_objs[0].name}, created_at=_utc(days_ago=2)),
-        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="staff_added", target_type="user", target_id=staff1.id, detail={"name": "Priya Mehta", "role": "staff", "email": "priya@cadesk.in"}, created_at=_utc(days_ago=200)),
-        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="staff_added", target_type="user", target_id=staff2.id, detail={"name": "Amit Verma", "role": "maintainer", "email": "amit@cadesk.in"}, created_at=_utc(days_ago=200)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="staff_added", target_type="user", target_id=staff1.id, detail={"name": "Priya Mehta", "role": "staff", "email": "priya@ledgr.in"}, created_at=_utc(days_ago=200)),
+        AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="staff_added", target_type="user", target_id=staff2.id, detail={"name": "Amit Verma", "role": "maintainer", "email": "amit@ledgr.in"}, created_at=_utc(days_ago=200)),
         AuditLog(firm_id=firm.id, actor_user_id=staff2.id, action="task_status_changed", target_type="task", detail={"title": "Prepare audit working papers", "from": "todo", "to": "in_progress"}, created_at=_utc(days_ago=3)),
         AuditLog(firm_id=firm.id, actor_user_id=owner.id, action="reminder_sent", target_type="client", target_id=client_objs[9].id, detail={"client": "Deepak Jewellers", "channel": "whatsapp", "count": 2}, created_at=_utc(days_ago=5)),
         AuditLog(firm_id=firm.id, actor_user_id=staff1.id, action="invoice_sent", target_type="invoice", detail={"number": "INV-2026-002", "client": "Gupta Technologies Pvt Ltd", "amount": 82600}, created_at=_utc(days_ago=5)),

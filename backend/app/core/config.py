@@ -33,7 +33,7 @@ _INSECURE_JWT_SECRETS = {"change-me", "secret", "changeme", "your-secret-key", "
 
 
 class Settings(BaseSettings):
-    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/cadesk"
+    DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@localhost:5432/ledgr"
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""

@@ -1,8 +1,11 @@
-# CA-Desk (Ledgr) — single-VPS production stack.
+# Ledgr — single-VPS production stack.
 #   docker compose up -d --build
 #
 # Provides: PostgreSQL + FastAPI backend + Caddy edge (SPA + /api proxy + auto-TLS).
 # Configure secrets in .env (copy from .env.production.example) BEFORE starting.
+
+# Pin the project name so volumes/containers are ledgr_* regardless of folder name.
+name: ledgr
 
 services:
   db:

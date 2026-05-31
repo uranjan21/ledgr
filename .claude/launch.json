@@ -2,14 +2,14 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "CA-Desk Backend (FastAPI)",
+      "name": "Ledgr Backend (FastAPI)",
       "runtimeExecutable": "/usr/local/bin/python3.12",
       "runtimeArgs": ["-m", "uvicorn", "app.main:app", "--reload", "--host", "0.0.0.0", "--port", "8000"],
       "port": 8000,
       "cwd": "backend"
     },
     {
-      "name": "CA-Desk Frontend (Vite)",
+      "name": "Ledgr Frontend (Vite)",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["run", "dev"],
       "port": 5173,

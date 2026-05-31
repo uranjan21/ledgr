@@ -142,7 +142,7 @@ app.include_router(portal_router, prefix="/api")
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "service": "ca-desk"}
+    return {"status": "ok", "service": "ledgr"}
 
 
 @app.post("/api/seed")

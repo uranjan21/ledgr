@@ -31,7 +31,7 @@ venv/
 *.db
 *.sqlite
 backend/storage/
-backend/cadesk.db
+backend/ledgr.db
 
 # Node
 node_modules/

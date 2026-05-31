@@ -1,4 +1,4 @@
-# CA-Desk (Ledgr) — Deployment Guide
+# Ledgr (Ledgr) — Deployment Guide
 
 Primary target: **single VPS via Docker Compose** (PostgreSQL + FastAPI backend +
 Caddy edge that serves the SPA, reverse-proxies `/api`, and auto-provisions HTTPS).
@@ -45,7 +45,7 @@ Caddy edge that serves the SPA, reverse-proxies `/api`, and auto-provisions HTTP
 ## 2. Configure
 
 ```bash
-git clone <your-repo> ca-desk && cd ca-desk
+git clone <your-repo> ledgr && cd ledgr
 cp .env.production.example .env
 nano .env            # fill in real values (see below)
 ```
@@ -113,7 +113,7 @@ Remove `SEED_TOKEN` afterwards.
 | Update & redeploy | `git pull && docker compose up -d --build` |
 | Backup database | `docker compose exec db pg_dump -U ledgr ledgr > backup_$(date +%F).sql` |
 | Restore database | `cat backup.sql \| docker compose exec -T db psql -U ledgr ledgr` |
-| Backup documents | `docker run --rm -v ca-desk_storage:/s -v $PWD:/b alpine tar czf /b/storage.tgz -C /s .` |
+| Backup documents | `docker run --rm -v ledgr_storage:/s -v $PWD:/b alpine tar czf /b/storage.tgz -C /s .` |
 
 **Persistent data** lives in named volumes: `pgdata` (database), `storage`
 (uploaded documents), `caddy_data` (TLS certs). `docker compose down` keeps them;

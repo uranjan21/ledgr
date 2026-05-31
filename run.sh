@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────
-#  run.sh — Start ca-desk (backend + frontend) from a clean slate
+#  run.sh — Start ledgr (backend + frontend) from a clean slate
 #  Usage: ./run.sh
 # ─────────────────────────────────────────────────────────────
 
@@ -13,7 +13,7 @@ BACKEND_VENV="$BACKEND_DIR/.venv"
 RED='\033[0;31m'; GREEN='\033[0;32m'; YELLOW='\033[1;33m'
 CYAN='\033[0;36m'; BOLD='\033[1m'; RESET='\033[0m'
 
-log()  { echo -e "${CYAN}${BOLD}[ca-desk]${RESET} $*"; }
+log()  { echo -e "${CYAN}${BOLD}[ledgr]${RESET} $*"; }
 ok()   { echo -e "${GREEN}✔${RESET}  $*"; }
 warn() { echo -e "${YELLOW}⚠${RESET}  $*"; }
 err()  { echo -e "${RED}✘  $*${RESET}"; }
@@ -69,13 +69,13 @@ fi
 
 # ── 4. Start backend ─────────────────────────────────────────
 log "Starting backend..."
-BACKEND_LOG="/tmp/cadesk_backend.log"
+BACKEND_LOG="/tmp/ledgr_backend.log"
 > "$BACKEND_LOG"  # clear previous log
 
 (
   cd "$BACKEND_DIR"
   "$BACKEND_UVICORN" app.main:app --reload --port 8000 2>&1 | tee -a "$BACKEND_LOG" &
-  echo $! > /tmp/cadesk_backend.pid
+  echo $! > /tmp/ledgr_backend.pid
 )
 
 # Wait for backend to be ready — real HTTP ping (up to 20s)
@@ -105,13 +105,13 @@ fi
 
 # ── 5. Start frontend ─────────────────────────────────────────
 log "Starting frontend..."
-FRONTEND_LOG="/tmp/cadesk_frontend.log"
+FRONTEND_LOG="/tmp/ledgr_frontend.log"
 > "$FRONTEND_LOG"
 
 (
   cd "$FRONTEND_DIR"
   npm run dev 2>&1 | tee -a "$FRONTEND_LOG" &
-  echo $! > /tmp/cadesk_frontend.pid
+  echo $! > /tmp/ledgr_frontend.pid
 )
 
 # Wait for Vite to be ready (up to 15s)
@@ -134,7 +134,7 @@ fi
 # ── 6. Final summary ─────────────────────────────────────────
 echo ""
 echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "  ${GREEN}${BOLD}🚀 ca-desk is running!${RESET}"
+echo -e "  ${GREEN}${BOLD}🚀 ledgr is running!${RESET}"
 echo -e "  Backend  → ${CYAN}http://localhost:8000${RESET}"
 echo -e "  Frontend → ${CYAN}http://localhost:5173${RESET}"
 echo -e "  API Docs → ${CYAN}http://localhost:8000/docs${RESET}"
@@ -148,8 +148,8 @@ cleanup() {
   log "Shutting down..."
   kill_port 8000
   kill_port 5173
-  rm -f /tmp/cadesk_backend.pid /tmp/cadesk_frontend.pid \
-         /tmp/cadesk_backend.log /tmp/cadesk_frontend.log
+  rm -f /tmp/ledgr_backend.pid /tmp/ledgr_frontend.pid \
+         /tmp/ledgr_backend.log /tmp/ledgr_frontend.log
   ok "All stopped. Goodbye!"
   exit 0
 }

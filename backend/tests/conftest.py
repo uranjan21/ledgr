@@ -1,5 +1,5 @@
 """
-Pytest fixtures for CA-Desk backend tests.
+Pytest fixtures for Ledgr backend tests.
 
 Spins up an in-memory SQLite database (shared across connections via StaticPool),
 creates all tables, seeds a firm + owner user, and overrides the app's
@@ -29,7 +29,7 @@ from app.models import (  # noqa: F401
 from app.models.firm import Firm
 from app.models.user import User
 
-TEST_EMAIL = "owner@test.cadesk.in"
+TEST_EMAIL = "owner@test.ledgr.in"
 TEST_PASSWORD = "test1234"
 
 
