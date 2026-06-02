@@ -30,6 +30,20 @@ async def _run_migrations() -> None:
         "gst_filing_cycles": [
             ("acknowledgement_number", "VARCHAR(100)"),
         ],
+        "documents": [
+            ("source",        "VARCHAR(20) NOT NULL DEFAULT 'manual'"),
+            ("review_status", "VARCHAR(20) NOT NULL DEFAULT 'accepted'"),
+            ("review_reason", "TEXT"),
+            ("reviewed_by",   "UUID"),
+            ("reviewed_at",   "TIMESTAMP"),
+            ("wa_message_id", "VARCHAR(128)"),
+        ],
+        "whatsapp_configs": [
+            ("access_token_enc", "TEXT"),
+            ("app_secret_enc",   "TEXT"),
+            ("verify_token",     "VARCHAR(255)"),
+            ("connected_at",     "TIMESTAMP"),
+        ],
     }
 
     async with async_session() as session:
@@ -114,6 +128,7 @@ from app.api.recurring_billing import router as recurring_billing_router
 from app.api import communication_log, reminder_templates, cycle_documents
 from app.api import document_checklist
 from app.api.portal import router as portal_router
+from app.api.whatsapp import router as whatsapp_router
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
@@ -138,6 +153,7 @@ app.include_router(reminder_templates.router, prefix="/api")
 app.include_router(cycle_documents.router, prefix="/api")
 app.include_router(document_checklist.router, prefix="/api")
 app.include_router(portal_router, prefix="/api")
+app.include_router(whatsapp_router, prefix="/api")
 
 
 @app.get("/api/health")

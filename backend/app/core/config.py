@@ -57,6 +57,24 @@ class Settings(BaseSettings):
     # false on extra web workers/replicas and run a single dedicated scheduler.
     RUN_SCHEDULER: bool = True
 
+    # ── WhatsApp integration ───────────────────────────────────────────────────
+    # provider: "mock" (no external calls, fully testable) or "meta" (Cloud API).
+    WHATSAPP_PROVIDER: str = "mock"
+    WHATSAPP_ACCESS_TOKEN: str = ""        # Meta permanent token (global fallback)
+    WHATSAPP_PHONE_NUMBER_ID: str = ""     # Meta sending phone number id (global fallback)
+    WHATSAPP_VERIFY_TOKEN: str = ""        # webhook verification challenge token (global fallback)
+    WHATSAPP_APP_SECRET: str = ""          # for X-Hub-Signature validation (global fallback)
+    WHATSAPP_API_VERSION: str = "v21.0"
+    # Encryption key for per-firm secrets at rest (falls back to a JWT_SECRET-derived key).
+    WHATSAPP_ENC_KEY: str = ""
+
+    # ── Meta Embedded Signup (optional — lets firms self-connect their number) ──
+    # Set these to your Meta app's values to enable the in-app "Connect with
+    # WhatsApp" button. Without them, firms connect via the manual credentials form.
+    META_APP_ID: str = ""
+    META_APP_SECRET: str = ""
+    META_EMBEDDED_CONFIG_ID: str = ""      # Embedded Signup "configuration" id
+
     @field_validator("DATABASE_URL")
     @classmethod
     def _normalize_db_url(cls, v: str) -> str:

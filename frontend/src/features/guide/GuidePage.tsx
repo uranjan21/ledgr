@@ -7,17 +7,15 @@ import {
   ChevronRight, ExternalLink, BookOpen, Search,
   GripVertical, Lock, Bell, Table, BarChart3,
   Brain, UserCheck, IndianRupee, ArrowRight,
-  CheckCircle2, AlertTriangle, Banknote, Repeat, Send,
+  CheckCircle2, AlertTriangle, Banknote, Repeat, Send, GitBranch,
 } from 'lucide-react';
-import { Stack, Badge } from '@ledgr/ui';
+import { Stack } from '@ledgr/ui';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Section {
   id: string;
   icon: React.ElementType;
   title: string;
-  badge?: string;
-  badgeColor?: 'primary' | 'info' | 'success' | 'warning' | 'accent';
 }
 
 interface Step {
@@ -34,16 +32,18 @@ interface TipBlock {
 // ── Data ──────────────────────────────────────────────────────────────────────
 const SECTIONS: Section[] = [
   { id: 'overview',   icon: BookOpen,        title: 'Overview' },
+  { id: 'status',     icon: GitBranch,       title: 'Where status lives' },
   { id: 'dashboard',  icon: LayoutDashboard, title: 'Dashboard' },
   { id: 'clients',    icon: Users,           title: 'Clients' },
-  { id: 'compliance', icon: Calendar,        title: 'Compliance' },
-  { id: 'tasks',      icon: CheckSquare,     title: 'Tasks',           badge: 'Drag & Drop', badgeColor: 'info' },
-  { id: 'documents',  icon: FileText,        title: 'Documents',       badge: 'AI + Tracker', badgeColor: 'primary' },
-  { id: 'billing',    icon: Receipt,         title: 'Billing',         badge: 'Recurring',   badgeColor: 'info' },
-  { id: 'filing',     icon: BarChart3,       title: 'Filing Hub',      badge: 'New',         badgeColor: 'success' },
-  { id: 'messages',   icon: Mail,            title: 'Client Messages', badge: 'AI',          badgeColor: 'primary' },
-  { id: 'assistant',  icon: Sparkles,        title: 'AI Assistant',    badge: 'AI',          badgeColor: 'primary' },
-  { id: 'admin',      icon: Shield,          title: 'Admin Panel',     badge: 'Owner only',  badgeColor: 'warning' },
+  { id: 'compliance', icon: Calendar,        title: 'Deadlines' },
+  { id: 'tasks',      icon: CheckSquare,     title: 'Tasks' },
+  { id: 'documents',  icon: FileText,        title: 'Documents' },
+  { id: 'billing',    icon: Receipt,         title: 'Billing' },
+  { id: 'filing',     icon: BarChart3,       title: 'Filing' },
+  { id: 'whatsapp',   icon: MessageSquare,   title: 'WhatsApp' },
+  { id: 'messages',   icon: Mail,            title: 'Client Messages' },
+  { id: 'assistant',  icon: Sparkles,        title: 'AI Assistant' },
+  { id: 'admin',      icon: Shield,          title: 'Admin Panel' },
   { id: 'settings',   icon: Settings,        title: 'Settings' },
   { id: 'roles',      icon: UserCheck,       title: 'Roles & Permissions' },
 ];
@@ -906,6 +906,71 @@ function OverviewSection() {
   );
 }
 
+function StatusSourceSection() {
+  const OWNERS: { concept: string; owner: string; ownerLink: string; mirrors: string }[] = [
+    {
+      concept: 'GST return filed',
+      owner: 'Filing Hub',
+      ownerLink: '/filing',
+      mirrors: 'The Deadlines calendar shows it read-only and flips to “Filed” automatically. Dashboard & Client Detail just reflect it.',
+    },
+    {
+      concept: 'TDS / ITR / ROC deadlines',
+      owner: 'Deadlines',
+      ownerLink: '/compliance',
+      mirrors: 'Marked filed on the Deadlines calendar (these have no Filing Hub workflow). Shown on Dashboard & Client Detail.',
+    },
+    {
+      concept: 'Documents received for a period',
+      owner: 'Filing Hub',
+      ownerLink: '/filing',
+      mirrors: 'Auto-derived from the documents you accept on the Documents page. You can override it on the filing row if needed.',
+    },
+    {
+      concept: 'Per-file review (accept / reject)',
+      owner: 'Documents',
+      ownerLink: '/documents',
+      mirrors: 'WhatsApp-received files wait in the review queue; accepting one moves it into the library and updates Filing Hub readiness.',
+    },
+    {
+      concept: 'Invoice paid / unpaid',
+      owner: 'Billing',
+      ownerLink: '/billing',
+      mirrors: 'Dashboard “unpaid invoices” and Client Detail are read-only reflections.',
+    },
+  ];
+  return (
+    <SectionSpace>
+      <SectionHeading icon={GitBranch} title="Where each status lives" />
+      <BodyText>
+        Every status in Ledgr has exactly <strong>one screen where you change it</strong> — its “source of
+        truth”. Everywhere else the same status is shown <strong>read-only</strong>, with a link back to the
+        owner. Change it at the source and it updates everywhere automatically, so two screens can never
+        disagree.
+      </BodyText>
+
+      <Stack gap={4}>
+        {OWNERS.map((o) => (
+          <FeatureCard key={o.concept}>
+            <FeatureIconWrap><CheckCircle2 /></FeatureIconWrap>
+            <div>
+              <CardTitle>{o.concept}</CardTitle>
+              <CardDesc>
+                Edit in <Link to={o.ownerLink} style={{ color: 'var(--ledgr-primary)', fontWeight: 600 }}>{o.owner}</Link>. {o.mirrors}
+              </CardDesc>
+            </div>
+          </FeatureCard>
+        ))}
+      </Stack>
+
+      <Tip
+        type="info"
+        text="Rule of thumb: GST filing and document-readiness live in Filing Hub; per-file accept/reject lives in Documents; money lives in Billing; the Deadlines calendar is the single timeline that mirrors them all."
+      />
+    </SectionSpace>
+  );
+}
+
 function DashboardSection() {
   return (
     <SectionSpace>
@@ -1239,6 +1304,65 @@ function FilingHubSection() {
   );
 }
 
+function WhatsAppSetupSection() {
+  return (
+    <SectionSpace>
+      <SectionHeading icon={MessageSquare} title="WhatsApp Setup" link="/whatsapp" linkLabel="Go to WhatsApp Hub" />
+      <BodyText>
+        Connect your WhatsApp Business number so clients can send documents straight to Ledgr — they
+        land in your review queue, you accept or reject (rejections auto-reply with your reason), and
+        reminders + invoices go out automatically. Everything in Ledgr is already built; you're just
+        linking your own WhatsApp account. Plan for ~45–60 minutes, plus a short wait for Meta to
+        approve your message templates.
+      </BodyText>
+
+      <Tip type="warning" text="A phone number can only be on the WhatsApp Business APP or the Cloud API — not both. Use a dedicated/spare number for Ledgr so your staff keep using the existing number on their phones." />
+
+      <Steps steps={[
+        { num: 1, title: 'Create a Meta Business account', desc: 'Go to business.facebook.com → Create account → enter your firm name + email. No Facebook page or posts needed.' },
+        { num: 2, title: 'Create a Developer App + add WhatsApp', desc: 'developers.facebook.com → My Apps → Create App → type "Business" → in the product list, find WhatsApp → Set up. You instantly get a free test number + temporary token.' },
+        { num: 3, title: 'Add your real business number', desc: 'WhatsApp → API Setup → Add phone number → verify by SMS/call. After this, the number belongs to Ledgr and can no longer be opened in the WhatsApp app.' },
+        { num: 4, title: 'Collect your 4 credentials', desc: 'Phone number ID + WABA ID (API Setup page), App Secret (App Settings → Basic), and a PERMANENT access token (Business Settings → System Users → add "Ledgr" admin → assign app + WhatsApp account → Generate token with whatsapp_business_messaging + whatsapp_business_management, expiry Never).' },
+        { num: 5, title: 'Create + submit message templates', desc: 'WhatsApp → Message Templates → Create (category: Utility). Add doc_reminder, invoice_notice, doc_rejected. Meta usually approves Utility templates in minutes to a few hours.' },
+        { num: 6, title: 'Enter credentials into Ledgr', desc: 'On your server, set WHATSAPP_PROVIDER=meta + the 4 values in .env, restart, then in WhatsApp → Settings turn on Enable + Auto-reminders and set your business number.' },
+        { num: 7, title: 'Point Meta’s webhook at Ledgr', desc: 'WhatsApp → Configuration → Webhook → Callback URL: https://YOUR-DOMAIN/api/whatsapp/webhook, Verify token = your WHATSAPP_VERIFY_TOKEN → Verify and save → Subscribe to the "messages" field.' },
+        { num: 8, title: 'Test it', desc: 'Send a PDF from a phone (whose number matches a client’s mobile in Ledgr) to your business number → it appears in the review queue in seconds. Accept or reject it.' },
+      ]} />
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle>The 4 secrets — and where each comes from</CardTitle>
+          <CheckList>
+            {[
+              'WHATSAPP_PHONE_NUMBER_ID → WhatsApp ▸ API Setup (under your number)',
+              'WHATSAPP_ACCESS_TOKEN → Business Settings ▸ System Users ▸ Generate token (never-expire)',
+              'WHATSAPP_APP_SECRET → App Settings ▸ Basic ▸ App Secret',
+              'WHATSAPP_VERIFY_TOKEN → you invent it; paste the same value into Meta’s webhook',
+            ].map(f => (<CheckItem key={f}><CheckCircle2 />{f}</CheckItem>))}
+          </CheckList>
+        </div>
+      </InfoCard>
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle>What it costs</CardTitle>
+          <CheckList>
+            {[
+              'The Cloud API itself: free — no platform fee',
+              'Receiving documents + replying within 24h: free',
+              'Reminders / invoices / rejections (Utility templates): ~₹0.10–0.15 each in India',
+              'Reminding 100 clients monthly ≈ ₹10–15/month total',
+            ].map(f => (<CheckItem key={f}><CheckCircle2 />{f}</CheckItem>))}
+          </CheckList>
+        </div>
+      </InfoCard>
+
+      <Tip type="tip" text="Want to test before deploying? Run `ngrok http 8000` on your machine to get a temporary public HTTPS URL, and use that as the webhook Callback URL. The full step-by-step lives in WHATSAPP_SETUP.md in the project." />
+      <Tip type="info" text="Until you connect Meta, the WhatsApp Hub runs in mock mode with a 'Simulate incoming' button so you can test the whole review → accept/reject flow without a live number." />
+    </SectionSpace>
+  );
+}
+
 function MessagesSection() {
   return (
     <SectionSpace>
@@ -1513,6 +1637,7 @@ export function GuidePage() {
 
   const CONTENT: Record<string, React.ReactNode> = {
     overview:   <OverviewSection />,
+    status:     <StatusSourceSection />,
     dashboard:  <DashboardSection />,
     clients:    <ClientsSection />,
     compliance: <ComplianceSection />,
@@ -1520,6 +1645,7 @@ export function GuidePage() {
     documents:  <DocumentsSection />,
     billing:    <BillingSection />,
     filing:     <FilingHubSection />,
+    whatsapp:   <WhatsAppSetupSection />,
     messages:   <MessagesSection />,
     assistant:  <AssistantSection />,
     admin:      <AdminSection />,
@@ -1548,7 +1674,7 @@ export function GuidePage() {
         </SidebarHeader>
 
         <SidebarNav>
-          {filtered.map(({ id, icon: Icon, title, badge, badgeColor }) => (
+          {filtered.map(({ id, icon: Icon, title }) => (
             <NavBtn
               key={id}
               $active={active === id}
@@ -1556,9 +1682,6 @@ export function GuidePage() {
             >
               <Icon />
               <span>{title}</span>
-              {badge && active !== id && (
-                <Badge tone={badgeColor ?? 'neutral'} size="sm">{badge}</Badge>
-              )}
             </NavBtn>
           ))}
         </SidebarNav>

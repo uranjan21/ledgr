@@ -43,3 +43,12 @@
 - Implement Export to excel features for client data, user can export each client data individually in single exccel and multiple sheets within.
 - User should be able to export all client data at once in a single excel file with multiple sheets.
 
+
+
+---
+
+## Problems
+
+- Currently i see there is multiple place to track Filing status and Document recieved status and whether the Client has Paid or not/Billing status and this creates a problem which i confusing the user of the app that how and where is the on place that actually updates the status and tracks the status. Need to solve this problem by understanding the complete  architecture as well as the buisness use case of the application and fix this problem carefully, Update relevant documents, guides for it to avoid any confusion.
+- Currently the App looks more like for those users who already know the capabilities of my app and login, starts working. What about those users who still don't know what this app is? and have heard about it from ads or friends or somewhere and opened the URL. they are not likely to signup from brief messages on login page until and unless they are 100 percent sure why they should Opt this app or pay for the service. there should be some place like landing page or whatever which opens and explains dynamically the Benefits and the problem that we solve. keep in mind that those users who are regular and already know about this app if they see that page everytime they opens the app then also it will be bad user experience. so think through this problem, plan how global companies like google meta and others will solve these kind of problems. implement ithe same here. 
+

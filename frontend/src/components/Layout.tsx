@@ -8,8 +8,8 @@ import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import {
   LayoutDashboard, Users, Calendar, CheckSquare, FileText,
-  Receipt, Settings, LogOut, ChevronLeft, ChevronRight, ChevronDown,
-  Menu, MessageSquare, Search, BarChart3, Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Briefcase, Star,
+  Receipt, Settings, LogOut, ChevronLeft, ChevronRight,
+  Menu, MessageSquare, Search, BarChart3, Bell, X, ArrowLeft, Home, Building2, LineChart, HelpCircle, Star,
   AlertTriangle,
 } from 'lucide-react';
 import { useAuth } from '@/lib/auth';
@@ -32,45 +32,40 @@ interface NavItem {
   icon: React.ElementType;
   label: string;
   tooltip: string;
-  ownerOnly?: boolean;
-  /** Items tagged phase 2+ show a "Soon" badge and are visually muted */
-  comingSoon?: boolean;
 }
 interface NavCategory { label: string; items: NavItem[]; }
 
 const NAV_CATEGORIES: NavCategory[] = [
-  { label: 'Overview', items: [
-    { to: '/', icon: LayoutDashboard, label: 'Dashboard', tooltip: 'Practice overview & daily brief' },
+  // First group has no header — Dashboard sits cleanly at the top.
+  { label: '', items: [
+    { to: '/', icon: LayoutDashboard, label: 'Dashboard', tooltip: 'Your daily overview & priorities' },
   ]},
-  { label: 'Clients & Work', items: [
-    { to: '/clients',   icon: Users,     label: 'Clients',   tooltip: 'Client records, contacts & portal' },
-    { to: '/tasks',     icon: Briefcase, label: 'Tasks',     tooltip: 'Work queue, assignments & templates', comingSoon: true },
-    { to: '/documents', icon: FileText,  label: 'Documents', tooltip: 'Files, uploads & document collection' },
+  { label: 'Clients', items: [
+    { to: '/clients',   icon: Users,         label: 'Clients',   tooltip: 'Client records, contacts & portal' },
+    { to: '/documents', icon: FileText,      label: 'Documents', tooltip: 'The verified document library' },
+    { to: '/whatsapp',  icon: MessageSquare, label: 'WhatsApp',  tooltip: 'Documents clients send on WhatsApp' },
   ]},
   { label: 'Compliance', items: [
-    { to: '/compliance', icon: Calendar,  label: 'Compliance', tooltip: 'Filing deadlines & tax calendar' },
-    { to: '/filing',     icon: BarChart3, label: 'Filing Hub', tooltip: 'GST returns, reminders & status tracking' },
+    { to: '/compliance', icon: Calendar,  label: 'Deadlines', tooltip: 'Statutory due dates & notices' },
+    { to: '/filing',     icon: BarChart3, label: 'Filing',    tooltip: 'GST, TDS, ROC & ITR returns' },
   ]},
   { label: 'Finance', items: [
-    { to: '/billing', icon: Receipt,   label: 'Billing',   tooltip: 'Invoices, payments & recurring billing', comingSoon: true },
-    { to: '/reports', icon: LineChart, label: 'Analytics', tooltip: 'Compliance, client & billing analytics', comingSoon: true },
+    { to: '/billing', icon: Receipt, label: 'Billing', tooltip: 'Invoices, recurring & payments' },
   ]},
-  { label: 'Firm', items: [
-    { to: '/admin',    icon: Building2,  label: 'Team & Payroll', tooltip: 'Staff management, salaries & payments', ownerOnly: true, comingSoon: true },
-    { to: '/settings', icon: Settings,   label: 'Settings',       tooltip: 'Firm profile, branding & preferences' },
-    { to: '/about',    icon: Star,        label: 'About',          tooltip: 'Product overview & roadmap' },
-    { to: '/guide',    icon: HelpCircle, label: 'Help',           tooltip: 'Usage guide & learn Ledgr' },
+  { label: 'Account', items: [
+    { to: '/settings', icon: Settings,   label: 'Settings', tooltip: 'Firm profile, WhatsApp & preferences' },
+    { to: '/guide',    icon: HelpCircle, label: 'Help',     tooltip: 'Guides & how-tos' },
   ]},
 ];
 
 const BREADCRUMB_MAP: Record<string, { label: string; icon: React.ElementType }> = {
   '/':           { label: 'Dashboard',      icon: LayoutDashboard },
   '/clients':    { label: 'Clients',        icon: Users },
-  '/compliance': { label: 'Compliance',     icon: Calendar },
-  '/tasks':      { label: 'Tasks',          icon: Briefcase },
+  '/compliance': { label: 'Deadlines',      icon: Calendar },
   '/documents':  { label: 'Documents',      icon: FileText },
+  '/whatsapp':   { label: 'WhatsApp',       icon: MessageSquare },
   '/billing':    { label: 'Billing',        icon: Receipt },
-  '/filing':     { label: 'Filing Hub',     icon: BarChart3 },
+  '/filing':     { label: 'Filing',         icon: BarChart3 },
   '/reports':    { label: 'Analytics',      icon: LineChart },
   '/admin':      { label: 'Team & Payroll', icon: Building2 },
   '/settings':   { label: 'Settings',       icon: Settings },
@@ -88,9 +83,9 @@ const ROLE_TONES: Record<string, 'accent' | 'info' | 'neutral'> = {
 const MOBILE_NAV = [
   { to: '/',           icon: LayoutDashboard, label: 'Home' },
   { to: '/clients',    icon: Users,           label: 'Clients' },
-  { to: '/compliance', icon: Calendar,        label: 'Compliance' },
+  { to: '/whatsapp',   icon: MessageSquare,   label: 'WhatsApp' },
   { to: '/filing',     icon: BarChart3,       label: 'Filing' },
-  { to: '/documents',  icon: FileText,        label: 'Documents' },
+  { to: '/billing',    icon: Receipt,         label: 'Billing' },
 ];
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
@@ -211,24 +206,19 @@ const NavList = styled.nav`
   scrollbar-width: thin;
 `;
 
-const CategoryHeader = styled.button`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  width: 100%;
-  padding: ${({ theme }) => `6px ${theme.spacing[3]}`};
-  background: transparent;
-  border: none;
-  cursor: pointer;
+const NavGroup = styled.div`
+  & + & { margin-top: ${({ theme }) => theme.spacing[4]}; }
+`;
+
+const CategoryHeader = styled.div`
+  padding: ${({ theme }) => `0 ${theme.spacing[3]}`};
+  margin-bottom: 6px;
   font-size: 10px;
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
-  color: ${({ theme }) => theme.palette.teal[200] + '99'};
-  transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-
-  &:hover { color: ${({ theme }) => theme.palette.teal[100]}; }
-  & svg { width: 12px; height: 12px; transition: transform ${({ theme }) => theme.motion.duration.normal} ${({ theme }) => theme.motion.easing.standard}; }
+  letter-spacing: 0.09em;
+  color: ${({ theme }) => theme.palette.teal[200] + '88'};
+  user-select: none;
 `;
 
 const CategoryDivider = styled.div`
@@ -243,54 +233,48 @@ const NavItems = styled.div`
   gap: 2px;
 `;
 
-const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean; $muted?: boolean }>`
+const NavAnchor = styled(Link)<{ $active: boolean; $collapsed: boolean }>`
+  position: relative;
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
+  padding: ${({ theme }) => `9px ${theme.spacing[3]}`};
   border-radius: ${({ theme }) => theme.radii.md};
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   text-decoration: none;
+  color: ${({ theme }) => theme.palette.teal[100]};
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
               color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
   ${({ $collapsed }) => $collapsed && css`justify-content: center;`}
 
-  ${({ $active, $muted, theme }) => $muted
-    ? css`
-        color: ${theme.palette.teal[100] + '55'};
-        cursor: default;
-        pointer-events: none;
-        & svg { opacity: 0.45; }
-      `
-    : $active
-    ? css`
-        background: ${theme.color.accent};
-        color: ${theme.palette.gold[900]};
-        box-shadow: ${theme.shadow.sm};
-      `
-    : css`
-        color: ${theme.palette.teal[100]};
-        &:hover { background: rgba(255, 255, 255, 0.08); color: ${theme.color.primaryForeground}; }
-      `}
+  & svg { width: 18px; height: 18px; flex-shrink: 0; transition: color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard}; }
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: ${({ theme }) => theme.color.primaryForeground};
+  }
+
+  ${({ $active, theme }) => $active && css`
+    background: rgba(255, 255, 255, 0.10);
+    color: ${theme.color.primaryForeground};
+    font-weight: ${theme.typography.fontWeight.semibold};
+    & svg { color: ${theme.color.accent}; }
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 18px;
+      border-radius: 0 3px 3px 0;
+      background: ${theme.color.accent};
+    }
+  `}
 
   &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.accent}; outline-offset: -2px; }
-  & svg { width: 16px; height: 16px; flex-shrink: 0; }
-`;
-
-const SoonBadge = styled.span`
-  margin-left: auto;
-  padding: 1px 6px;
-  border-radius: ${({ theme }) => theme.radii.full};
-  background: ${({ theme }) => theme.color.accent + '25'};
-  border: 1px solid ${({ theme }) => theme.color.accent + '40'};
-  font-size: 9px;
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: ${({ theme }) => theme.color.accent + 'BB'};
-  flex-shrink: 0;
 `;
 
 const UserBlock = styled.div<{ $collapsed: boolean }>`
@@ -728,29 +712,20 @@ const CrumbIconLink = styled(Link)`
 
 /* ── Sub-components ─────────────────────────────────────────────────── */
 
-function NavLink({ to, icon: Icon, label, tooltip, collapsed, comingSoon }: NavItem & { collapsed: boolean }) {
+function NavLink({ to, icon: Icon, label, tooltip, collapsed }: NavItem & { collapsed: boolean }) {
   const location = useLocation();
-  const active = !comingSoon && (to === '/' ? location.pathname === '/' : location.pathname.startsWith(to));
+  const active = to === '/' ? location.pathname === '/' : location.pathname.startsWith(to);
 
   const anchor = (
-    <NavAnchor to={to} $active={active} $collapsed={collapsed} $muted={comingSoon}>
+    <NavAnchor to={to} $active={active} $collapsed={collapsed}>
       <Icon />
-      {!collapsed && (
-        <>
-          <span style={{ flex: 1 }}>{label}</span>
-          {comingSoon && <SoonBadge>Soon</SoonBadge>}
-        </>
-      )}
+      {!collapsed && <span style={{ flex: 1 }}>{label}</span>}
     </NavAnchor>
   );
 
-  const tooltipContent = comingSoon
-    ? `${label} — Coming in Phase 2`
-    : `${label} — ${tooltip}`;
-
   if (collapsed) {
     return (
-      <Tooltip content={tooltipContent} side="right">
+      <Tooltip content={`${label} — ${tooltip}`} side="right">
         {anchor}
       </Tooltip>
     );
@@ -761,9 +736,6 @@ function NavLink({ to, icon: Icon, label, tooltip, collapsed, comingSoon }: NavI
 function SidebarContent({ collapsed }: { collapsed: boolean }) {
   const { name, role, logout } = useAuth();
   const navigate = useNavigate();
-  const [collapsedSections, setCollapsedSections] = useState<Record<string, boolean>>({});
-  const toggle = (label: string) =>
-    setCollapsedSections(prev => ({ ...prev, [label]: !prev[label] }));
 
   return (
     <SidebarInner>
@@ -780,27 +752,15 @@ function SidebarContent({ collapsed }: { collapsed: boolean }) {
       </Brand>
 
       <NavList>
-        {NAV_CATEGORIES.map(cat => {
-          const filtered = cat.items.filter(item => !item.ownerOnly || role === 'owner');
-          if (filtered.length === 0) return null;
-          const sectionCollapsed = collapsedSections[cat.label] ?? false;
-          return (
-            <div key={cat.label}>
-              {!collapsed && (
-                <CategoryHeader type="button" onClick={() => toggle(cat.label)} aria-expanded={!sectionCollapsed}>
-                  <span>{cat.label}</span>
-                  <ChevronDown style={{ transform: sectionCollapsed ? 'rotate(-90deg)' : 'none' }} />
-                </CategoryHeader>
-              )}
-              {collapsed && <CategoryDivider />}
-              {!sectionCollapsed && (
-                <NavItems>
-                  {filtered.map(item => <NavLink key={item.to} {...item} collapsed={collapsed} />)}
-                </NavItems>
-              )}
-            </div>
-          );
-        })}
+        {NAV_CATEGORIES.map((cat, i) => (
+          <NavGroup key={cat.label || `group-${i}`}>
+            {!collapsed && cat.label && <CategoryHeader>{cat.label}</CategoryHeader>}
+            {collapsed && i > 0 && <CategoryDivider />}
+            <NavItems>
+              {cat.items.map(item => <NavLink key={item.to} {...item} collapsed={collapsed} />)}
+            </NavItems>
+          </NavGroup>
+        ))}
       </NavList>
 
       <UserBlock $collapsed={collapsed}>

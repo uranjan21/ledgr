@@ -15,6 +15,8 @@ from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
 from app.models.client_message import ClientMessage
+from app.models.compliance import ComplianceEvent
+from app.models.document import Document
 from app.models.gst_filing import GSTFilingCycle
 from app.models.invoice import Invoice
 from app.models.user import User
@@ -91,6 +93,128 @@ def _reconcile_filing_status(new_doc: str, current_status: str) -> str:
     if new_doc == "partially_received":
         return "data_received"
     return "data_requested"
+
+
+# ── Source-of-Truth sync: Filing Hub owns GST filing status ───────────────────
+#
+# The Deadlines/Compliance calendar (ComplianceEvent) is a *read-only mirror* of
+# GST return status. Filing Hub (GSTFilingCycle) is the single source of truth.
+# When a cycle is filed, flip the matching calendar event(s) to 'filed' so the two
+# never contradict. Matching key = client_id + GST kind + a period label derived
+# from cycle.period (calendar events store human labels like "Jan 2026"/"FY 2025-26",
+# while cycles store machine periods like "2026-01"/"2026-Q1"/"2025-26").
+
+_GST_EVENT_KINDS = ("gstr1", "gstr3b", "gstr9")
+
+_FY_QUARTER_MONTHS: dict[str, list[int]] = {
+    "Q1": [4, 5, 6], "Q2": [7, 8, 9], "Q3": [10, 11, 12], "Q4": [1, 2, 3],
+}
+
+
+def _period_to_labels(period: str) -> list[str]:
+    """Map a cycle.period to the ComplianceEvent.period_label(s) it corresponds to.
+
+    monthly   "2026-01"  -> ["Jan 2026"]
+    quarterly "2026-Q1"  -> the quarter's month labels (best-effort, QRMP filers)
+    annually  "2025-26"  -> ["FY 2025-26"]
+    """
+    p = period.strip()
+    # Quarterly: "2026-Q1"
+    if "Q" in p.upper():
+        try:
+            year_s, q = p.upper().split("-Q")
+            year = int(year_s)
+            labels: list[str] = []
+            for m in _FY_QUARTER_MONTHS.get(f"Q{q}", []):
+                # Q4 (Jan-Mar) falls in the next calendar year of an FY-labelled quarter.
+                cal_year = year + 1 if q == "4" else year
+                labels.append(date(cal_year, m, 1).strftime("%b %Y"))
+            return labels
+        except (ValueError, KeyError):
+            return []
+    if "-" not in p:
+        return []
+    left, right = p.split("-", 1)
+    if not (left.isdigit() and right.isdigit()):
+        return []
+    # Monthly "2026-01" (right is a real month 1-12) vs annual FY "2025-26" (right isn't).
+    month = int(right)
+    if len(left) == 4 and 1 <= month <= 12 and len(right) == 2 and right != "00":
+        return [date(int(left), month, 1).strftime("%b %Y")]
+    if len(left) == 4 and len(right) == 2:
+        return [f"FY {left}-{right}"]
+    return []
+
+
+async def _sync_compliance_event(cycle: GSTFilingCycle, session: AsyncSession) -> None:
+    """Mark matching GST calendar event(s) as filed. Idempotent; no-op if none match."""
+    labels = _period_to_labels(cycle.period)
+    if not labels:
+        return
+    filed_on = (cycle.filed_at or datetime.now(timezone.utc)).date()
+    q = select(ComplianceEvent).where(
+        ComplianceEvent.firm_id == cycle.firm_id,
+        ComplianceEvent.client_id == cycle.client_id,
+        ComplianceEvent.kind.in_(_GST_EVENT_KINDS),
+        ComplianceEvent.period_label.in_(labels),
+    )
+    for event in (await session.execute(q)).scalars().all():
+        if event.status != "filed":
+            event.status = "filed"
+            event.filed_on = filed_on
+            session.add(event)
+
+
+async def recompute_doc_status(cycle: GSTFilingCycle, session: AsyncSession) -> None:
+    """Derive cycle.doc_status from the accepted documents linked to it.
+
+    Filing Hub period-readiness is auto-derived from the per-file review owned by
+    the Documents page — so the two layers never drift. A CA can still override via
+    PATCH (an explicit doc_status in the request wins; this only runs on link/accept).
+
+      >=1 relevant + accepted linked doc -> received
+      links exist but none accepted/relevant -> partially_received
+      no links -> not_received
+    """
+    if cycle.status == "filed":
+        return
+    q = (
+        select(CycleDocumentLink, Document.review_status)
+        .join(Document, CycleDocumentLink.document_id == Document.id)
+        .where(CycleDocumentLink.cycle_id == cycle.id)
+    )
+    rows = (await session.execute(q)).all()
+    if not rows:
+        new_status = "not_received"
+    elif any(link.is_relevant and review == "accepted" for link, review in rows):
+        new_status = "received"
+    else:
+        new_status = "partially_received"
+
+    if new_status != cycle.doc_status:
+        cycle.doc_status = new_status
+        cycle.status = _reconcile_filing_status(new_status, cycle.status)
+        cycle.updated_at = datetime.now(timezone.utc)
+        session.add(cycle)
+
+
+async def recompute_cycles_for_document(document_id: UUID, session: AsyncSession) -> None:
+    """Re-derive doc_status for every filing cycle this document is linked to.
+
+    Called when a document's review status changes (accept/reject) so Filing Hub
+    period-readiness stays in sync with the Documents page. Caller commits.
+    """
+    cycle_ids = (
+        await session.execute(
+            select(CycleDocumentLink.cycle_id).where(
+                CycleDocumentLink.document_id == document_id
+            )
+        )
+    ).scalars().all()
+    for cid in cycle_ids:
+        cycle = await session.get(GSTFilingCycle, cid)
+        if cycle:
+            await recompute_doc_status(cycle, session)
 
 
 # ── Schemas ───────────────────────────────────────────────────────────────────
@@ -413,6 +537,8 @@ async def update_cycle(
         client = await session.get(Client, cycle.client_id)
         if client:
             auto_invoice = await _auto_invoice_and_message(cycle, client, firm_id, session)
+        # SSOT: Filing Hub owns filing status — mirror it onto the deadline calendar.
+        await _sync_compliance_event(cycle, session)
 
     cycle.updated_at = datetime.now(timezone.utc)
     session.add(cycle)
@@ -576,6 +702,7 @@ async def confirm_email_received(
             client = await session.get(Client, cycle.client_id)
             if client:
                 auto_invoice = await _auto_invoice_and_message(cycle, client, firm_id, session)
+            await _sync_compliance_event(cycle, session)
 
     cycle.updated_at = datetime.now(timezone.utc)
     session.add(cycle)
@@ -669,14 +796,10 @@ async def link_document(
         notes=body.notes,
     )
     session.add(link)
+    await session.flush()
 
-    # Update cycle doc_status
-    if body.get("is_relevant"):
-        cycle.doc_status = "received"
-    else:
-        cycle.doc_status = "partially_received"
-
-    session.add(cycle)
+    # Auto-derive period readiness from the linked documents (SSOT = Documents review).
+    await recompute_doc_status(cycle, session)
     await session.commit()
     return {"status": "linked"}
 

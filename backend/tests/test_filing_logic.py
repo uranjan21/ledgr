@@ -5,6 +5,7 @@ from app.api.gst_filing import (
     _reconcile_filing_status,
     _require_doc_for_status,
     _ALLOWED_FILING_BY_DOC,
+    _period_to_labels,
 )
 from fastapi import HTTPException
 
@@ -53,3 +54,24 @@ class TestDocGate:
 
     def test_can_verify_when_received(self):
         _require_doc_for_status("data_verified", "received")
+
+
+class TestPeriodToLabels:
+    """Cycle.period -> ComplianceEvent.period_label bridge (SSOT filing sync)."""
+
+    def test_monthly_period_maps_to_month_label(self):
+        # gstr1/gstr3b calendar events store "Jan 2026" via strftime("%b %Y").
+        assert _period_to_labels("2026-01") == ["Jan 2026"]
+        assert _period_to_labels("2026-12") == ["Dec 2026"]
+
+    def test_annual_period_maps_to_fy_label(self):
+        # gstr9 stores "FY 2025-26".
+        assert _period_to_labels("2025-26") == ["FY 2025-26"]
+
+    def test_quarterly_period_maps_to_its_months(self):
+        # QRMP quarter -> its 3 calendar month labels.
+        assert _period_to_labels("2026-Q1") == ["Apr 2026", "May 2026", "Jun 2026"]
+
+    def test_garbage_period_returns_empty(self):
+        assert _period_to_labels("") == []
+        assert _period_to_labels("nonsense") == []

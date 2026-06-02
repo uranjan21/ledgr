@@ -253,6 +253,28 @@ Select cycles → `POST /api/gst-filing/bulk-remind` → **batch-fetches** all c
 
 ---
 
+## 7A. Status model & Source of Truth (SSOT)
+
+The same real-world fact (a return filed, documents received, an invoice paid) shows up on several
+screens. To avoid contradictory states and "where do I actually change this?" confusion, every status
+has **exactly one owning screen** where it is edited. Every other screen renders it **read-only** with a
+deep-link back to the owner, and the backend propagates changes so mirrors never drift.
+
+| Concept | Owner (edit here) | Read-only mirrors | Sync mechanism |
+|---------|-------------------|-------------------|----------------|
+| GST return filed (`GSTFilingCycle.status`) | **Filing Hub** | Deadlines calendar (`gstr1`/`gstr3b`/`gstr9` `ComplianceEvent`s), Dashboard, Client Detail | On `status="filed"`, `_sync_compliance_event()` flips the matching `ComplianceEvent`(s) → `filed`. Matched by `client_id` + GST kind + a label from `_period_to_labels(cycle.period)` (e.g. `"2026-01"`→`"Jan 2026"`, `"2025-26"`→`"FY 2025-26"`). |
+| TDS / ITR / ROC / advance-tax deadlines (`ComplianceEvent.status`) | **Deadlines** | Dashboard, Client Detail | No Filing-Hub workflow — this calendar is their owner and stays editable. |
+| Per-period document readiness (`GSTFilingCycle.doc_status`) | **Filing Hub** (auto-derived, CA can override) | Dashboard "docs pending" | `recompute_doc_status()` derives it from `CycleDocumentLink` × `Document.review_status`: ≥1 relevant **accepted** linked doc → `received`; links but none accepted → `partially_received`; none → `not_received`. Runs on link and on accept/reject. |
+| Per-file review (`Document.review_status`) | **Documents** | WhatsApp review queue | Accepting/rejecting in the queue updates the document and triggers `recompute_cycles_for_document()`. |
+| Invoice paid (`Invoice.status`) | **Billing** | Dashboard, Client Detail | Already single-owner; mirrors are pure reads. |
+
+**Frontend convention:** mirror screens render the shared `SourceOfTruthHint` chip
+(`frontend/src/components/SourceOfTruthHint.tsx`) — a muted "Manage in <owner> →" link — instead of an
+editable control. The Deadlines page shows GST returns this way; Filing Hub labels `doc_status` as
+auto-derived; the Dashboard work cells link to their owners.
+
+---
+
 ## 8. Security model
 
 | Control | Implementation |
@@ -265,6 +287,23 @@ Select cycles → `POST /api/gst-filing/bulk-remind` → **batch-fetches** all c
 | Transport | HTTPS end-to-end; CORS locked to known origin |
 | Frontend headers | `X-Content-Type-Options`, `X-Frame-Options: DENY`, XSS-Protection, Referrer-Policy (via `vercel.json`) |
 | Secrets | `.env` git-ignored; secrets injected via host dashboards |
+| Per-firm secrets at rest | WhatsApp access tokens / app secrets are Fernet-encrypted (`app/core/crypto.py`) before storage; the config API returns only a masked last-4, never the plaintext |
+
+### 8.1 Per-firm WhatsApp connection (multi-tenant)
+
+Each firm connects its **own** WhatsApp number — no shared token. A firm self-serves in two ways:
+
+- **Embedded Signup** (one-click, when `META_APP_ID`/`META_APP_SECRET` are set): the firm authorises
+  via a Facebook popup; `POST /whatsapp/connect/exchange` swaps the returned code for that firm's
+  token and stores it encrypted.
+- **Manual credentials**: the firm pastes its access token / phone-number-id / app-secret / verify-token
+  into **WhatsApp Hub → Settings** (`PUT /whatsapp/config`).
+
+Routing: one shared webhook URL. Inbound payloads carry a `phone_number_id` → mapped to the owning
+firm's `WhatsAppConfig`; the signature is verified against **that firm's** app secret, and outbound
+replies use **that firm's** token (`get_provider(config)`). The webhook GET handshake accepts any
+firm's own `verify_token`. Global `WHATSAPP_*` env vars remain a fallback for single-firm/self-hosted
+deploys.
 
 ---
 

@@ -15,7 +15,7 @@ async def init_db() -> None:
         firm, user, client, compliance, task, project,
         document, invoice, timeline, note, audit_log, ai_interaction, salary, client_message,
         gst_filing, recurring_billing, communication_log, reminder_template, cycle_document_link,
-        office, task_template, automation_rule, reminder_config,
+        office, task_template, automation_rule, reminder_config, whatsapp,
     )
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)

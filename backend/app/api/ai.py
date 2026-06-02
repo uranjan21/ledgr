@@ -223,8 +223,16 @@ async def extract_doc(
         prompt=f"extract:{doc.filename}", response=str(result), tokens=result.get("tokens_used", 0),
     )
     session.add(interaction)
+
+    # Now that the AI has classified the document, tick off the matching required
+    # checklist item so the onboarding "pending" list reflects what's truly missing.
+    from app.services.checklist_sync import auto_receive_for_document
+    await session.refresh(doc)
+    matched = await auto_receive_for_document(session, doc)
     await session.commit()
 
+    if matched is not None:
+        result["checklist_received"] = {"id": str(matched.id), "label": matched.label}
     return result
 
 

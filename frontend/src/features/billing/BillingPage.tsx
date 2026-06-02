@@ -1,7 +1,7 @@
 /**
  * BillingPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
@@ -15,18 +15,25 @@ import {
   Tooltip,
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator,
-  PageHeader, EmptyState, Skeleton, Stack, Badge, StatCard,
+  PageHeader, EmptyState, Skeleton, Stack, Badge,
   ConfirmDialog, DatePicker,
   toast,
 } from '@ledgr/ui';
 import {
-  Plus, IndianRupee, FileText, RefreshCw, Zap, ToggleLeft, ToggleRight, Trash2,
-  TrendingUp, Send, CheckCircle2, Clock, ArrowUpDown, Search,
+  Plus, FileText, RefreshCw, Zap, ToggleLeft, ToggleRight, Trash2,
+  TrendingUp, Send, CheckCircle2, Clock, ArrowUpDown,
   Calendar, AlertCircle, CircleDollarSign, ReceiptText, Repeat, Eye,
-  MoreHorizontal, CreditCard, Ban, Download,
+  MoreHorizontal, CreditCard, Ban, Download, MessageSquare,
+  Search, ChevronDown, ChevronRight, Pencil,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { INVOICE_STATUS_OPTIONS, BILLING_FREQ_OPTIONS } from '@/lib/selectIcons';
+import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
+import {
+  MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
+  MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
+  MDStatRow, MDStatPill, MDRightBody, MDGroup, MDGroupHeader, MDItemRow, MDEmptyRight,
+} from '@/components/MasterDetail';
 import type { Invoice, Client, Firm, RecurringBilling } from '@/types';
 import { InvoiceReceipt } from './InvoiceReceipt';
 
@@ -61,50 +68,84 @@ const Shell = styled.div`
   }
 `;
 
-const StatGrid = styled.div`
+/* ── KPI strip (joined cells — matches Deadlines / Filing) ───────────── */
+
+const StatStrip = styled.div`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
-  gap: ${({ theme }) => theme.spacing[3]};
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+  overflow: hidden;
 
-  @media (min-width: ${({ theme }) => theme.breakpoint.lg}) {
-    grid-template-columns: repeat(5, 1fr);
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    grid-template-columns: repeat(4, 1fr);
   }
 `;
 
-const Toolbar = styled.div`
+const StatCell = styled.div`
   display: flex;
   align-items: center;
   gap: ${({ theme }) => theme.spacing[3]};
-  flex-wrap: wrap;
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  border-right: 1px solid ${({ theme }) => theme.color.border};
+  &:last-child { border-right: none; }
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    &:nth-child(2) { border-right: none; }
+    &:nth-child(3) { border-top: 1px solid ${({ theme }) => theme.color.border}; }
+    &:nth-child(4) { border-top: 1px solid ${({ theme }) => theme.color.border}; }
+  }
 `;
 
-const SearchWrap = styled.div`
-  position: relative;
-  flex: 1;
-  max-width: 20rem;
+const StatIcon = styled.div<{ $tone: 'primary' | 'warning' | 'success' | 'muted' }>`
+  width: 32px;
+  height: 32px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  & svg { width: 15px; height: 15px; }
+  ${({ theme, $tone }) => {
+    if ($tone === 'primary') return `background: ${theme.color.primary}14; color: ${theme.color.primary};`;
+    if ($tone === 'warning') return `background: ${theme.color.warning}18; color: ${theme.color.warning};`;
+    if ($tone === 'success') return `background: ${theme.color.success}18; color: ${theme.color.success};`;
+    return `background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
+  }}
 `;
 
-const SearchIcon = styled(Search)`
-  position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 14px;
-  height: 14px;
+const StatValue = styled.p`
+  margin: 0;
+  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
+  font-size: ${({ theme }) => theme.typography.fontSize.xl};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: ${({ theme }) => theme.color.foreground};
+`;
+
+const StatLabel = styled.p`
+  margin: 2px 0 0;
+  font-size: 11px;
   color: ${({ theme }) => theme.color.mutedForeground};
-  pointer-events: none;
 `;
 
+/* Shared table-header treatment (kept identical to Filing Hub):
+   subtle muted band + uppercase micro-label, matching the app's eyebrow style. */
 const TableHeader = styled.div<{ $cols: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[3]};
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.card};
+  align-items: center;
+  background: ${({ theme }) => theme.color.muted + '55'};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-size: 11px;
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
@@ -222,22 +263,6 @@ const IconBtn = styled.button`
   & svg { width: 16px; height: 16px; }
 `;
 
-const ProgressBar = styled.div`
-  flex: 1;
-  height: 6px;
-  background: ${({ theme }) => theme.color.muted};
-  border-radius: ${({ theme }) => theme.radii.full};
-  overflow: hidden;
-`;
-
-const ProgressFill = styled.div<{ $width: number }>`
-  height: 100%;
-  width: ${({ $width }) => $width}%;
-  background: ${({ theme }) => theme.color.success};
-  border-radius: ${({ theme }) => theme.radii.full};
-  transition: width ${({ theme }) => theme.motion.duration.slow} ${({ theme }) => theme.motion.easing.standard};
-`;
-
 const SummaryBox = styled.div`
   background: ${({ theme }) => theme.color.muted + '60'};
   border-radius: ${({ theme }) => theme.radii.md};
@@ -278,6 +303,8 @@ const RecurringCols = '2fr 1fr 1fr 1fr 1fr 100px';
 export function BillingPage() {
   const [statusFilter, setStatusFilter] = useState('all');
   const [receiptInv, setReceiptInv] = useState<Invoice | null>(null);
+  const [editInvoice, setEditInvoice] = useState<Invoice | null>(null);
+  const [deleteInvoice, setDeleteInvoice] = useState<Invoice | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateRecurring, setShowCreateRecurring] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -301,12 +328,29 @@ export function BillingPage() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['invoices'] }),
   });
 
+  const sendWhatsApp = useMutation({
+    mutationFn: (id: string) => api.post<{ status: string; upi_link: string | null }>(`/invoices/${id}/send-whatsapp`, {}),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      toast.success('Invoice sent on WhatsApp', { description: data.upi_link ? 'Includes a UPI pay link.' : undefined });
+    },
+    onError: (err: unknown) => toast.error('Could not send invoice', { description: err instanceof Error ? err.message : undefined }),
+  });
+
+  const removeInvoice = useMutation({
+    mutationFn: (id: string) => api.delete(`/invoices/${id}`),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      toast.success('Invoice deleted');
+      setDeleteInvoice(null);
+    },
+    onError: (err: unknown) => toast.error('Could not delete invoice', { description: err instanceof Error ? err.message : undefined }),
+  });
+
   const totalBilled = invoices.reduce((s, i) => s + i.total, 0);
   const totalPaid = invoices.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
   const totalOutstanding = invoices.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
-  const recurringMonthly = recurringBillings
-    .filter(r => r.is_active && r.frequency === 'monthly')
-    .reduce((s, r) => s + r.amount, 0);
   const collectionRate = totalBilled > 0 ? Math.round((totalPaid / totalBilled) * 100) : 0;
 
   const filteredInvoices = invoices
@@ -336,8 +380,8 @@ export function BillingPage() {
     <Shell>
       <PageHeader
         icon={<ReceiptText />}
-        eyebrow="Revenue Management"
-        title="Billing & Invoices"
+        eyebrow="Finance"
+        title="Billing"
         subtitle={`${invoices.length} invoices · ${recurringBillings.filter(r => r.is_active).length} recurring`}
         actions={
           <Stack direction="row" gap={2}>
@@ -365,56 +409,41 @@ export function BillingPage() {
 
         <TabsContent value="invoices">
           <Stack gap={4}>
-            <StatGrid>
-              <StatCard label="Total Billed"     value={<><IndianRupee size={20} />{totalBilled.toLocaleString()}</>}  icon={<CircleDollarSign />} />
-              <StatCard label="Collected"        value={<><IndianRupee size={20} />{totalPaid.toLocaleString()}</>}    icon={<CheckCircle2 />}     tone="success" />
-              <StatCard label="Outstanding"      value={<><IndianRupee size={20} />{totalOutstanding.toLocaleString()}</>} icon={<Clock />}            tone="warning" />
-              <StatCard label="Recurring/Month"  value={<><IndianRupee size={20} />{recurringMonthly.toLocaleString()}</>} icon={<Repeat />}           tone="primary" />
-              <StatCard
-                label="Collection Rate"
-                value={
-                  <Stack direction="row" align="center" gap={3}>
-                    <span>{collectionRate}%</span>
-                    <ProgressBar><ProgressFill $width={collectionRate} /></ProgressBar>
-                  </Stack>
-                }
-                icon={<TrendingUp />}
-                tone="success"
-              />
-            </StatGrid>
-            <Toolbar>
-              <SearchWrap>
-                <SearchIcon aria-hidden="true" />
-                <Input
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search invoices..."
-                  style={{ paddingLeft: 32 }}
-                  aria-label="Search invoices"
-                />
-              </SearchWrap>
-              <div style={{ width: 144 }}>
-                <Select
-                  value={statusFilter}
-                  onChange={setStatusFilter}
-                  options={INVOICE_STATUS_OPTIONS}
-                  aria-label="Invoice status filter"
-                />
-              </div>
-              <Stack direction="row" gap={1} style={{ marginLeft: 'auto' }}>
-                {(['date', 'amount', 'client'] as SortField[]).map(f => (
-                  <Button
-                    key={f}
-                    variant={sortField === f ? 'secondary' : 'outline'}
-                    size="sm"
-                    onClick={() => toggleSort(f)}
-                    endIcon={sortField === f ? <ArrowUpDown /> : undefined}
-                  >
-                    {f.charAt(0).toUpperCase() + f.slice(1)}
-                  </Button>
-                ))}
-              </Stack>
-            </Toolbar>
+            <StatStrip>
+              <StatCell>
+                <StatIcon $tone="primary"><CircleDollarSign /></StatIcon>
+                <div><StatValue>₹{totalBilled.toLocaleString('en-IN')}</StatValue><StatLabel>Total Billed</StatLabel></div>
+              </StatCell>
+              <StatCell>
+                <StatIcon $tone="success"><CheckCircle2 /></StatIcon>
+                <div><StatValue>₹{totalPaid.toLocaleString('en-IN')}</StatValue><StatLabel>Collected</StatLabel></div>
+              </StatCell>
+              <StatCell>
+                <StatIcon $tone="warning"><Clock /></StatIcon>
+                <div><StatValue>₹{totalOutstanding.toLocaleString('en-IN')}</StatValue><StatLabel>Outstanding</StatLabel></div>
+              </StatCell>
+              <StatCell>
+                <StatIcon $tone="success"><TrendingUp /></StatIcon>
+                <div><StatValue>{collectionRate}%</StatValue><StatLabel>Collection Rate</StatLabel></div>
+              </StatCell>
+            </StatStrip>
+
+            <CmdBar>
+              <SearchField value={searchQuery} onChange={setSearchQuery} placeholder="Search invoices…" />
+              <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={INVOICE_STATUS_OPTIONS} />
+              <ToolbarSpacer />
+              {(['date', 'amount', 'client'] as SortField[]).map(f => (
+                <Button
+                  key={f}
+                  variant={sortField === f ? 'secondary' : 'outline'}
+                  size="sm"
+                  onClick={() => toggleSort(f)}
+                  endIcon={sortField === f ? <ArrowUpDown /> : undefined}
+                >
+                  {f.charAt(0).toUpperCase() + f.slice(1)}
+                </Button>
+              ))}
+            </CmdBar>
 
             <Card noPadding>
               {isLoading ? (
@@ -493,8 +522,18 @@ export function BillingPage() {
                                 </DropdownMenuItem>
                               )}
                               <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={() => sendWhatsApp.mutate(inv.id)}>
+                                <MessageSquare />Send on WhatsApp
+                              </DropdownMenuItem>
                               <DropdownMenuItem onSelect={() => setReceiptInv(inv)}>
                                 <Download />View / Print
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={() => setEditInvoice(inv)}>
+                                <Pencil />Edit invoice
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onSelect={() => setDeleteInvoice(inv)} destructive>
+                                <Trash2 />Delete invoice
                               </DropdownMenuItem>
                             </DropdownMenuContent>
                           </DropdownMenu>
@@ -545,12 +584,25 @@ export function BillingPage() {
         </TabsContent>
 
         <TabsContent value="by-client">
-          <ByClientView invoices={invoices} clients={clients} isLoading={isLoading} onViewInvoice={setReceiptInv} />
+          <ByClientView invoices={invoices} clients={clients} isLoading={isLoading}
+            onViewInvoice={setReceiptInv} onEdit={setEditInvoice} onDelete={setDeleteInvoice} />
         </TabsContent>
       </Tabs>
 
-      <CreateInvoiceDialog open={showCreate} onClose={() => setShowCreate(false)} />
+      <InvoiceFormDialog open={showCreate} onClose={() => setShowCreate(false)} />
+      <InvoiceFormDialog open={!!editInvoice} invoice={editInvoice} onClose={() => setEditInvoice(null)} />
       <CreateRecurringDialog open={showCreateRecurring} onClose={() => setShowCreateRecurring(false)} />
+
+      <ConfirmDialog
+        open={!!deleteInvoice}
+        onOpenChange={(o) => { if (!o) setDeleteInvoice(null); }}
+        title="Delete invoice?"
+        description={deleteInvoice ? `Invoice ${deleteInvoice.number} (₹${deleteInvoice.total.toLocaleString('en-IN')}) will be permanently deleted. This cannot be undone.` : ''}
+        confirmLabel="Delete"
+        destructive
+        loading={removeInvoice.isPending}
+        onConfirm={() => deleteInvoice && removeInvoice.mutate(deleteInvoice.id)}
+      />
 
       {receiptInv && (() => {
         const client = clients.find(c => c.id === receiptInv.client_id);
@@ -667,34 +719,58 @@ function RecurringRow({ rb }: { rb: RecurringBilling }) {
   );
 }
 
-/* ── Create Invoice Dialog ──────────────────────────────────────────── */
+/* ── Invoice Form Dialog (create + edit) ────────────────────────────── */
 
-function CreateInvoiceDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+function InvoiceFormDialog({ open, onClose, invoice }: { open: boolean; onClose: () => void; invoice?: Invoice | null }) {
   const queryClient = useQueryClient();
   const { data: clients = [] } = useQuery<Client[]>({ queryKey: ['clients'], queryFn: () => api.get('/clients') });
+  const isEdit = !!invoice;
   const [form, setForm] = useState({ client_id: '', number: '', description: '', quantity: 1, rate: 0, gst_rate: 18 });
+
+  // Prefill from the invoice when opening in edit mode; reset for create.
+  useEffect(() => {
+    if (!open) return;
+    if (invoice) {
+      const li = invoice.line_items?.[0] ?? { description: '', quantity: 1, rate: 0 };
+      const gstRate = invoice.subtotal > 0 ? Math.round((invoice.gst_amount / invoice.subtotal) * 100) : 18;
+      setForm({
+        client_id: invoice.client_id,
+        number: invoice.number,
+        description: (li.description as string) ?? '',
+        quantity: Number(li.quantity) || 1,
+        rate: Number(li.rate) || 0,
+        gst_rate: gstRate,
+      });
+    } else {
+      setForm({ client_id: '', number: '', description: '', quantity: 1, rate: 0, gst_rate: 18 });
+    }
+  }, [open, invoice]);
 
   const mutation = useMutation({
     mutationFn: () => {
-      const amount = form.quantity * form.rate;
-      const gst = amount * form.gst_rate / 100;
-      return api.post('/invoices', {
-        client_id: form.client_id, number: form.number,
+      const round2 = (n: number) => Math.round(n * 100) / 100;
+      const amount = round2(form.quantity * form.rate);
+      const gst = round2(amount * form.gst_rate / 100);
+      const payload = {
+        number: form.number,
         line_items: [{ description: form.description, quantity: form.quantity, rate: form.rate, amount }],
-        subtotal: amount, gst_amount: gst, total: amount + gst,
-        issued_on: new Date().toISOString().split('T')[0],
-      });
+        subtotal: amount, gst_amount: gst, total: round2(amount + gst),
+      };
+      return isEdit
+        ? api.patch(`/invoices/${invoice!.id}`, payload)
+        : api.post('/invoices', { ...payload, client_id: form.client_id, issued_on: new Date().toISOString().split('T')[0] });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
-      toast.success('Invoice created');
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      toast.success(isEdit ? 'Invoice updated' : 'Invoice created');
       onClose();
     },
-    onError: (err: unknown) => toast.error('Could not create invoice', { description: err instanceof Error ? err.message : undefined }),
+    onError: (err: unknown) => toast.error(isEdit ? 'Could not update invoice' : 'Could not create invoice', { description: err instanceof Error ? err.message : undefined }),
   });
 
   return (
-    <Dialog open={open} onOpenChange={onClose} title="Create Invoice" size="md">
+    <Dialog open={open} onOpenChange={onClose} title={isEdit ? 'Edit Invoice' : 'Create Invoice'} size="md">
       <form onSubmit={e => { e.preventDefault(); mutation.mutate(); }}>
         <Stack gap={4}>
           <Stack gap={1}>
@@ -704,7 +780,9 @@ function CreateInvoiceDialog({ open, onClose }: { open: boolean; onClose: () => 
               onChange={(v) => setForm({ ...form, client_id: v })}
               options={clients.map(c => ({ value: c.id, label: c.name }))}
               placeholder="Select client"
+              disabled={isEdit}
             />
+            {isEdit && <SummaryMuted style={{ fontSize: 11 }}>Client can’t be changed on an existing invoice.</SummaryMuted>}
           </Stack>
 
           <Stack gap={1}>
@@ -751,7 +829,9 @@ function CreateInvoiceDialog({ open, onClose }: { open: boolean; onClose: () => 
 
           <Stack direction="row" justify="end" gap={2}>
             <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-            <Button type="submit" loading={mutation.isPending} disabled={!form.client_id}>Create Invoice</Button>
+            <Button type="submit" loading={mutation.isPending} disabled={!form.client_id || !form.number}>
+              {isEdit ? 'Save changes' : 'Create Invoice'}
+            </Button>
           </Stack>
         </Stack>
       </form>
@@ -825,100 +905,85 @@ function CreateRecurringDialog({ open, onClose }: { open: boolean; onClose: () =
   );
 }
 
-/* ── By-Client Consolidated View ────────────────────────────────────── */
+/* ── By-Client Consolidated View (master-detail tracker) ────────────────── */
 
-const ClientCard = styled.div`
-  background: ${({ theme }) => theme.color.card};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  overflow: hidden;
-`;
+/* Invoice status → collapsible group config for the By-Client tracker. */
+interface InvGroup { key: string; label: string; hue: string; Icon: React.ElementType; match: (s: string) => boolean }
+const INV_GROUPS: InvGroup[] = [
+  { key: 'overdue', label: 'Overdue',     hue: 'var(--ledgr-destructive)',        Icon: AlertCircle,   match: s => s === 'overdue' },
+  { key: 'sent',    label: 'Outstanding', hue: 'var(--ledgr-warning)',            Icon: Clock,         match: s => s === 'sent' },
+  { key: 'draft',   label: 'Draft',       hue: 'var(--ledgr-muted-foreground)',   Icon: FileText,      match: s => s === 'draft' },
+  { key: 'paid',    label: 'Paid',        hue: 'var(--ledgr-success)',            Icon: CheckCircle2,  match: s => s === 'paid' },
+];
 
-const ClientCardHeader = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  background: ${({ theme }) => theme.color.muted + '40'};
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  gap: ${({ theme }) => theme.spacing[3]};
-  flex-wrap: wrap;
-`;
-
-const ClientCardName = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-`;
-
-const ClientKpiRow = styled.div`
-  display: flex;
-  gap: ${({ theme }) => theme.spacing[4]};
-  flex-wrap: wrap;
-`;
-
-const ClientKpi = styled.div<{ $tone?: 'success' | 'warning' | 'destructive' }>`
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 80px;
-`;
-
-const KpiVal = styled.span<{ $tone?: 'success' | 'warning' | 'destructive' }>`
-  font-size: ${({ theme }) => theme.typography.fontSize.sm};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  font-variant-numeric: tabular-nums;
-  color: ${({ theme, $tone }) =>
-    $tone === 'success' ? theme.color.success :
-    $tone === 'warning' ? theme.color.warning :
-    $tone === 'destructive' ? theme.color.destructive :
-    theme.color.foreground};
-`;
-
-const KpiLbl = styled.span`
-  font-size: 10px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-`;
-
-const ClientProgress = styled.div`
-  height: 3px;
-  background: ${({ theme }) => theme.color.muted};
-  border-radius: ${({ theme }) => theme.radii.full};
-  overflow: hidden;
-  width: 80px;
-`;
-
-const ClientProgressFill = styled.div<{ $pct: number }>`
-  height: 100%;
-  width: ${({ $pct }) => Math.min($pct, 100)}%;
-  background: ${({ theme, $pct }) => $pct === 100 ? theme.color.success : theme.color.primary};
-  border-radius: ${({ theme }) => theme.radii.full};
-`;
-
-const ClientInvoiceRow = styled.div`
-  display: grid;
-  grid-template-columns: 1fr 1fr auto auto 80px;
-  gap: ${({ theme }) => theme.spacing[3]};
-  align-items: center;
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-  font-size: ${({ theme }) => theme.typography.fontSize.sm};
-
-  &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
-`;
+function BillingInvoiceGroup({
+  group, items, defaultOpen, onView, onMarkPaid, onEdit, onDelete,
+}: {
+  group: InvGroup;
+  items: Invoice[];
+  defaultOpen: boolean;
+  onView: (inv: Invoice) => void;
+  onMarkPaid: (id: string) => void;
+  onEdit: (inv: Invoice) => void;
+  onDelete: (inv: Invoice) => void;
+}) {
+  const [open, setOpen] = useState(defaultOpen);
+  const sum = items.reduce((s, i) => s + i.total, 0);
+  return (
+    <MDGroup>
+      <MDGroupHeader $hue={group.hue} type="button" onClick={() => setOpen(o => !o)}>
+        <div className="g-icon"><group.Icon /></div>
+        <span className="g-label">{group.label}</span>
+        <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>
+          {items.length} · ₹{sum.toLocaleString('en-IN')}
+        </span>
+        {open ? <ChevronDown className="chevron" /> : <ChevronRight className="chevron" />}
+      </MDGroupHeader>
+      {open && items.map(inv => (
+        <MDItemRow key={inv.id}>
+          <span style={{ fontFamily: 'var(--ledgr-font-mono)', fontSize: 12, fontWeight: 600, flexShrink: 0 }}>{inv.number}</span>
+          <div className="grow">
+            <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
+              {inv.issued_on || '—'}{inv.due_on ? ` · due ${inv.due_on}` : ''}
+            </span>
+          </div>
+          <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>₹{inv.total.toLocaleString('en-IN')}</span>
+          <Tooltip content="View invoice">
+            <IconBtn type="button" onClick={() => onView(inv)} style={{ padding: 4 }}><Eye style={{ width: 13, height: 13 }} /></IconBtn>
+          </Tooltip>
+          {inv.status !== 'paid' && (
+            <Tooltip content="Mark as paid (cash/manual)">
+              <IconBtn type="button" onClick={() => onMarkPaid(inv.id)} style={{ padding: 4, color: 'var(--ledgr-success)' }}>
+                <CheckCircle2 style={{ width: 13, height: 13 }} />
+              </IconBtn>
+            </Tooltip>
+          )}
+          <Tooltip content="Edit invoice">
+            <IconBtn type="button" onClick={() => onEdit(inv)} style={{ padding: 4 }}><Pencil style={{ width: 13, height: 13 }} /></IconBtn>
+          </Tooltip>
+          <Tooltip content="Delete invoice">
+            <IconBtn type="button" onClick={() => onDelete(inv)} style={{ padding: 4, color: 'var(--ledgr-destructive)' }}><Trash2 style={{ width: 13, height: 13 }} /></IconBtn>
+          </Tooltip>
+        </MDItemRow>
+      ))}
+    </MDGroup>
+  );
+}
 
 function ByClientView({
   invoices,
   clients,
   isLoading,
   onViewInvoice,
+  onEdit,
+  onDelete,
 }: {
   invoices: Invoice[];
   clients: Client[];
   isLoading: boolean;
   onViewInvoice: (inv: Invoice) => void;
+  onEdit: (inv: Invoice) => void;
+  onDelete: (inv: Invoice) => void;
 }) {
   const queryClient = useQueryClient();
 
@@ -946,6 +1011,18 @@ function ByClientView({
       return outB - outA;
     });
   }, [invoices]);
+
+  const [search, setSearch] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+
+  const filteredClients = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return q ? byClient.filter(c => c.name.toLowerCase().includes(q)) : byClient;
+  }, [byClient, search]);
+
+  // Default the right panel to the most-urgent client once data arrives.
+  const effectiveSelectedId = selectedClientId ?? filteredClients[0]?.clientId ?? null;
+  const selected = byClient.find(c => c.clientId === effectiveSelectedId) ?? null;
 
   // Build the consolidated outstanding reminder + send via WhatsApp (or copy as fallback)
   const sendPaymentReminder = (clientId: string, name: string, clientInvs: Invoice[], outstanding: number) => {
@@ -982,110 +1059,100 @@ function ByClientView({
     );
   }
 
+  const sel = selected;
+  const selInvs = sel?.invoices ?? [];
+  const sTotal = selInvs.reduce((s, i) => s + i.total, 0);
+  const sPaid = selInvs.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
+  const sOut = selInvs.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
+  const sOverdue = selInvs.filter(i => i.status === 'overdue').length;
+  const sPct = sTotal > 0 ? Math.round((sPaid / sTotal) * 100) : 0;
+
   return (
-    <Stack gap={4} style={{ paddingTop: 8 }}>
-      <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>
-        {byClient.length} clients · sorted by outstanding amount
-      </p>
-      {byClient.map(({ clientId, name, invoices: clientInvs }) => {
-        const total = clientInvs.reduce((s, i) => s + i.total, 0);
-        const paid = clientInvs.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
-        const outstanding = clientInvs.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
-        const overdueCount = clientInvs.filter(i => i.status === 'overdue').length;
-        const collPct = total > 0 ? Math.round((paid / total) * 100) : 0;
-
-        return (
-          <ClientCard key={clientId}>
-            <ClientCardHeader>
-              <div>
-                <ClientCardName>{name}</ClientCardName>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
-                  {clientInvs.length} invoice{clientInvs.length !== 1 ? 's' : ''}
-                </p>
-              </div>
-
-              <ClientKpiRow>
-                <ClientKpi>
-                  <KpiVal>₹{total.toLocaleString('en-IN')}</KpiVal>
-                  <KpiLbl>Total Billed</KpiLbl>
-                </ClientKpi>
-                <ClientKpi>
-                  <KpiVal $tone="success">₹{paid.toLocaleString('en-IN')}</KpiVal>
-                  <KpiLbl>Collected</KpiLbl>
-                </ClientKpi>
-                <ClientKpi>
-                  <KpiVal $tone={outstanding > 0 ? 'warning' : 'success'}>
-                    ₹{outstanding.toLocaleString('en-IN')}
-                  </KpiVal>
-                  <KpiLbl>Outstanding</KpiLbl>
-                </ClientKpi>
-                {overdueCount > 0 && (
-                  <ClientKpi>
-                    <KpiVal $tone="destructive">{overdueCount}</KpiVal>
-                    <KpiLbl>Overdue</KpiLbl>
-                  </ClientKpi>
-                )}
-                <ClientKpi>
-                  <Stack direction="row" align="center" gap={1}>
-                    <KpiVal>{collPct}%</KpiVal>
-                  </Stack>
-                  <ClientProgress><ClientProgressFill $pct={collPct} /></ClientProgress>
-                  <KpiLbl>Collected</KpiLbl>
-                </ClientKpi>
-              </ClientKpiRow>
-
-              {outstanding > 0 && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  startIcon={<Send style={{ width: 13, height: 13 }} />}
-                  onClick={() => sendPaymentReminder(clientId, name, clientInvs, outstanding)}
-                >
-                  Send Reminder
-                </Button>
-              )}
-            </ClientCardHeader>
-
-            {/* Invoice rows */}
-            {clientInvs.sort((a, b) => (b.issued_on || '') > (a.issued_on || '') ? 1 : -1).map(inv => {
-              const tone = STATUS_TONE[inv.status] || 'neutral';
-              const StatusIcon = STATUS_ICONS[inv.status] || FileText;
+    <div style={{ paddingTop: 8 }}>
+      <MDShell>
+        {/* Left — client list, sorted by outstanding */}
+        <MDLeft>
+          <MDLeftTop>
+            <MDLeftTitle>Clients · {byClient.length}</MDLeftTitle>
+            <MDSearchWrap>
+              <Search className="s" />
+              <Input placeholder="Search clients…" value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 30, fontSize: 13 }} />
+            </MDSearchWrap>
+          </MDLeftTop>
+          <MDList>
+            {filteredClients.length === 0 ? (
+              <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--ledgr-muted-foreground)', fontSize: 13 }}>No clients match.</div>
+            ) : filteredClients.map(c => {
+              const out = c.invoices.filter(i => ['sent', 'overdue'].includes(i.status)).reduce((s, i) => s + i.total, 0);
+              const od = c.invoices.some(i => i.status === 'overdue');
               return (
-                <ClientInvoiceRow key={inv.id}>
-                  <Stack direction="row" align="center" gap={2}>
-                    <StatusIconBox $tone={tone} style={{ width: 24, height: 24 }}>
-                      <StatusIcon style={{ width: 12, height: 12 }} />
-                    </StatusIconBox>
-                    <span style={{ fontFamily: 'var(--ledgr-font-mono)', fontSize: 12 }}>{inv.number}</span>
-                  </Stack>
-                  <span style={{ color: 'var(--ledgr-muted-foreground)', fontSize: 12 }}>{inv.issued_on || '—'}</span>
-                  <Badge tone={tone} size="sm">{inv.status}</Badge>
-                  <span style={{ fontWeight: 600, textAlign: 'right' }}>₹{inv.total.toLocaleString('en-IN')}</span>
-                  <Stack direction="row" gap={1} justify="end">
-                    <Tooltip content="View invoice">
-                      <IconBtn type="button" onClick={() => onViewInvoice(inv)} style={{ padding: 4 }}>
-                        <Eye style={{ width: 13, height: 13 }} />
-                      </IconBtn>
-                    </Tooltip>
-                    {inv.status !== 'paid' && (
-                      <Tooltip content="Mark as Paid (cash/manual)">
-                        <IconBtn
-                          type="button"
-                          onClick={() => updateStatus.mutate({ id: inv.id, status: 'paid' })}
-                          style={{ padding: 4, color: 'var(--ledgr-success)' }}
-                        >
-                          <CheckCircle2 style={{ width: 13, height: 13 }} />
-                        </IconBtn>
-                      </Tooltip>
-                    )}
-                  </Stack>
-                </ClientInvoiceRow>
+                <MDRow key={c.clientId} $selected={c.clientId === effectiveSelectedId} onClick={() => setSelectedClientId(c.clientId)}>
+                  <MDAvatar>{c.name.charAt(0).toUpperCase()}</MDAvatar>
+                  <MDRowInfo>
+                    <MDRowName>{c.name}</MDRowName>
+                    <MDRowMeta>{c.invoices.length} invoice{c.invoices.length !== 1 ? 's' : ''}</MDRowMeta>
+                  </MDRowInfo>
+                  <MDRowBadge $tone={out === 0 ? 'success' : od ? 'destructive' : 'warning'}>
+                    {out === 0 ? '✓ Paid up' : `₹${out.toLocaleString('en-IN')}`}
+                  </MDRowBadge>
+                </MDRow>
               );
             })}
-          </ClientCard>
-        );
-      })}
-    </Stack>
+          </MDList>
+        </MDLeft>
+
+        {/* Right — selected client's invoices, grouped by status */}
+        <MDRight>
+          {!sel ? (
+            <MDEmptyRight>
+              <EmptyState icon={<CircleDollarSign />} title="Select a client" description="Choose a client to see their invoices and collection status." />
+            </MDEmptyRight>
+          ) : (
+            <>
+              <MDRightHeader>
+                <Stack direction="row" align="start" justify="between" gap={3}>
+                  <div>
+                    <MDRightTitle>{sel.name}</MDRightTitle>
+                    <MDStatRow style={{ marginTop: 6 }}>
+                      <MDStatPill $tone="muted"><CircleDollarSign /> ₹{sTotal.toLocaleString('en-IN')} billed</MDStatPill>
+                      <MDStatPill $tone="success"><CheckCircle2 /> ₹{sPaid.toLocaleString('en-IN')} collected</MDStatPill>
+                      <MDStatPill $tone={sOut > 0 ? 'warning' : 'success'}><Clock /> ₹{sOut.toLocaleString('en-IN')} outstanding</MDStatPill>
+                      {sOverdue > 0 && <MDStatPill $tone="destructive"><AlertCircle /> {sOverdue} overdue</MDStatPill>}
+                      <MDStatPill $tone="info"><TrendingUp /> {sPct}% collected</MDStatPill>
+                    </MDStatRow>
+                  </div>
+                  {sOut > 0 && (
+                    <Button size="sm" startIcon={<Send style={{ width: 13, height: 13 }} />}
+                      onClick={() => sendPaymentReminder(sel.clientId, sel.name, selInvs, sOut)}>
+                      Send reminder
+                    </Button>
+                  )}
+                </Stack>
+              </MDRightHeader>
+
+              <MDRightBody>
+                {INV_GROUPS.map(g => {
+                  const items = selInvs.filter(i => g.match(i.status)).sort((a, b) => (b.issued_on || '') > (a.issued_on || '') ? 1 : -1);
+                  if (items.length === 0) return null;
+                  return (
+                    <BillingInvoiceGroup
+                      key={g.key}
+                      group={g}
+                      items={items}
+                      defaultOpen={g.key !== 'paid'}
+                      onView={onViewInvoice}
+                      onMarkPaid={(id) => updateStatus.mutate({ id, status: 'paid' })}
+                      onEdit={onEdit}
+                      onDelete={onDelete}
+                    />
+                  );
+                })}
+              </MDRightBody>
+            </>
+          )}
+        </MDRight>
+      </MDShell>
+    </div>
   );
 }
 

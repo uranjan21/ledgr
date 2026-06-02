@@ -5,7 +5,12 @@ Spins up an in-memory SQLite database (shared across connections via StaticPool)
 creates all tables, seeds a firm + owner user, and overrides the app's
 get_session dependency so requests hit the test DB instead of the real one.
 """
+import os
 import uuid
+
+# Disable the auth rate limiter for the test suite (many logins in one process).
+# Must be set before app/config import so RateLimiter picks it up.
+os.environ.setdefault("AUTH_RATE_LIMIT_PER_MIN", "100000")
 
 import pytest
 import pytest_asyncio
@@ -24,7 +29,7 @@ from app.models import (  # noqa: F401
     firm, user, client, compliance, task, project,
     document, invoice, timeline, note, audit_log, ai_interaction, salary, client_message,
     gst_filing, recurring_billing, communication_log, reminder_template, cycle_document_link,
-    office, task_template, automation_rule, reminder_config,
+    office, task_template, automation_rule, reminder_config, whatsapp,
 )
 from app.models.firm import Firm
 from app.models.user import User

@@ -3,7 +3,7 @@
  * No Tailwind, no shadcn. Every visual decision flows through the theme.
  */
 import { useState, useCallback } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import styled from 'styled-components';
 import {
@@ -826,7 +826,16 @@ function RegisterForm() {
 /* ── Page ───────────────────────────────────────────────────────────── */
 
 export function LoginPage() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  // The URL is the single source of truth for which tab is shown, so the address
+  // bar and the form never disagree:
+  //   /login                -> Sign In
+  //   /login?mode=register  -> Create Account  (landing "Start free" links here)
+  // Tab clicks update the query param (replace, so back-button isn't polluted),
+  // which re-derives `mode` — no stale state when navigating within the SPA.
+  const [params, setParams] = useSearchParams();
+  const mode: 'login' | 'register' = params.get('mode') === 'register' ? 'register' : 'login';
+  const setMode = (next: 'login' | 'register') =>
+    setParams(next === 'register' ? { mode: 'register' } : {}, { replace: true });
 
   return (
     <Page>

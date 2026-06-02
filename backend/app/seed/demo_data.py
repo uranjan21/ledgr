@@ -56,6 +56,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         membership_no="123456",
         gstin="29AABCS1234A1Z5",
         address="101 MG Road, Bengaluru 560001",
+        upi_id="sharma.associates@okaxis",
+        phone="+91 80 4123 5678",
     )
     session.add(firm)
     await session.flush()
@@ -1026,10 +1028,53 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     session.add_all(audit_entries)
     await session.commit()
 
+    # ── WhatsApp integration: config + review queue + conversation ───────────
+    from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage
+
+    session.add(WhatsAppConfig(
+        firm_id=firm.id, enabled=True, provider="mock",
+        business_number="+91 80 4123 5678", auto_send_reminders=True,
+    ))
+
+    wa_samples = [
+        (client_objs[0], "Sales_Register_May2026.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pending", None),
+        (client_objs[0], "Purchase_Register_May2026.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "pending", None),
+        (client_objs[1], "Bank_Statement_Apr2026.pdf", "application/pdf", "pending", None),
+        (client_objs[4], "Expense_Bills_Q1.pdf", "application/pdf", "accepted", None),
+        (client_objs[9], "GST_Invoice_scan.jpg", "image/jpeg", "rejected", "Blurry scan — please re-send a clear photo of the full invoice."),
+    ]
+    wa_messages = []
+    for cl, fname, mime, rstatus, reason in wa_samples:
+        d = Document(
+            firm_id=firm.id, client_id=cl.id, filename=fname,
+            storage_path=f"local/{firm.id}/{cl.id}/seed_{fname}", mime_type=mime,
+            size=random.randint(45_000, 240_000), source="whatsapp",
+            review_status=rstatus, review_reason=reason,
+            wa_message_id=f"seed-in-{uuid4().hex[:10]}",
+            created_at=_utc(days_ago=random.randint(0, 3), hours_ago=random.randint(0, 12)),
+        )
+        session.add(d)
+        await session.flush()
+        wa_messages.append(WhatsAppMessage(
+            firm_id=firm.id, client_id=cl.id, direction="inbound", wa_message_id=d.wa_message_id,
+            from_number=cl.mobile, msg_type="document", body=None, document_id=d.id,
+            status="received", created_at=d.created_at,
+        ))
+        if rstatus == "rejected":
+            wa_messages.append(WhatsAppMessage(
+                firm_id=firm.id, client_id=cl.id, direction="outbound", wa_message_id=f"seed-out-{uuid4().hex[:10]}",
+                to_number=cl.mobile, msg_type="text",
+                body=f"❌ Document {fname} could not be accepted.\n\nReason: {reason}\n\nPlease re-share the corrected document. — verified by your CA",
+                status="sent", created_at=_utc(days_ago=0, hours_ago=2),
+            ))
+    session.add_all(wa_messages)
+    await session.commit()
+
     return {
         "status": "seeded",
         "firm_id": str(firm.id),
         "login": {"email": DEMO_EMAIL, "password": DEMO_PASSWORD},
+        "whatsapp_docs_created": len(wa_samples),
         "clients_created": len(client_objs),
         "projects_created": 4,
         "tasks_created": len(tasks_data),

@@ -709,7 +709,7 @@ function OwnerDashboard() {
             <WorkCellLabel>Active clients</WorkCellLabel>
           </WorkCellText>
         </WorkCell>
-        <WorkCell>
+        <WorkCell as="a" href="/documents" style={{ textDecoration: 'none', cursor: 'pointer' }}>
           <WorkIcon $tone={stats.documents_pending_review > 0 ? 'warning' : 'success'}><FileText /></WorkIcon>
           <WorkCellText>
             <WorkCellValue>{stats.documents_pending_review}</WorkCellValue>

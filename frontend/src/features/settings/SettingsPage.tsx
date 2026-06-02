@@ -3,7 +3,7 @@
  * 7 tabs: Firm / Team / Templates / Reminders / Automation / Offices / Data / Audit
  */
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
@@ -15,12 +15,13 @@ import {
 } from '@ledgr/ui';
 import {
   AlertTriangle, Download, Archive, Trash2, Shield, LayoutTemplate,
-  Plus, Pencil, Trash, Bell, Zap, ChevronRight, Building2, MapPin, Phone, Hash, Clock, Tag,
+  Plus, Pencil, Trash, Bell, Zap, ChevronRight, Building2, MapPin, Phone, Hash, Clock, Tag, MessageSquare,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { PRIORITY_EDIT_OPTIONS } from '@/lib/selectIcons';
 import type { Firm, Client, AuditLogEntry } from '@/types';
 import { useAuth } from '@/lib/auth';
+import { WhatsAppSettings } from './WhatsAppSettings';
 
 /* ── Shell ──────────────────────────────────────────────────────────── */
 
@@ -206,6 +207,11 @@ const TogglePill = styled.div`
 
 export function SettingsPage() {
   const { role } = useAuth();
+  // Deep-linkable tabs (e.g. /settings?tab=whatsapp from the WhatsApp Hub).
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') || 'firm';
+  const setTab = (v: string) => setParams(v === 'firm' ? {} : { tab: v }, { replace: true });
+
   return (
     <Shell>
       <PageHeader
@@ -215,13 +221,14 @@ export function SettingsPage() {
         subtitle="Manage your firm, team, templates and automations"
       />
 
-      <Tabs defaultValue="firm" variant="underline">
+      <Tabs value={tab} onValueChange={setTab} variant="underline">
         <TabsList>
           <TabsTrigger value="firm">Firm Profile</TabsTrigger>
           <TabsTrigger value="staff">Team</TabsTrigger>
           <TabsTrigger value="templates"><LayoutTemplate style={{ width: 14, height: 14 }} />Templates</TabsTrigger>
           <TabsTrigger value="reminders"><Bell style={{ width: 14, height: 14 }} />Reminders</TabsTrigger>
           <TabsTrigger value="automation"><Zap style={{ width: 14, height: 14 }} />Automation</TabsTrigger>
+          <TabsTrigger value="whatsapp"><MessageSquare style={{ width: 14, height: 14 }} />WhatsApp</TabsTrigger>
           {role === 'owner' && <TabsTrigger value="offices"><Building2 style={{ width: 14, height: 14 }} />Offices</TabsTrigger>}
           <TabsTrigger value="data">Data</TabsTrigger>
           {role === 'owner' && <TabsTrigger value="audit">Audit Log</TabsTrigger>}
@@ -232,6 +239,7 @@ export function SettingsPage() {
         <TabsContent value="templates"><TaskTemplatesSettings /></TabsContent>
         <TabsContent value="reminders"><ReminderSettings /></TabsContent>
         <TabsContent value="automation"><AutomationSettings /></TabsContent>
+        <TabsContent value="whatsapp"><WhatsAppSettings /></TabsContent>
         {role === 'owner' && <TabsContent value="offices"><OfficesSettings /></TabsContent>}
         <TabsContent value="data"><DataManagement /></TabsContent>
         {role === 'owner' && <TabsContent value="audit"><AuditLogView /></TabsContent>}

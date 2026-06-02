@@ -24,6 +24,14 @@ class Document(SQLModel, table=True):
     extracted_fields: dict[str, Any] | None = Field(default=None, sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
     ai_analyzed_at: datetime | None = Field(default=None)
 
+    # Source + review workflow (WhatsApp-received docs need CA accept/reject)
+    source: str = Field(default="manual", max_length=20)           # manual | portal | whatsapp
+    review_status: str = Field(default="accepted", max_length=20)  # pending | accepted | rejected
+    review_reason: str | None = Field(default=None)
+    reviewed_by: uuid.UUID | None = Field(default=None, foreign_key="users.id")
+    reviewed_at: datetime | None = Field(default=None)
+    wa_message_id: str | None = Field(default=None, max_length=128, index=True)
+
     # Permissions / tracking
     uploaded_by: uuid.UUID | None = Field(default=None, foreign_key="users.id")
     last_edited_by: uuid.UUID | None = Field(default=None, foreign_key="users.id")

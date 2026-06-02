@@ -25,6 +25,7 @@ class InvoiceCreate(BaseModel):
 
 
 class InvoiceUpdate(BaseModel):
+    number: str | None = None
     line_items: list[dict[str, Any]] | None = None
     subtotal: float | None = None
     gst_amount: float | None = None

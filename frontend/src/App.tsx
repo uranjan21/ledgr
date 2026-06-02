@@ -20,6 +20,7 @@ const ClientsPage      = lazy(() => named(import('@/features/clients/ClientsPage
 const ClientDetailPage = lazy(() => named(import('@/features/clients/ClientDetailPage'), 'ClientDetailPage'));
 const CompliancePage   = lazy(() => named(import('@/features/compliance/CompliancePage'), 'CompliancePage'));
 const DocumentsPage    = lazy(() => named(import('@/features/documents/DocumentsPage'), 'DocumentsPage'));
+const WhatsAppPage     = lazy(() => named(import('@/features/whatsapp/WhatsAppPage'), 'WhatsAppPage'));
 const BillingPage      = lazy(() => named(import('@/features/billing/BillingPage'), 'BillingPage'));
 const SettingsPage     = lazy(() => named(import('@/features/settings/SettingsPage'), 'SettingsPage'));
 const PrivacyPage      = lazy(() => named(import('@/features/legal/PrivacyPage'), 'PrivacyPage'));
@@ -27,6 +28,7 @@ const SupportPage      = lazy(() => named(import('@/features/support/SupportPage
 const GuidePage        = lazy(() => named(import('@/features/guide/GuidePage'), 'GuidePage'));
 const AboutPage        = lazy(() => named(import('@/features/about/AboutPage'), 'AboutPage'));
 const FilingHubPage    = lazy(() => named(import('@/features/filing/FilingHubPage'), 'FilingHubPage'));
+const LandingPage      = lazy(() => named(import('@/features/landing/LandingPage'), 'LandingPage'));
 const ClientPortalPage = lazy(() => named(import('@/features/clients/ClientPortalPage'), 'ClientPortalPage'));
 const ComingSoonPage   = lazy(() => named(import('@/features/coming-soon/ComingSoonPage'), 'ComingSoonPage'));
 const NotFoundPage     = lazy(() => named(import('@/features/misc/NotFoundPage'), 'NotFoundPage'));
@@ -42,7 +44,18 @@ function RouteFallback() {
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { isAuthenticated } = useAuth();
-  return isAuthenticated ? <>{children}</> : <Navigate to="/login" replace />;
+  // Logged-out visitors to the app are sent to the marketing landing, not the
+  // login wall — so first-time visitors learn what Ledgr is before signing up.
+  return isAuthenticated ? <>{children}</> : <Navigate to="/welcome" replace />;
+}
+
+/**
+ * Public marketing landing. Authenticated users never see it — they're bounced
+ * straight to the dashboard, so regulars aren't forced through marketing.
+ */
+function WelcomeRoute() {
+  const { isAuthenticated } = useAuth();
+  return isAuthenticated ? <Navigate to="/" replace /> : <LandingPage />;
 }
 
 /**
@@ -84,6 +97,7 @@ export default function App() {
           <Suspense fallback={<RouteFallback />}>
           <Routes>
           {/* Public routes */}
+          <Route path="/welcome" element={<WelcomeRoute />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/privacy" element={<PrivacyPage />} />
           <Route path="/portal/:id" element={<ClientPortalPage />} />
@@ -102,6 +116,7 @@ export default function App() {
             <Route path="/compliance" element={<CompliancePage />} />
             {/* ── Phase 1 — Core Filing Workflow ── */}
             <Route path="/documents" element={<DocumentsPage />} />
+            <Route path="/whatsapp" element={<WhatsAppPage />} />
             <Route path="/filing" element={<FilingHubPage />} />
 
             <Route path="/billing" element={<BillingPage />} />

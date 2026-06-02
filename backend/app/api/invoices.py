@@ -5,13 +5,19 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from pydantic import BaseModel
+
 from app.core.database import get_session
-from app.core.deps import get_firm_id
+from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
 from app.models.firm import Firm
 from app.models.invoice import Invoice
 from app.models.timeline import TimelineEntry
+from app.models.user import User
+from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage
 from app.schemas.invoice import InvoiceCreate, InvoiceRead, InvoiceUpdate
+from app.services.payments import build_upi_link
+from app.services.whatsapp import get_provider
 
 router = APIRouter(prefix="/invoices", tags=["invoices"])
 
@@ -108,6 +114,14 @@ async def create_invoice(
     if not client or client.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Client not found")
 
+    # Invoice numbers must be unique within a firm (accounting integrity).
+    if body.number:
+        dup = await session.execute(
+            select(Invoice.id).where(Invoice.firm_id == firm_id, Invoice.number == body.number)
+        )
+        if dup.first() is not None:
+            raise HTTPException(status_code=409, detail=f"Invoice number '{body.number}' already exists.")
+
     invoice = Invoice(firm_id=firm_id, **body.model_dump())
     session.add(invoice)
     await session.flush()
@@ -136,6 +150,16 @@ async def update_invoice(
     if not invoice or invoice.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Invoice not found")
 
+    # Editing the number must preserve firm-wide uniqueness.
+    if body.number is not None and body.number != invoice.number:
+        dup = await session.execute(
+            select(Invoice.id).where(
+                Invoice.firm_id == firm_id, Invoice.number == body.number, Invoice.id != invoice_id
+            )
+        )
+        if dup.first() is not None:
+            raise HTTPException(status_code=409, detail=f"Invoice number '{body.number}' already exists.")
+
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(invoice, field, value)
 
@@ -144,6 +168,33 @@ async def update_invoice(
     await session.refresh(invoice)
     client = await session.get(Client, invoice.client_id)
     return InvoiceRead(**invoice.model_dump(), client_name=client.name if client else None)
+
+
+@router.delete("/{invoice_id}", status_code=204)
+async def delete_invoice(
+    invoice_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Permanently delete an invoice (tenant-scoped). Drops its timeline entries too."""
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    # Remove related timeline entries so the audit trail isn't left dangling.
+    refs = await session.execute(
+        select(TimelineEntry).where(
+            TimelineEntry.firm_id == firm_id,
+            TimelineEntry.entry_type == "invoice",
+            TimelineEntry.ref_id == invoice_id,
+        )
+    )
+    for entry in refs.scalars().all():
+        await session.delete(entry)
+
+    await session.delete(invoice)
+    await session.commit()
+    return Response(status_code=204)
 
 
 @router.get("/{invoice_id}/pdf")
@@ -239,3 +290,54 @@ async def export_invoice_pdf(
         media_type="application/pdf",
         headers={"Content-Disposition": f'attachment; filename="{invoice.number}.pdf"'},
     )
+
+
+class SendWhatsAppResult(BaseModel):
+    status: str
+    upi_link: str | None = None
+
+
+@router.post("/{invoice_id}/send-whatsapp", response_model=SendWhatsAppResult)
+async def send_invoice_whatsapp(
+    invoice_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    _user: User = Depends(get_current_user),
+):
+    """Send the invoice (amount + UPI pay link) to the client's WhatsApp."""
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    client = await session.get(Client, invoice.client_id)
+    to = (client.mobile or client.phone) if client else None
+    if not to:
+        raise HTTPException(status_code=422, detail="Client has no WhatsApp/phone number on file.")
+
+    firm = await session.get(Firm, firm_id)
+    upi_link = build_upi_link(firm.upi_id, firm.name, invoice.total, f"Invoice {invoice.number}") if firm and firm.upi_id else None
+
+    lines = [
+        f"🧾 *Invoice {invoice.number}* from {firm.name if firm else 'your CA'}",
+        f"Amount due: ₹{invoice.total:,.2f}",
+    ]
+    if invoice.issued_on:
+        lines.append(f"Issued: {invoice.issued_on}")
+    if upi_link:
+        lines.append(f"\nPay instantly via UPI:\n{upi_link}")
+    text = "\n".join(lines)
+
+    cfg = (await session.execute(select(WhatsAppConfig).where(WhatsAppConfig.firm_id == firm_id))).scalar_one_or_none()
+    provider = get_provider(cfg)
+    result = await provider.send_text(to, text)
+
+    session.add(WhatsAppMessage(
+        firm_id=firm_id, client_id=invoice.client_id, direction="outbound",
+        wa_message_id=result.message_id, to_number=to, msg_type="text",
+        body=text, status=result.status, error=result.error,
+    ))
+    # Move a draft invoice to "sent" once delivered.
+    if invoice.status == "draft" and result.status != "failed":
+        invoice.status = "sent"
+        session.add(invoice)
+    await session.commit()
+    return SendWhatsAppResult(status=result.status, upi_link=upi_link)

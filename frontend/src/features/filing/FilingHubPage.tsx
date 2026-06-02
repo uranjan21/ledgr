@@ -26,7 +26,7 @@ import {
   CheckCircle2, AlertCircle, Send as SendIcon,
   ShieldCheck, Loader2, XCircle, Lock,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
-  ChevronDown, Calendar, Check,
+  ChevronDown, Calendar, Check, Info,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
@@ -604,54 +604,47 @@ const TableScroll = styled.div`
 const GST_COLS  = '28px 1.7fr 84px 128px 140px 150px 76px 132px';
 const COMP_COLS = '28px 1.7fr 150px 120px 150px 150px';
 
-/* Shared full-height column-divider recipe — lines run the full cell height,
-   sit centred in the inter-column gap, and stay aligned header↔body. */
-const columnDividers = css`
+/* Clean cell reset (matches Billing's airy table — hairline row separators,
+   no vertical column rules). Cells centre their content vertically. */
+const cellReset = css`
   & > * { display: flex; align-items: center; min-width: 0; }
-  & > *:nth-child(n + 3) { position: relative; }
-  & > *:nth-child(n + 3)::before {
-    content: '';
-    position: absolute;
-    left: calc(${({ theme }) => theme.spacing[3]} * -0.5);
-    top: 0;
-    bottom: 0;
-    width: 1px;
-    background: ${({ theme }) => theme.color.border};
-  }
 `;
 
+/* Shared table-header treatment (kept identical to Billing):
+   subtle muted band + uppercase micro-label, matching the app's eyebrow style. */
 const TableHeader = styled.div<{ $cols: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[3]};
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  align-items: stretch;
-  background: ${({ theme }) => theme.color.card};
+  align-items: center;
+  background: ${({ theme }) => theme.color.muted + '55'};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-size: 11px;
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: ${({ theme }) => theme.color.mutedForeground};
   /* GST table: 738px fixed cols + 7×12px gaps + 200px client = ~1022px
      COMP table: 598px fixed cols + 5×12px gaps + 200px client = ~858px
      Passed via $cols prop context; use a generous safe floor so fr cols get space. */
   min-width: ${({ $cols }) => $cols === '28px 1.7fr 84px 128px 140px 150px 76px 132px' ? '1020px' : '860px'};
 
-  ${columnDividers}
+  ${cellReset}
 `;
 
 const TableRow = styled.div<{ $selected: boolean; $cols: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[4]}`};
-  align-items: stretch;      /* full-height cells so column dividers span the row */
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: center;
   border-top: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
   min-width: ${({ $cols }) => $cols === '28px 1.7fr 84px 128px 140px 150px 76px 132px' ? '1020px' : '860px'};
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
-  ${columnDividers}
+  ${cellReset}
 
   &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '12' : theme.color.muted + '55'}; }
 `;
@@ -911,9 +904,9 @@ export function FilingHubPage() {
     <Shell>
       <PageHeader
         icon={<BarChart3 />}
-        eyebrow="Compliance"
-        title="Filing Hub"
-        subtitle="GST, TDS, ROC, and ITR — all filing workflows in one place."
+        eyebrow="Returns"
+        title="Filing"
+        subtitle="GST, TDS, ROC and ITR — every filing workflow in one place."
       />
 
       <Tabs defaultValue="gst" variant="underline">
@@ -1564,14 +1557,18 @@ function GSTCycleRow({
         </Badge>
       </div>
 
-      {/* Doc status — the gate controller */}
-      <div>
+      {/* Doc status — the gate controller. Auto-derived from accepted documents
+          (Documents page is the source of truth for per-file review); CA can override. */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
         <Select
           value={cycle.doc_status}
           onChange={onDocStatusChange}
           options={DOC_STATUS_OPTIONS}
           size="sm" fullWidth={false}
         />
+        <Tooltip content="Auto-updates from documents accepted on the Documents page. You can override it here if needed.">
+          <Info style={{ width: 11, height: 11, color: 'var(--ledgr-muted-foreground)', flexShrink: 0, cursor: 'help' }} />
+        </Tooltip>
       </div>
 
       {/* Filing status — gated by doc_status */}

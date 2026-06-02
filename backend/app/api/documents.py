@@ -95,10 +95,17 @@ async def list_documents(
     client_id: UUID | None = None,
     doc_class: str | None = None,
     search: str | None = None,
+    review_status: str | None = None,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
 ):
     q = select(Document).where(Document.firm_id == firm_id)
+    if review_status:
+        q = q.where(Document.review_status == review_status)
+    else:
+        # Default = the verified document library. WhatsApp docs appear here only
+        # once accepted; pending/rejected ones live in the WhatsApp review queue.
+        q = q.where(Document.review_status == "accepted")
     if client_id:
         q = q.where(Document.client_id == client_id)
     if doc_class:
