@@ -1,7 +1,7 @@
 # Connecting WhatsApp to Ledgr — Setup Guide for CAs
 
 This guide turns on the **real** WhatsApp automation in Ledgr: clients send documents
-to your WhatsApp, they land in your review queue, you accept/reject (rejections
+to your WhatsApp, they land in your WhatsApp Hub as “to review”, you accept/reject (rejections
 auto-reply with your reason), and reminders + invoices go out automatically.
 
 It is written for a CA, not an engineer. Total time: **~45–60 minutes of clicking**,
@@ -142,7 +142,7 @@ few hours, occasionally up to a day.** You'll see status **Approved** turn green
 You enter your own credentials **inside the app** — no server access or code needed. Each
 firm connects its **own** WhatsApp number; your token is encrypted and never shown again.
 
-**WhatsApp Hub → Settings → "Enter WhatsApp credentials"**, then fill in:
+**Settings → WhatsApp → "Enter WhatsApp credentials"**, then fill in:
 
 | Field | Where it came from (Step 4) |
 |-------|------------------------------|
@@ -174,7 +174,7 @@ This is how documents actually arrive. Meta needs your Ledgr web address.
 1. App dashboard → **WhatsApp → Configuration → Webhook** → **Edit**.
 2. **Callback URL:** `https://YOUR-LEDGR-DOMAIN/api/whatsapp/webhook`
    *(must be HTTPS and publicly reachable — your deployed server, not localhost)*
-   *Tip: the WhatsApp Hub → Settings panel shows this exact URL with a **Copy** button.*
+   *Tip: the Settings → WhatsApp panel shows this exact URL with a **Copy** button.*
 3. **Verify token:** the same phrase you typed into the **Verify token** field in Step 6.
 4. Click **Verify and save** — it should turn green instantly. (If it fails, the URL
    isn't reachable or the verify token doesn't match.)
@@ -191,7 +191,7 @@ This is how documents actually arrive. Meta needs your Ledgr web address.
 1. From any phone, send a PDF to your **business number** on WhatsApp.
    - The sender's number must match a client's **mobile** saved in Ledgr (that's how
      it's matched). Add the number to a client first if needed.
-2. Open **Ledgr → WhatsApp** → the document appears in the **review queue** within
+2. Open **Ledgr → WhatsApp** → the document appears in the WhatsApp Hub (the **By client** and **All documents** tabs), marked **“to review”**, within
    seconds.
 3. Click **Accept** (it moves into that client's Documents) or **Reject** with a
    reason (the client gets your rejection note on WhatsApp).

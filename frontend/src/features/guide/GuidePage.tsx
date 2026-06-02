@@ -921,16 +921,22 @@ function StatusSourceSection() {
       mirrors: 'Marked filed on the Deadlines calendar (these have no Filing Hub workflow). Shown on Dashboard & Client Detail.',
     },
     {
-      concept: 'Documents received for a period',
-      owner: 'Filing Hub',
-      ownerLink: '/filing',
-      mirrors: 'Auto-derived from the documents you accept on the Documents page. You can override it on the filing row if needed.',
-    },
-    {
-      concept: 'Per-file review (accept / reject)',
+      concept: 'Required document received / pending',
       owner: 'Documents',
       ownerLink: '/documents',
-      mirrors: 'WhatsApp-received files wait in the review queue; accepting one moves it into the library and updates Filing Hub readiness.',
+      mirrors: 'The onboarding checklist. “Pending” = a required document not yet received. It auto-flips to “Received” when a matching file is uploaded or accepted from WhatsApp; you can also set it by hand.',
+    },
+    {
+      concept: 'Documents received for a filing period',
+      owner: 'Filing Hub',
+      ownerLink: '/filing',
+      mirrors: 'A per-period readiness roll-up, auto-derived from the documents you accept. You can override it on the filing row if needed.',
+    },
+    {
+      concept: 'WhatsApp document to review',
+      owner: 'WhatsApp Hub',
+      ownerLink: '/whatsapp',
+      mirrors: '“To review” = a file a client sent that you haven’t accepted/rejected yet (NOT the same as the Documents “pending”). Accepting one files it and ticks off the matching required document.',
     },
     {
       concept: 'Invoice paid / unpaid',
@@ -1152,15 +1158,19 @@ function DocumentsSection() {
     <SectionSpace>
       <SectionHeading icon={FileText} title="Documents" link="/documents" linkLabel="Go to Documents" />
       <BodyText>
-        The Documents page is a complete database of all files across all clients. Upload any format — PDF, image, Excel, Word, CSV, text. AI classifies and extracts structured data automatically.
+        The Documents page is one <strong>per-client workspace</strong>. Pick a client on the left; the
+        right side shows everything about their documents in one place — the <strong>required-document
+        checklist</strong> (what you still need) and their <strong>uploaded files</strong> (what you have),
+        with AI classification and field extraction. (This replaces the old separate "Library" and
+        "Collection Tracker" tabs — they're now one screen.)
       </BodyText>
 
       <Steps steps={[
-        { num: 1, title: 'Select a client from the dropdown', desc: 'The upload button is only active when a client is selected.' },
-        { num: 2, title: 'Upload the file', desc: 'Drag-drop or click Upload. Supports PDF, PNG/JPG, XLSX, DOCX, CSV, TXT and more.' },
-        { num: 3, title: 'AI auto-extracts on upload', desc: 'The AI classifies the document type and extracts key fields (GSTIN, amounts, dates, etc.) automatically.' },
-        { num: 4, title: 'Click any row to open the detail panel', desc: 'Shows: Preview → AI Summary → Extracted Data (toggle Table / JSON view).' },
-        { num: 5, title: 'Edit extracted fields if needed', desc: 'Click Edit in the Extracted Data section to correct any AI mistakes. All roles can edit.' },
+        { num: 1, title: 'Pick a client on the left', desc: 'The list shows each client with their file count, tracked-document count, and how many required documents are still pending.' },
+        { num: 2, title: 'See what is required', desc: 'The "Required documents" section lists the documents expected from that client (set at onboarding), grouped by service, with a Received/Pending status and a Remind button.' },
+        { num: 3, title: 'Upload a file', desc: 'Click Upload in the client header. Supports PDF, PNG/JPG, XLSX, DOCX, CSV, TXT and more. AI classifies it and extracts key fields automatically.' },
+        { num: 4, title: 'Open a file’s Details', desc: 'Click any uploaded file → the Details dialog shows AI Summary, Extracted Data (editable), Open file, Re-analyze and Delete.' },
+        { num: 5, title: 'Required items tick themselves off', desc: 'When an uploaded file is classified as a required document (e.g. a bank statement), the matching checklist item flips to Received automatically. You can also link it manually from the Details dialog.' },
       ]} />
 
       <InfoCard>
@@ -1186,39 +1196,23 @@ function DocumentsSection() {
         </div>
       </InfoCard>
 
-      <div>
-        <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-          <Brain size={16} style={{ color: 'var(--color-primary)' }} />
-          Multi-Document Consolidated Analysis
-        </CardTitle>
-        <BodyText style={{ marginBottom: 12 }}>Select multiple documents using the checkboxes, then click "Analyze Together".</BodyText>
-        <Steps steps={[
-          { num: 1, title: 'Select documents', desc: 'Tick the checkboxes on multiple rows. A floating toolbar appears at the bottom.' },
-          { num: 2, title: 'Click "Analyze Together"', desc: 'The analysis workspace opens on the right.' },
-          { num: 3, title: 'Type your purpose', desc: 'E.g. "File GSTR-3B for April 2026" — this helps the AI focus its analysis.' },
-          { num: 4, title: 'Generate Report', desc: 'The AI reads all documents together and returns: Summary · Consolidated Table · Checklist (available/missing fields) · Action Items · Warnings.' },
-        ]} />
-      </div>
-
       <InfoCard>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
           <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <CheckCircle2 size={16} style={{ color: '#10b981' }} />
-            Collection Tracker
-            <InlineBadge>NEW</InlineBadge>
+            Required documents &amp; “pending”
           </CardTitle>
           <BodyText>
-            Track which documents have been received from each client and which are still pending. Switch to the "Collection Tracker" tab on the Documents page.
+            Each client’s required-document list is created at onboarding from their compliance services
+            (GST, TDS, ITR, ROC…). “Pending” means a <strong>required document not yet received</strong> —
+            so it’s always an accurate picture of what to chase. Items move to <strong>Received</strong>
+            automatically when a matching file is uploaded or accepted from WhatsApp, or you can set the
+            status by hand. Use <strong>Remind pending</strong> to nudge the client for everything still missing.
           </BodyText>
-          <Steps steps={[
-            { num: 1, title: 'Generate Checklist', desc: 'Click "Generate Checklist" to create a standard document requirement list for all active clients (Form 16, Bank Statement, PAN, etc.).' },
-            { num: 2, title: 'Track status per client', desc: 'Each document shows Pending, Received, Reminded, or N/A. Click the status dropdown to update.' },
-            { num: 3, title: 'Use Matrix View', desc: "Switch to Matrix view for a bird's-eye overview — clients as rows, document types as columns. Click any icon to cycle its status." },
-            { num: 4, title: 'Bulk Remind', desc: 'Click "Bulk Remind" to send reminders to all clients with pending documents at once.' },
-          ]} />
         </div>
       </InfoCard>
 
+      <Tip type="info" text="“Pending” here = required documents not yet received (the onboarding checklist). It is NOT the same as the WhatsApp Hub’s “to review”, which means files a client has sent that you haven’t accepted/rejected yet." />
       <Tip type="warning" text="AI-extracted data is advisory. Always verify figures against original documents before filing returns or advising clients." />
     </SectionSpace>
   );
@@ -1235,10 +1229,26 @@ function BillingSection() {
       <Steps steps={[
         { num: 1, title: 'Create an invoice', desc: 'Click "New Invoice" → select client → add description, quantity, rate. GST % is calculated automatically.' },
         { num: 2, title: 'Review the total', desc: 'Subtotal, CGST (9%), SGST (9%) and grand total are shown live as you type.' },
-        { num: 3, title: 'Save as Draft', desc: 'Draft invoices are saved but not sent. Review before changing status to Sent.' },
+        { num: 3, title: 'Edit or delete any time', desc: 'Use the ⋯ menu on a row (or the Edit / Delete buttons in the By Client view) to modify line items, amounts and number, or remove an invoice entirely.' },
         { num: 4, title: 'Print / Save as PDF', desc: 'Open an invoice → click Print / Save PDF. The browser opens a formatted receipt ready to save or print.' },
         { num: 5, title: 'Mark as Paid', desc: 'Change status to Paid and enter the payment date. The Admin payment tracker updates automatically.' },
+        { num: 6, title: 'Send on WhatsApp', desc: 'From the ⋯ menu, send the invoice (with an optional UPI pay link) straight to the client’s WhatsApp.' },
       ]} />
+
+      <InfoCard>
+        <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <CardTitle style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <CheckCircle2 size={16} style={{ color: '#10b981' }} />
+            By Client view
+          </CardTitle>
+          <BodyText>
+            The <strong>By Client</strong> tab is a per-client collections workspace: pick a client on the
+            left to see their total billed / collected / outstanding, then their invoices grouped by status
+            (Overdue · Outstanding · Draft · Paid). Send a consolidated payment reminder, mark paid, edit or
+            delete — all in one place.
+          </BodyText>
+        </div>
+      </InfoCard>
 
       <InfoCard>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -1324,20 +1334,20 @@ function WhatsAppSetupSection() {
         { num: 3, title: 'Add your real business number', desc: 'WhatsApp → API Setup → Add phone number → verify by SMS/call. After this, the number belongs to Ledgr and can no longer be opened in the WhatsApp app.' },
         { num: 4, title: 'Collect your 4 credentials', desc: 'Phone number ID + WABA ID (API Setup page), App Secret (App Settings → Basic), and a PERMANENT access token (Business Settings → System Users → add "Ledgr" admin → assign app + WhatsApp account → Generate token with whatsapp_business_messaging + whatsapp_business_management, expiry Never).' },
         { num: 5, title: 'Create + submit message templates', desc: 'WhatsApp → Message Templates → Create (category: Utility). Add doc_reminder, invoice_notice, doc_rejected. Meta usually approves Utility templates in minutes to a few hours.' },
-        { num: 6, title: 'Enter credentials into Ledgr', desc: 'On your server, set WHATSAPP_PROVIDER=meta + the 4 values in .env, restart, then in WhatsApp → Settings turn on Enable + Auto-reminders and set your business number.' },
-        { num: 7, title: 'Point Meta’s webhook at Ledgr', desc: 'WhatsApp → Configuration → Webhook → Callback URL: https://YOUR-DOMAIN/api/whatsapp/webhook, Verify token = your WHATSAPP_VERIFY_TOKEN → Verify and save → Subscribe to the "messages" field.' },
-        { num: 8, title: 'Test it', desc: 'Send a PDF from a phone (whose number matches a client’s mobile in Ledgr) to your business number → it appears in the review queue in seconds. Accept or reject it.' },
+        { num: 6, title: 'Enter credentials into Ledgr (self-serve)', desc: 'In the app, open Settings → WhatsApp → "Enter WhatsApp credentials" and paste your access token, phone-number-id, app secret and a verify token (a phrase you choose). Your token is encrypted and never shown again. Then turn on Enable + Auto-reminders. No server/.env access needed — each firm connects its own number. (If your provider enabled Meta Embedded Signup, you’ll instead see a one-click "Connect with WhatsApp" button.)' },
+        { num: 7, title: 'Point Meta’s webhook at Ledgr', desc: 'WhatsApp → Configuration → Webhook → Callback URL = the one shown in Settings → WhatsApp (copy button), Verify token = the verify token you just typed → Verify and save → Subscribe to the "messages" field.' },
+        { num: 8, title: 'Test it', desc: 'Send a PDF from a phone (whose number matches a client’s mobile in Ledgr) to your business number → it appears in the WhatsApp Hub within seconds, marked "to review". Accept or reject it.' },
       ]} />
 
       <InfoCard>
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <CardTitle>The 4 secrets — and where each comes from</CardTitle>
+          <CardTitle>The 4 values you enter in Settings → WhatsApp — and where each comes from</CardTitle>
           <CheckList>
             {[
-              'WHATSAPP_PHONE_NUMBER_ID → WhatsApp ▸ API Setup (under your number)',
-              'WHATSAPP_ACCESS_TOKEN → Business Settings ▸ System Users ▸ Generate token (never-expire)',
-              'WHATSAPP_APP_SECRET → App Settings ▸ Basic ▸ App Secret',
-              'WHATSAPP_VERIFY_TOKEN → you invent it; paste the same value into Meta’s webhook',
+              'Phone number ID → WhatsApp ▸ API Setup (under your number)',
+              'Access token → Business Settings ▸ System Users ▸ Generate token (never-expire)',
+              'App secret → App Settings ▸ Basic ▸ App Secret',
+              'Verify token → you invent it; paste the same value into Meta’s webhook',
             ].map(f => (<CheckItem key={f}><CheckCircle2 />{f}</CheckItem>))}
           </CheckList>
         </div>
@@ -1359,6 +1369,7 @@ function WhatsAppSetupSection() {
 
       <Tip type="tip" text="Want to test before deploying? Run `ngrok http 8000` on your machine to get a temporary public HTTPS URL, and use that as the webhook Callback URL. The full step-by-step lives in WHATSAPP_SETUP.md in the project." />
       <Tip type="info" text="Until you connect Meta, the WhatsApp Hub runs in mock mode with a 'Simulate incoming' button so you can test the whole review → accept/reject flow without a live number." />
+      <Tip type="info" text="The Hub has two views: 'By client' (pick a client, review their documents grouped by status) and 'All documents' (one global table with a status filter, for fast triage). 'To review' = files a client sent that you haven't accepted yet — different from the Documents page 'pending' (required documents not yet received)." />
     </SectionSpace>
   );
 }
@@ -1517,6 +1528,10 @@ function SettingsSection() {
           {
             tab: 'Team',
             items: ['See all team members with colour-coded role badges', 'Owners can click any row to open the employee profile', '"Manage in Admin →" link takes you to full team management'],
+          },
+          {
+            tab: 'WhatsApp',
+            items: ['Connect your firm’s own WhatsApp Business number (one-click "Connect with WhatsApp", or enter Meta Cloud API credentials manually)', 'Your access token is encrypted and never shown again — only a masked last-4', 'Shows the exact webhook Callback URL to paste into Meta (with a copy button)', 'Toggle Enable WhatsApp + Auto-send reminders, set your display number'],
           },
           {
             tab: 'Data Management',

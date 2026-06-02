@@ -264,14 +264,28 @@ deep-link back to the owner, and the backend propagates changes so mirrors never
 |---------|-------------------|-------------------|----------------|
 | GST return filed (`GSTFilingCycle.status`) | **Filing Hub** | Deadlines calendar (`gstr1`/`gstr3b`/`gstr9` `ComplianceEvent`s), Dashboard, Client Detail | On `status="filed"`, `_sync_compliance_event()` flips the matching `ComplianceEvent`(s) → `filed`. Matched by `client_id` + GST kind + a label from `_period_to_labels(cycle.period)` (e.g. `"2026-01"`→`"Jan 2026"`, `"2025-26"`→`"FY 2025-26"`). |
 | TDS / ITR / ROC / advance-tax deadlines (`ComplianceEvent.status`) | **Deadlines** | Dashboard, Client Detail | No Filing-Hub workflow — this calendar is their owner and stays editable. |
+| Required document received / pending (`DocumentChecklist.status`) | **Documents** workspace | Left-panel pending badge, Dashboard | The onboarding checklist. "Pending" = a required document not yet received. `checklist_sync.auto_receive_for_document()` flips the matching item → `received` when a document is **classified by AI** (on analyze) or **accepted from WhatsApp** — matched by `Document.doc_class` ↔ `DocumentChecklist.doc_type` (normalized). Manual override via the file Details dialog or status toggle. |
 | Per-period document readiness (`GSTFilingCycle.doc_status`) | **Filing Hub** (auto-derived, CA can override) | Dashboard "docs pending" | `recompute_doc_status()` derives it from `CycleDocumentLink` × `Document.review_status`: ≥1 relevant **accepted** linked doc → `received`; links but none accepted → `partially_received`; none → `not_received`. Runs on link and on accept/reject. |
-| Per-file review (`Document.review_status`) | **Documents** | WhatsApp review queue | Accepting/rejecting in the queue updates the document and triggers `recompute_cycles_for_document()`. |
-| Invoice paid (`Invoice.status`) | **Billing** | Dashboard, Client Detail | Already single-owner; mirrors are pure reads. |
+| WhatsApp document **to review** (`Document.review_status`) | **WhatsApp Hub** | (none — it's the intake queue) | "To review" = a client-sent file not yet accepted/rejected. Accepting it files the document, triggers `recompute_cycles_for_document()` (Filing readiness) **and** `auto_receive_for_document()` (checklist). Distinct concept from the Documents "pending". |
+| Invoice paid (`Invoice.status`) | **Billing** | Dashboard, Client Detail | Already single-owner; mirrors are pure reads. Invoices are fully editable/deletable (`PATCH` / `DELETE /invoices/{id}`). |
+
+> **Two different "pending"s, deliberately distinct:** Documents **pending** = an onboarding-required
+> document not yet received; WhatsApp **to review** = a received file awaiting accept/reject. They were
+> previously both labelled "pending" (confusing) — now disambiguated, and linked: accepting a WhatsApp
+> file ticks off the matching required document.
 
 **Frontend convention:** mirror screens render the shared `SourceOfTruthHint` chip
 (`frontend/src/components/SourceOfTruthHint.tsx`) — a muted "Manage in <owner> →" link — instead of an
 editable control. The Deadlines page shows GST returns this way; Filing Hub labels `doc_status` as
 auto-derived; the Dashboard work cells link to their owners.
+
+### 7A.1 Shared "tracker" layout
+
+Billing → By Client, the WhatsApp Hub (By client), and the Documents workspace all use one
+master-detail primitive set (`frontend/src/components/MasterDetail.tsx`): a searchable client list on the
+left, a stat-pill header + collapsible status groups on the right. The **Documents** workspace unifies
+what were two separate tabs (file library + collection checklist) into one per-client screen — "what's
+required" (checklist) and "what's collected" (uploaded files with AI analysis) side by side.
 
 ---
 

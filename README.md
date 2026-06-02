@@ -51,8 +51,9 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 | **Clients** | Permanent client records with PAN/GSTIN/CIN, compliance profile, history timeline |
 | **Compliance** | Auto-generated deadline calendar for GST, TDS, ITR, ROC with list + calendar view |
 | **Tasks** | Kanban board + Table view (Notion-style), drag-and-drop, multi-assignee, projects, tags |
-| **Documents** | Database-table view, click-to-preview panel, AI classification + field extraction, multi-doc consolidated analysis |
-| **Billing** | Invoice CRUD, formatted digital receipt (PDF-ready), payment tracking, collection rate dashboard |
+| **Documents** | One per-client workspace (master-detail): required-document checklist + uploaded files, AI classification & field extraction; received files auto-tick the onboarding checklist |
+| **WhatsApp** | Inbound documents land "to review" (accept/reject with auto-reply); By-client + global views; per-firm Cloud API connection set up self-serve in Settings |
+| **Billing** | Invoice create / edit / delete, formatted digital receipt (PDF-ready), By-Client collections tracker, WhatsApp send + UPI link, payment tracking |
 | **Admin** | Team management (add/edit/delete members, assign roles), employee profiles, payment tracker |
 | **AI Assistant** | Role-aware chat with tool-calling, markdown rendering, Indian CA law knowledge, resizable panel |
 
