@@ -64,75 +64,102 @@ export const toast = Object.assign(
   },
 );
 
-/* ── Toaster ─────────────────────────────────────────────────────────── */
+/* ── Tone config ────────────────────────────────────────────────────── */
+
+const TONE_ICON: Record<ToastTone, ReactNode> = {
+  success:     <svg viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16Zm3.857-9.809a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5Z" clipRule="evenodd"/></svg>,
+  destructive: <svg viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-8-5a.75.75 0 0 1 .75.75v4.5a.75.75 0 0 1-1.5 0v-4.5A.75.75 0 0 1 10 5Zm0 10a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd"/></svg>,
+  warning:     <svg viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M8.485 2.495c.673-1.167 2.357-1.167 3.03 0l6.28 10.875c.673 1.167-.17 2.625-1.516 2.625H3.72c-1.347 0-2.189-1.458-1.515-2.625L8.485 2.495ZM10 5a.75.75 0 0 1 .75.75v3.5a.75.75 0 0 1-1.5 0v-3.5A.75.75 0 0 1 10 5Zm0 9a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" clipRule="evenodd"/></svg>,
+  info:        <svg viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clipRule="evenodd"/></svg>,
+  default:     <svg viewBox="0 0 20 20" fill="currentColor"><path fillRule="evenodd" d="M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-7-4a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9Z" clipRule="evenodd"/></svg>,
+};
+
+/* ── Animations ─────────────────────────────────────────────────────── */
 
 const slideIn = keyframes`
-  from { opacity: 0; transform: translateX(100%); }
-  to   { opacity: 1; transform: translateX(0); }
+  from { opacity: 0; transform: translateY(12px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0)    scale(1); }
 `;
 const slideOut = keyframes`
-  from { opacity: 1; transform: translateX(0); }
-  to   { opacity: 0; transform: translateX(100%); }
+  from { opacity: 1; transform: translateY(0)    scale(1); }
+  to   { opacity: 0; transform: translateY(8px)  scale(0.96); }
 `;
 
-const Stack = styled.div`
+/* ── Layout ─────────────────────────────────────────────────────────── */
+
+const ToastStack = styled.div`
   position: fixed;
-  top: ${({ theme }) => theme.spacing[5]};
+  bottom: ${({ theme }) => theme.spacing[5]};
   right: ${({ theme }) => theme.spacing[5]};
   z-index: ${({ theme }) => theme.zIndex.toast};
   display: flex;
-  flex-direction: column;
+  flex-direction: column-reverse;
   gap: ${({ theme }) => theme.spacing[2]};
-  max-width: 380px;
+  max-width: 360px;
   width: calc(100vw - ${({ theme }) => theme.spacing[10]});
   pointer-events: none;
 `;
 
-const toneStyle = (tone: ToastTone) => ({
-  default:     { bg: 'card',        fg: 'foreground',           accent: 'primary'     },
-  success:     { bg: 'card',        fg: 'foreground',           accent: 'success'     },
-  destructive: { bg: 'card',        fg: 'foreground',           accent: 'destructive' },
-  warning:     { bg: 'card',        fg: 'foreground',           accent: 'warning'     },
-  info:        { bg: 'card',        fg: 'foreground',           accent: 'info'        },
-}[tone]);
-
+/* Borderless floating card — tone expressed via icon colour + subtle bg tint only. */
 const Card = styled.div<{ $tone: ToastTone; $closing: boolean }>`
   display: flex;
   align-items: flex-start;
   gap: ${({ theme }) => theme.spacing[3]};
-  background: ${({ theme, $tone }) => theme.color[toneStyle($tone).bg as 'card']};
+  background: ${({ theme }) => theme.color.card};
   color: ${({ theme }) => theme.color.foreground};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-left: 4px solid ${({ theme, $tone }) => theme.color[toneStyle($tone).accent as 'primary']};
-  border-radius: ${({ theme }) => theme.radii.md};
-  box-shadow: ${({ theme }) => theme.shadow.lg};
+  border: none;
+  border-radius: ${({ theme }) => theme.radii.xl};
+  box-shadow: ${({ theme }) => theme.shadow.xl},
+              0 0 0 1px rgba(0,0,0,0.04);
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
   pointer-events: auto;
-  animation: ${({ $closing }) => $closing ? slideOut : slideIn} ${({ theme }) => theme.motion.duration.normal} ${({ theme }) => theme.motion.easing.standard} forwards;
+  animation: ${({ $closing }) => $closing ? slideOut : slideIn} 220ms cubic-bezier(0.16,1,0.3,1) forwards;
+`;
+
+const IconWrap = styled.span<{ $tone: ToastTone }>`
+  flex-shrink: 0;
+  margin-top: 1px;
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  color: ${({ theme, $tone }) => {
+    const map: Record<ToastTone, string> = {
+      success:     theme.color.success,
+      destructive: theme.color.destructive,
+      warning:     theme.color.warning,
+      info:        theme.color.info,
+      default:     theme.color.primary,
+    };
+    return map[$tone];
+  }};
+  & svg { width: 18px; height: 18px; }
 `;
 
 const Message = styled.div`
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[1]};
+  gap: 2px;
   min-width: 0;
 `;
 
 const Title = styled.p`
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   margin: 0;
+  line-height: 1.4;
 `;
 
 const Description = styled.p`
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
+  line-height: 1.4;
 `;
 
 const ActionBtn = styled.button`
   flex-shrink: 0;
+  align-self: center;
   background: transparent;
   border: none;
   padding: 0;
@@ -145,21 +172,25 @@ const ActionBtn = styled.button`
 
 const CloseBtn = styled.button`
   flex-shrink: 0;
+  align-self: flex-start;
+  margin-top: 1px;
   background: transparent;
   border: none;
   color: ${({ theme }) => theme.color.mutedForeground};
   cursor: pointer;
   padding: 2px;
   border-radius: ${({ theme }) => theme.radii.sm};
-  &:hover { background: ${({ theme }) => theme.color.muted}; color: ${({ theme }) => theme.color.foreground}; }
-  & svg { width: 14px; height: 14px; }
+  opacity: 0.6;
+  transition: opacity 120ms ease, background 120ms ease;
+  &:hover { background: ${({ theme }) => theme.color.muted}; opacity: 1; }
+  & svg { width: 13px; height: 13px; display: block; }
 `;
 
 function ToastItem({ entry, onClose }: { entry: ToastEntry; onClose: () => void }) {
   const [closing, setClosing] = useState(false);
   const close = useCallback(() => {
     setClosing(true);
-    window.setTimeout(onClose, 200);
+    window.setTimeout(onClose, 220);
   }, [onClose]);
   useEffect(() => {
     const t = window.setTimeout(close, entry.duration);
@@ -167,6 +198,7 @@ function ToastItem({ entry, onClose }: { entry: ToastEntry; onClose: () => void 
   }, [entry.duration, close]);
   return (
     <Card $tone={entry.tone} $closing={closing} role="status" aria-live="polite">
+      <IconWrap $tone={entry.tone}>{TONE_ICON[entry.tone]}</IconWrap>
       <Message>
         <Title>{entry.message}</Title>
         {entry.description && <Description>{entry.description}</Description>}
@@ -177,7 +209,9 @@ function ToastItem({ entry, onClose }: { entry: ToastEntry; onClose: () => void 
         </ActionBtn>
       )}
       <CloseBtn onClick={close} aria-label="Dismiss notification">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><path d="M18 6L6 18M6 6l12 12" /></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+          <path d="M18 6L6 18M6 6l12 12"/>
+        </svg>
       </CloseBtn>
     </Card>
   );
@@ -192,11 +226,11 @@ export function Toaster() {
   }, []);
   return (
     <Portal>
-      <Stack aria-live="polite" aria-relevant="additions">
+      <ToastStack aria-live="polite" aria-relevant="additions">
         {toasts.map(t => (
           <ToastItem key={t.id} entry={t} onClose={() => dismiss(t.id)} />
         ))}
-      </Stack>
+      </ToastStack>
     </Portal>
   );
 }

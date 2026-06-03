@@ -42,6 +42,50 @@ def _rd(lo: int, hi: int) -> int:
     return random.randint(lo, hi)
 
 
+# Realistic AI-extracted field sets per document class — powers the
+# "Extracted data" view in the Document workspace details dialog.
+def _extracted_for(doc_class: str, client_name: str, period: str) -> dict:
+    table = {
+        "sales_register": {
+            "Total Invoices": str(_rd(80, 240)), "Taxable Value": f"₹{_rd(8, 22)},{_rd(10,99)},{_rd(100,999)}",
+            "CGST": f"₹{_rd(40,95)},{_rd(100,999)}", "SGST": f"₹{_rd(40,95)},{_rd(100,999)}", "IGST": "₹0",
+            "Period": period,
+        },
+        "purchase_register": {
+            "Total Bills": str(_rd(40, 160)), "Taxable Value": f"₹{_rd(5, 18)},{_rd(10,99)},{_rd(100,999)}",
+            "Input CGST": f"₹{_rd(20,70)},{_rd(100,999)}", "Input SGST": f"₹{_rd(20,70)},{_rd(100,999)}",
+            "Period": period,
+        },
+        "bank_statement": {
+            "Account No": f"XXXX{_rd(1000,9999)}", "Opening Balance": f"₹{_rd(2,9)},{_rd(10,99)},{_rd(100,999)}",
+            "Closing Balance": f"₹{_rd(2,9)},{_rd(10,99)},{_rd(100,999)}", "Credits": str(_rd(20,90)),
+            "Debits": str(_rd(20,120)), "Period": period,
+        },
+        "gstr2a": {
+            "Suppliers": str(_rd(15, 60)), "ITC Available": f"₹{_rd(1,6)},{_rd(10,99)},{_rd(100,999)}",
+            "Mismatched": str(_rd(0, 4)), "Period": period,
+        },
+        "eway_bill": {"Total Bills": str(_rd(10, 50)), "Value": f"₹{_rd(3,15)},{_rd(10,99)},{_rd(100,999)}", "Period": period},
+        "credit_note": {"Note No": f"CN{_rd(100,999)}", "Value": f"₹{_rd(10,99)},{_rd(100,999)}", "GST Reversed": f"₹{_rd(1,9)},{_rd(100,999)}"},
+        "itc_workings": {"Eligible ITC": f"₹{_rd(1,5)},{_rd(10,99)},{_rd(100,999)}", "Ineligible ITC": f"₹{_rd(10,99)},{_rd(100,999)}", "Net Claimed": f"₹{_rd(1,5)},{_rd(10,99)},{_rd(100,999)}"},
+        "tds_certificate": {"Form": "16A", "TDS Deducted": f"₹{_rd(10,99)},{_rd(100,999)}", "Section": "194J", "Quarter": "Q1"},
+    }
+    return table.get(doc_class, {"Document": doc_class.replace("_", " ").title(), "Client": client_name, "Period": period})
+
+
+# doc_type → (service_type, frequency) for the onboarding document checklist.
+CHECKLIST_SERVICE_MAP = {
+    "form_16": ("itr", "annually"),
+    "bank_statement": ("gst", "monthly"),
+    "pan_card": ("itr", "annually"),
+    "investment_proof": ("itr", "annually"),
+    "rent_receipt": ("itr", "annually"),
+    "loan_statement": ("itr", "annually"),
+    "gst_returns": ("gst", "monthly"),
+    "balance_sheet": ("audit", "annually"),
+}
+
+
 async def seed_demo_data(session: AsyncSession) -> dict:
     existing = await session.execute(select(User).where(User.email == DEMO_EMAIL))
     if existing.scalar_one_or_none():
@@ -404,7 +448,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
                 storage_path=f"/uploads/{firm.id}/{client.id}/{fname}",
                 mime_type=mime, size=size, doc_class=doc_class,
                 uploaded_by=owner.id,
-                ai_summary=f"Auto-classified as {doc_class.replace('_', ' ')} for {client.name}",
+                ai_summary=f"Auto-classified as {doc_class.replace('_', ' ')} for {client.name}. Key figures extracted below.",
+                extracted_fields=_extracted_for(doc_class, client.name, current_period),
                 ai_analyzed_at=_utc(days_ago=2),
             )
             session.add(doc)
@@ -793,11 +838,17 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         ("gst_returns", "GST Returns"),
         ("balance_sheet", "Balance Sheet"),
     ]
-    statuses = ["pending", "received", "reminded", "not_applicable"]
+    # Map each client to the documents already seeded for them, so a "received"
+    # checklist item can point at a real file (demonstrates auto-tick on analyze).
+    docs_by_client: dict = {}
+    for d in docs:
+        docs_by_client.setdefault(d.client_id, []).append(d)
+
     checklist_items = []
     for i, client in enumerate(client_objs):
         num_docs = _rd(4, 6)
         selected_types = random.sample(checklist_doc_types, num_docs)
+        client_docs = list(docs_by_client.get(client.id, []))
         for dt, label in selected_types:
             r = random.random()
             if r < 0.40:
@@ -809,13 +860,24 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             else:
                 status = "not_applicable"
 
+            service_type, frequency = CHECKLIST_SERVICE_MAP.get(dt, ("gst", "monthly"))
+            period = "May 2026" if frequency == "monthly" else "FY 2025-26"
+
+            # Link a real document to ~half of the received items (auto-tick demo).
+            linked_doc_id = None
+            if status == "received" and client_docs and random.random() < 0.6:
+                linked_doc_id = client_docs.pop().id
+
             item = DocumentChecklist(
                 firm_id=firm.id,
                 client_id=client.id,
                 doc_type=dt,
                 label=label,
+                service_type=service_type,
+                frequency=frequency,
                 status=status,
-                period="FY 2025-26",
+                period=period,
+                document_id=linked_doc_id,
                 received_date=_utc(_rd(1, 30)) if status == "received" else None,
                 last_reminded_at=_utc(_rd(1, 10)) if status == "reminded" else None,
             )
@@ -1045,11 +1107,17 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     ]
     wa_messages = []
     for cl, fname, mime, rstatus, reason in wa_samples:
+        is_accepted = rstatus == "accepted"
         d = Document(
             firm_id=firm.id, client_id=cl.id, filename=fname,
             storage_path=f"local/{firm.id}/{cl.id}/seed_{fname}", mime_type=mime,
             size=random.randint(45_000, 240_000), source="whatsapp",
             review_status=rstatus, review_reason=reason,
+            # An accepted WhatsApp doc has been classified + analyzed like any uploaded file.
+            doc_class="expense_bill" if is_accepted else None,
+            ai_summary=f"Received via WhatsApp from {cl.name}; classified and analyzed." if is_accepted else None,
+            extracted_fields=_extracted_for("expense_bill", cl.name, current_period) if is_accepted else None,
+            ai_analyzed_at=_utc(hours_ago=1) if is_accepted else None,
             wa_message_id=f"seed-in-{uuid4().hex[:10]}",
             created_at=_utc(days_ago=random.randint(0, 3), hours_ago=random.randint(0, 12)),
         )

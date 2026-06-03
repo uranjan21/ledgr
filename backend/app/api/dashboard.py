@@ -47,25 +47,29 @@ async def get_dashboard(
     )
     revenue = (await session.execute(revenue_q)).scalar() or 0
 
+    # "Pending review" must match the review queue the CA actually works from
+    # (review_status == "pending"), not "not yet AI-analyzed".
     docs_pending_q = select(func.count()).select_from(Document).where(
-        Document.firm_id == firm_id, Document.ai_summary == None
+        Document.firm_id == firm_id, Document.review_status == "pending"
     )
     docs_pending = (await session.execute(docs_pending_q)).scalar() or 0
 
-    # Filing completion this month
+    # Filing completion this month — both counts are scoped to the SAME cycle set
+    # (this month's period) so "done" is always a subset of "total" and the ratio
+    # can never exceed 100%.
     current_period_monthly = today.strftime("%Y-%m")
-    filings_done_q = select(func.count()).select_from(GSTFilingCycle).where(
-        GSTFilingCycle.firm_id == firm_id,
-        GSTFilingCycle.status == "filed",
-        GSTFilingCycle.filed_at >= month_start,
-    )
-    filings_done = (await session.execute(filings_done_q)).scalar() or 0
-
     filings_total_q = select(func.count()).select_from(GSTFilingCycle).where(
         GSTFilingCycle.firm_id == firm_id,
         GSTFilingCycle.period == current_period_monthly,
     )
     filings_total = (await session.execute(filings_total_q)).scalar() or 0
+
+    filings_done_q = select(func.count()).select_from(GSTFilingCycle).where(
+        GSTFilingCycle.firm_id == firm_id,
+        GSTFilingCycle.period == current_period_monthly,
+        GSTFilingCycle.status == "filed",
+    )
+    filings_done = (await session.execute(filings_done_q)).scalar() or 0
 
     # Unpaid / outstanding invoices (draft + sent, not paid)
     unpaid_amount_q = select(func.coalesce(func.sum(Invoice.total), 0)).where(

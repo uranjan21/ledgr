@@ -289,6 +289,22 @@ function FirmSettings() {
               When set, a UPI QR code is automatically added to printed invoices so clients can pay via PhonePe, GPay, or Paytm.
             </p>
           </Stack>
+          <Stack gap={1}>
+            <Label>AI assistant cost policy</Label>
+            <Select
+              value={f.ai_escalation_mode || 'auto'}
+              onChange={(v) => setForm({ ...form, ai_escalation_mode: v as 'auto' | 'ask' })}
+              options={[
+                { value: 'auto', label: 'Auto — use AI automatically when needed' },
+                { value: 'ask', label: 'Ask first — confirm before spending AI credits' },
+              ]}
+            />
+            <p style={{ margin: 0, fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
+              The assistant answers most questions free from your data &amp; built-in FAQ. This controls what happens
+              for questions only AI can answer: <strong>Auto</strong> answers immediately; <strong>Ask first</strong> shows
+              an “Ask AI” button so you opt in before using credits.
+            </p>
+          </Stack>
           <div><Button type="submit" loading={update.isPending}>Save Changes</Button></div>
         </Limit>
       </form>

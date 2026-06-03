@@ -144,6 +144,9 @@ export function WhatsAppSettings() {
       if (!FB) throw new Error('Facebook SDK failed to load');
       let signup: { phone_number_id?: string; waba_id?: string } = {};
       const onMessage = (e: MessageEvent) => {
+        // Only trust messages from Facebook's embedded-signup origin — otherwise
+        // any open tab could post a forged phone_number_id/waba_id.
+        if (e.origin !== 'https://www.facebook.com') return;
         if (typeof e.data !== 'string') return;
         try {
           const d = JSON.parse(e.data);

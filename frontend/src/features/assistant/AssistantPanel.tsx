@@ -11,23 +11,52 @@ import { Tooltip } from '@ledgr/ui';
 import {
   X, Send, Sparkles, User as UserIcon, Paperclip,
   GripVertical, Copy, Check, Edit2, RotateCcw,
+  Zap, BookOpen, MessageCircle,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { useAuth } from '@/lib/auth';
+
+type MsgSource = 'faq' | 'data' | 'ai' | 'needs_ai';
 
 interface Message {
   id: string;
   role: 'user' | 'assistant';
   content: string;
+  source?: MsgSource;
+  /** For a needs_ai prompt: the original user question to resend with force_ai. */
+  pendingQuestion?: string;
 }
 
-const SUGGESTIONS = [
-  'Which clients have GST due this week?',
-  'What is the late fee for GSTR-3B?',
-  'Summarize pending work for all clients',
-  "Draft a reminder for clients who haven't sent documents",
-  'What is Section 234E of Income Tax Act?',
+/** Suggestion chips grouped by what they hit — so the user learns the free paths. */
+const SUGGESTION_GROUPS: { label: string; items: string[] }[] = [
+  {
+    label: '⚡ Your data',
+    items: [
+      'Which clients have GST due this week?',
+      'Show me the backlog',
+      'Who has unpaid invoices?',
+      'How many active clients do I have?',
+    ],
+  },
+  {
+    label: '📚 Quick answers',
+    items: [
+      'What is the late fee for GSTR-3B?',
+      'Advance tax due dates',
+      'Tax audit threshold under 44AB',
+      'TDS late filing fee (234E)',
+    ],
+  },
 ];
+
+const SOURCE_META: Record<MsgSource, { label: string; tone: 'data' | 'faq' | 'ai' }> = {
+  data:     { label: 'From your data', tone: 'data' },
+  faq:      { label: 'Quick answer',   tone: 'faq' },
+  ai:       { label: 'AI',             tone: 'ai' },
+  needs_ai: { label: 'Needs AI',       tone: 'ai' },
+};
+
+const STORAGE_KEY = 'assistant-conversation';
 
 const MIN_WIDTH = 340;
 const MAX_WIDTH = 800;
@@ -375,6 +404,53 @@ const SuggestionChip = styled.button`
   }
 `;
 
+const SourceChip = styled.span<{ $tone: 'data' | 'faq' | 'ai' }>`
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  padding: 2px 7px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  ${({ theme, $tone }) => {
+    const map = {
+      data: { c: theme.color.success, b: theme.color.success },
+      faq:  { c: theme.palette.teal[700], b: theme.palette.teal[700] },
+      ai:   { c: theme.color.accent, b: theme.color.accent },
+    } as const;
+    const { c, b } = map[$tone];
+    return css`color: ${c}; background: ${b}14; border: 1px solid ${b}33;`;
+  }}
+  & svg { width: 10px; height: 10px; }
+`;
+
+const AskAiBtn = styled.button`
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  margin-top: 4px;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.primaryForeground};
+  background: ${({ theme }) => theme.color.primary};
+  border: none;
+  padding: 7px 12px;
+  border-radius: ${({ theme }) => theme.radii.lg};
+  cursor: pointer;
+  transition: background ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  &:hover { background: ${({ theme }) => theme.color.primaryHover}; }
+  & svg { width: 13px; height: 13px; }
+`;
+
+const SuggestionGroupLabel = styled.p`
+  margin: ${({ theme }) => `${theme.spacing[3]} 0 2px`};
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
 const EditBanner = styled.div`
   padding: 10px ${({ theme }) => theme.spacing[4]};
   background: ${({ theme }) => theme.color.warning + '15'};
@@ -522,28 +598,50 @@ const FooterHint = styled.p`
 
 /* ── Copy button ────────────────────────────────────────────────────── */
 
-function CopyBtn({ text }: { text: string }) {
+/** Strip markdown to plain text for pasting into WhatsApp/email. */
+function toPlainText(md: string): string {
+  return md
+    .replace(/^#{1,6}\s+/gm, '')         // headings
+    .replace(/\*\*(.+?)\*\*/g, '$1')     // bold
+    .replace(/\*(.+?)\*/g, '$1')         // italic
+    .replace(/`(.+?)`/g, '$1')           // inline code
+    .replace(/^\s*>\s?/gm, '')           // blockquote
+    .replace(/^\s*[-*]\s+/gm, '• ')      // bullets
+    .replace(/\|/g, ' ')                 // table pipes
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+function CopyBtn({ text, plain, label }: { text: string; plain?: boolean; label?: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <ActionBtn type="button" onClick={() => { navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); }}>
+    <ActionBtn type="button" onClick={() => {
+      navigator.clipboard.writeText(plain ? toPlainText(text) : text);
+      setCopied(true); setTimeout(() => setCopied(false), 1500);
+    }}>
       {copied
         ? <><Check className="check" /> Copied</>
-        : <><Copy /> Copy</>}
+        : <>{plain ? <MessageCircle /> : <Copy />} {label ?? 'Copy'}</>}
     </ActionBtn>
   );
 }
 
 /* ── Message bubble ─────────────────────────────────────────────────── */
 
+const SOURCE_ICON = { data: <Zap />, faq: <BookOpen />, ai: <Sparkles /> } as const;
+
 function MessageBubble({
-  msg, onEdit, onRestore, isLast,
+  msg, onEdit, onRestore, onAskAi, isLast,
 }: {
   msg: Message;
   onEdit: (msg: Message) => void;
   onRestore: (msgId: string) => void;
+  onAskAi: (question: string) => void;
   isLast: boolean;
 }) {
   const isUser = msg.role === 'user';
+  const meta = msg.source ? SOURCE_META[msg.source] : null;
+  const showChip = !isUser && meta && msg.source !== 'needs_ai';
 
   return (
     <MessageRow $isUser={isUser}>
@@ -552,6 +650,10 @@ function MessageBubble({
       </MessageAvatar>
 
       <MessageContent $isUser={isUser}>
+        {showChip && meta && (
+          <SourceChip $tone={meta.tone}>{SOURCE_ICON[meta.tone]}{meta.label}</SourceChip>
+        )}
+
         {isUser ? (
           <UserBubble><p>{msg.content}</p></UserBubble>
         ) : (
@@ -562,8 +664,15 @@ function MessageBubble({
           </Md>
         )}
 
+        {msg.source === 'needs_ai' && msg.pendingQuestion && (
+          <AskAiBtn type="button" onClick={() => onAskAi(msg.pendingQuestion!)}>
+            <Sparkles /> Ask AI anyway (uses credits)
+          </AskAiBtn>
+        )}
+
         <ActionBar className="actions" $isUser={isUser}>
           <CopyBtn text={msg.content} />
+          {!isUser && <CopyBtn text={msg.content} plain label="Copy for WhatsApp" />}
           {isUser && (
             <ActionBtn type="button" onClick={() => onEdit(msg)}><Edit2 />Edit</ActionBtn>
           )}
@@ -628,11 +737,26 @@ function AutoTextarea({
 
 export function AssistantPanel({ onClose }: { onClose: () => void }) {
   const { role, name } = useAuth();
-  const [messages, setMessages] = useState<Message[]>([{
+  const greeting = (): Message => ({
     id: nextId(),
     role: 'assistant',
-    content: `Hello **${name || 'there'}**! 👋 I'm your Ledgr AI assistant.\n\nI can help you with:\n- **Practice queries** — clients, deadlines, tasks, backlog\n- **Tax & compliance law** — GST Act, IT Act, Companies Act\n- **FAQ** — late fees, TDS consequences, advance tax\n- **Drafting** — client reminders, summaries\n\n> Tip: hover any message to **copy** it, **edit** your question, or **restore** to an earlier point in the conversation.\n\nWhat would you like to know?`,
-  }]);
+    content: `Hello **${name || 'there'}**! 👋 I'm your Ledgr assistant.\n\n**Most answers are instant and free** — I read your live data and a built-in compliance FAQ. I only use AI credits for open-ended questions.\n\n- ⚡ **Your data** — clients, deadlines, backlog, unpaid invoices\n- 📚 **Quick answers** — late fees, due dates, audit limits, TDS\n- ✨ **AI** — anything else (drafting, advice, novel questions)\n\nWhat would you like to know?`,
+  });
+  const [messages, setMessages] = useState<Message[]>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length) return parsed as Message[];
+      }
+    } catch { /* ignore corrupt storage */ }
+    return [greeting()];
+  });
+
+  // Persist the conversation so it survives closing/reopening the panel.
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(messages)); } catch { /* quota / private mode */ }
+  }, [messages]);
   const [input, setInput] = useState('');
   const [editingMsg, setEditingMsg] = useState<Message | null>(null);
   const [editText, setEditText] = useState('');
@@ -667,27 +791,40 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
   }, [panelWidth]);
 
   const buildHistory = (msgs: Message[]) =>
-    msgs.slice(1).map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
+    msgs.slice(1)
+      .filter(m => m.source !== 'needs_ai')  // don't feed the "needs AI" prompt back in
+      .map(m => ({ role: m.role as 'user' | 'assistant', content: m.content }));
 
   const chat = useMutation({
-    mutationFn: ({ message, history }: { message: string; history: Array<{ role: string; content: string }> }) =>
-      api.post<{ response: string }>('/ai/chat', { message, history }),
-    onSuccess: (data) => {
-      setMessages(prev => [...prev, { id: nextId(), role: 'assistant', content: data.response }]);
+    mutationFn: ({ message, history, forceAi }: { message: string; history: Array<{ role: string; content: string }>; forceAi?: boolean }) =>
+      api.post<{ response: string; source?: MsgSource }>('/ai/chat', { message, history, force_ai: forceAi ?? false }),
+    onSuccess: (data, variables) => {
+      setMessages(prev => [...prev, {
+        id: nextId(),
+        role: 'assistant',
+        content: data.response,
+        source: data.source,
+        pendingQuestion: data.source === 'needs_ai' ? variables.message : undefined,
+      }]);
     },
     onError: () => {
       setMessages(prev => [...prev, { id: nextId(), role: 'assistant', content: '⚠️ Something went wrong. Please try again.' }]);
     },
   });
 
-  const sendMessage = (text: string, historyOverride?: Message[]) => {
+  const sendMessage = (text: string, historyOverride?: Message[], forceAi?: boolean) => {
     const trimmed = text.trim();
     if (!trimmed) return;
     const history = buildHistory(historyOverride ?? messages);
-    setMessages(prev => [...(historyOverride ?? prev), { id: nextId(), role: 'user', content: trimmed }]);
+    // On an AI opt-in resend the user's question bubble is already on screen — don't duplicate it.
+    if (!forceAi) {
+      setMessages(prev => [...(historyOverride ?? prev), { id: nextId(), role: 'user', content: trimmed }]);
+    }
     setInput('');
-    chat.mutate({ message: trimmed, history });
+    chat.mutate({ message: trimmed, history, forceAi });
   };
+
+  const handleAskAi = (question: string) => sendMessage(question, undefined, true);
 
   const handleEdit = (msg: Message) => { setEditingMsg(msg); setEditText(msg.content); };
   const submitEdit = () => {
@@ -743,7 +880,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
           </HeaderLeft>
           <HeaderActions>
             <Tooltip content="Clear conversation">
-              <HeaderIconBtn type="button" onClick={() => setMessages(prev => prev.slice(0, 1))} aria-label="Clear conversation">
+              <HeaderIconBtn type="button" onClick={() => setMessages([greeting()])} aria-label="Clear conversation">
                 <RotateCcw />
               </HeaderIconBtn>
             </Tooltip>
@@ -758,6 +895,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
               msg={msg}
               onEdit={handleEdit}
               onRestore={handleRestore}
+              onAskAi={handleAskAi}
               isLast={i === messages.length - 1}
             />
           ))}
@@ -765,11 +903,18 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
           {chat.isPending && <TypingIndicator />}
 
           {messages.length === 1 && (
-            <SuggestionList>
-              {SUGGESTIONS.map(s => (
-                <SuggestionChip key={s} type="button" onClick={() => sendMessage(s)}>{s}</SuggestionChip>
+            <div>
+              {SUGGESTION_GROUPS.map(group => (
+                <div key={group.label}>
+                  <SuggestionGroupLabel>{group.label}</SuggestionGroupLabel>
+                  <SuggestionList>
+                    {group.items.map(s => (
+                      <SuggestionChip key={s} type="button" onClick={() => sendMessage(s)}>{s}</SuggestionChip>
+                    ))}
+                  </SuggestionList>
+                </div>
               ))}
-            </SuggestionList>
+            </div>
           )}
         </MessagesList>
 
@@ -819,7 +964,7 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
               <Send />
             </SendBtn>
           </InputBox>
-          <FooterHint>Responses are advisory · Hover messages to copy, edit or restore</FooterHint>
+          <FooterHint>⚡ Data &amp; FAQ answers are instant and free · ✨ AI used only when needed · Always verify statutory dates</FooterHint>
         </Footer>
       </PanelShell>
     </Overlay>

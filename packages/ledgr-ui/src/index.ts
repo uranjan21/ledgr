@@ -38,6 +38,7 @@ export * from './primitives/Badge';
 export * from './primitives/Avatar';
 export * from './primitives/Separator';
 export * from './primitives/Stack';
+export * from './primitives/Spinner';
 
 /* ── Interactive ────────────────────────────────────────────────────── */
 export * from './interactive/Checkbox';

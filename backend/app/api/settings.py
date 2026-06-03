@@ -37,6 +37,7 @@ class FirmUpdate(BaseModel):
     address: str | None = None
     upi_id: str | None = None
     phone: str | None = None
+    ai_escalation_mode: str | None = None  # "auto" | "ask"
 
 
 class StaffCreate(BaseModel):
@@ -90,6 +91,7 @@ def _firm_response(firm: Firm) -> dict:
         "address": firm.address,
         "upi_id": firm.upi_id,
         "phone": firm.phone,
+        "ai_escalation_mode": firm.ai_escalation_mode or "auto",
         "created_at": firm.created_at.isoformat() if firm.created_at else None,
     }
 
@@ -115,7 +117,10 @@ async def update_firm(
     firm = await session.get(Firm, firm_id)
     if not firm:
         raise HTTPException(status_code=404)
-    for field, value in body.model_dump(exclude_unset=True).items():
+    data = body.model_dump(exclude_unset=True)
+    if "ai_escalation_mode" in data and data["ai_escalation_mode"] not in ("auto", "ask"):
+        raise HTTPException(status_code=400, detail="ai_escalation_mode must be 'auto' or 'ask'")
+    for field, value in data.items():
         setattr(firm, field, value)
     session.add(firm)
     await session.commit()
@@ -156,6 +161,7 @@ async def export_client_data(
     client_id: UUID,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    _user: User = Depends(require_maintainer_plus),
 ):
     client = await session.get(Client, client_id)
     if not client or client.firm_id != firm_id:

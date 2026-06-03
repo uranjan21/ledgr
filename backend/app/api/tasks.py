@@ -20,6 +20,19 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 _MAX_TASKS = 500  # hard cap — prevents full-table reads on large firms
 
 
+async def _verify_assignees_in_firm(session: AsyncSession, firm_id: UUID, ids: list) -> None:
+    """Reject any assignee id that isn't a user in this firm (cross-firm assign guard)."""
+    wanted = {str(i) for i in ids if i}
+    if not wanted:
+        return
+    rows = await session.execute(
+        select(User.id).where(User.firm_id == firm_id, User.id.in_([UUID(w) for w in wanted]))
+    )
+    found = {str(r) for r in rows.scalars().all()}
+    if found != wanted:
+        raise HTTPException(status_code=400, detail="Assignee is not a member of this firm")
+
+
 @router.get("", response_model=list[TaskRead])
 async def list_tasks(
     client_id: UUID | None = None,
@@ -76,6 +89,7 @@ async def create_task(
     if data.get("assignee_id") and str(data["assignee_id"]) not in assignee_ids:
         assignee_ids.insert(0, str(data["assignee_id"]))
     data["assignee_ids"] = assignee_ids
+    await _verify_assignees_in_firm(session, firm_id, [*assignee_ids, data.get("assignee_id")])
 
     task = Task(firm_id=firm_id, **data)
     session.add(task)
@@ -114,6 +128,12 @@ async def update_task(
         if update_data.get("assignee_id") and str(update_data["assignee_id"]) not in assignee_ids:
             assignee_ids.insert(0, str(update_data["assignee_id"]))
         update_data["assignee_ids"] = assignee_ids
+
+    if "assignee_ids" in update_data or "assignee_id" in update_data:
+        await _verify_assignees_in_firm(
+            session, firm_id,
+            [*(update_data.get("assignee_ids") or []), update_data.get("assignee_id")],
+        )
 
     for field, value in update_data.items():
         setattr(task, field, value)

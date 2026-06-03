@@ -106,7 +106,10 @@ def _signature_ok(raw: bytes, signature: str | None, secrets: list[str]) -> bool
     """
     secrets = [s for s in secrets if s]
     if not secrets:
-        return True
+        # No secret configured: allow unsigned only outside production (dev/mock).
+        # In production an unsigned/unverifiable webhook must be rejected so an
+        # attacker who knows a phone_number_id can't forge inbound messages.
+        return not settings.is_production
     if not signature or not signature.startswith("sha256="):
         return False
     provided = signature.split("=", 1)[1]
@@ -499,6 +502,9 @@ async def simulate_inbound(
     firm_id: uuid_lib.UUID = Depends(get_firm_id),
 ):
     """Dev/testing: simulate a client sending a document on WhatsApp."""
+    # Simulation endpoint — not available in production.
+    if settings.is_production:
+        raise HTTPException(status_code=404, detail="Not found")
     client = await session.get(Client, body.client_id)
     if not client or client.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Client not found")

@@ -18,6 +18,18 @@ function buildUpiQrUrl(upiId: string, name: string, amount: number, invoiceNumbe
   return `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(upiPayload)}`;
 }
 
+// Escape any user-supplied value before it lands in the print HTML. The iframe
+// is also sandboxed (no allow-scripts), so this is defense-in-depth against XSS
+// via invoice line-items / client / firm names.
+function esc(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 // ── Build standalone print HTML (fully self-contained, no Tailwind) ───────────
 function buildPrintHtml(
   invoice: Invoice,
@@ -55,8 +67,8 @@ function buildPrintHtml(
     .map(
       (item, i) => `
       <tr style="border-bottom:1px solid #e5e7eb;background:${i % 2 === 0 ? '#fff' : '#f9fafb'}">
-        <td style="padding:10px 12px;color:#1f2937;font-weight:500">${item.description}</td>
-        <td style="padding:10px 12px;text-align:center;color:#4b5563">${item.quantity}</td>
+        <td style="padding:10px 12px;color:#1f2937;font-weight:500">${esc(item.description)}</td>
+        <td style="padding:10px 12px;text-align:center;color:#4b5563">${esc(item.quantity)}</td>
         <td style="padding:10px 12px;text-align:right;color:#4b5563">₹${fmt(Number(item.rate))}</td>
         <td style="padding:10px 12px;text-align:right;font-weight:600;color:#1f2937">₹${fmt(Number(item.amount))}</td>
       </tr>`,
@@ -196,22 +208,22 @@ function buildPrintHtml(
         <div class="brand">
           <div class="brand-icon"><span class="brand-letter">L</span></div>
           <div>
-            <div class="firm-name">${firm?.name || 'Your Firm'}</div>
+            <div class="firm-name">${esc(firm?.name || 'Your Firm')}</div>
             <div class="firm-sub">Powered by Ledgr</div>
           </div>
         </div>
-        ${firm?.ca_name ? `<div class="firm-detail">${firm.ca_name}</div>` : ''}
-        ${firm?.membership_no ? `<div class="firm-detail">ICAI M.No. ${firm.membership_no}</div>` : ''}
-        ${firm?.address ? `<div class="firm-detail">${firm.address}</div>` : ''}
-        ${firm?.gstin ? `<div class="firm-detail" style="font-family:monospace">GSTIN: ${firm.gstin}</div>` : ''}
+        ${firm?.ca_name ? `<div class="firm-detail">${esc(firm.ca_name)}</div>` : ''}
+        ${firm?.membership_no ? `<div class="firm-detail">ICAI M.No. ${esc(firm.membership_no)}</div>` : ''}
+        ${firm?.address ? `<div class="firm-detail">${esc(firm.address)}</div>` : ''}
+        ${firm?.gstin ? `<div class="firm-detail" style="font-family:monospace">GSTIN: ${esc(firm.gstin)}</div>` : ''}
       </div>
       <div class="invoice-badge">
         <div class="invoice-word">INVOICE</div>
-        <div class="invoice-num">#${invoice.number}</div>
+        <div class="invoice-num">#${esc(invoice.number)}</div>
         <div class="invoice-meta">
           ${invoice.issued_on ? `<p>Issued: <span>${fmtDate(invoice.issued_on)}</span></p>` : ''}
           ${invoice.due_on ? `<p style="color:#fca5a5">Due: <span style="color:#fca5a5">${fmtDate(invoice.due_on)}</span></p>` : ''}
-          <span class="status-badge" style="background:${statusBg[invoice.status]};color:${statusColor[invoice.status]}">${invoice.status}</span>
+          <span class="status-badge" style="background:${statusBg[invoice.status] || '#f3f4f6'};color:${statusColor[invoice.status] || '#374151'}">${esc(invoice.status)}</span>
         </div>
       </div>
     </div>
@@ -224,15 +236,15 @@ function buildPrintHtml(
       <div class="bill-grid">
         <div>
           <div class="bill-section-label">Bill From</div>
-          <div class="bill-name">${firm?.ca_name || 'CA Name'}</div>
-          ${firm?.name ? `<div class="bill-detail">${firm.name}</div>` : ''}
-          ${firm?.gstin ? `<div class="bill-gstin">GSTIN: ${firm.gstin}</div>` : ''}
+          <div class="bill-name">${esc(firm?.ca_name || 'CA Name')}</div>
+          ${firm?.name ? `<div class="bill-detail">${esc(firm.name)}</div>` : ''}
+          ${firm?.gstin ? `<div class="bill-gstin">GSTIN: ${esc(firm.gstin)}</div>` : ''}
         </div>
         <div>
           <div class="bill-section-label">Bill To</div>
-          <div class="bill-name">${clientName}</div>
-          ${clientAddress ? `<div class="bill-detail">${clientAddress}</div>` : ''}
-          ${clientGstin ? `<div class="bill-gstin">GSTIN: ${clientGstin}</div>` : ''}
+          <div class="bill-name">${esc(clientName)}</div>
+          ${clientAddress ? `<div class="bill-detail">${esc(clientAddress)}</div>` : ''}
+          ${clientGstin ? `<div class="bill-gstin">GSTIN: ${esc(clientGstin)}</div>` : ''}
         </div>
       </div>
 
@@ -280,7 +292,7 @@ function buildPrintHtml(
       <div class="notes-box">
         <div class="notes-label">Notes</div>
         <div class="notes-text">
-          This invoice is generated by ${firm?.name || 'the CA firm'} via the Ledgr practice management platform.
+          This invoice is generated by ${esc(firm?.name || 'the CA firm')} via the Ledgr practice management platform.
           All services rendered are professional CA services. GST is charged as applicable under the GST Act, 2017.
           For queries, please contact your CA directly.
         </div>
@@ -293,11 +305,11 @@ function buildPrintHtml(
         <div>
           <div class="qr-label">Pay via UPI</div>
           <div class="qr-title">Scan to Pay Instantly</div>
-          <div class="qr-vpa">${firm?.upi_id}</div>
+          <div class="qr-vpa">${esc(firm?.upi_id)}</div>
           <div class="qr-amount">₹${fmt(invoice.total)}</div>
           <div class="qr-hint">
             Open any UPI app (PhonePe, GPay, Paytm, BHIM) · Scan this QR<br/>
-            Amount is pre-filled · Add invoice # <strong>${invoice.number}</strong> in remarks
+            Amount is pre-filled · Add invoice # <strong>${esc(invoice.number)}</strong> in remarks
           </div>
         </div>
       </div>` : ''}
@@ -390,7 +402,15 @@ export function InvoiceReceipt({
             <Button size="sm" variant="outline" startIcon={<X size={14} />} onClick={onClose}>Close</Button>
           </div>
         </Bar>
-        <Frame ref={frameRef} title={`Invoice ${invoice.number}`} srcDoc={html} />
+        {/* sandbox without allow-scripts: injected <script>/onerror in any
+            user field can't execute; allow-same-origin+allow-modals keep the
+            parent-triggered print() working. */}
+        <Frame
+          ref={frameRef}
+          title={`Invoice ${invoice.number}`}
+          srcDoc={html}
+          sandbox="allow-same-origin allow-modals"
+        />
       </Modal>
     </Overlay>
   );

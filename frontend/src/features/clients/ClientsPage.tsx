@@ -564,7 +564,7 @@ export function ClientsPage() {
 
   const { data: clients = [], isLoading, isError, refetch } = useQuery<Client[]>({
     queryKey: ['clients', search],
-    queryFn: () => api.get(`/clients?search=${search}`),
+    queryFn: () => api.get(`/clients?search=${encodeURIComponent(search)}`),
   });
 
   const filtered = clients.filter(c => {

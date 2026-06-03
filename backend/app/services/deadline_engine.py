@@ -113,7 +113,7 @@ def generate_roc_deadlines(client_type: str, fy_start: date, fy_end: date) -> li
 
 async def generate_deadlines_for_client(client_id: UUID, firm_id: UUID, session: AsyncSession) -> int:
     client = await session.get(Client, client_id)
-    if not client:
+    if not client or client.firm_id != firm_id:
         return 0
 
     cp_result = await session.execute(select(ComplianceProfile).where(ComplianceProfile.client_id == client_id))

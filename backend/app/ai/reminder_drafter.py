@@ -11,9 +11,9 @@ from app.models.compliance import ComplianceEvent
 from app.models.task import Task
 
 
-async def draft_client_reminder(client_id: UUID, context: str, session: AsyncSession) -> tuple[str, int]:
+async def draft_client_reminder(client_id: UUID, context: str, session: AsyncSession, firm_id: UUID) -> tuple[str, int]:
     client = await session.get(Client, client_id)
-    if not client:
+    if not client or client.firm_id != firm_id:
         return "Client not found", 0
 
     pending_events = await session.execute(

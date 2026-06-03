@@ -74,6 +74,7 @@ async def get_ai_usage(
 class ChatRequest(BaseModel):
     message: str
     history: list[dict] = []
+    force_ai: bool = False  # user explicitly opted into an AI answer (mode="ask")
 
 
 class ReminderRequest(BaseModel):
@@ -115,8 +116,30 @@ async def chat(
     user: User = Depends(get_current_user),
 ):
     ai_limit.validate_chat(body)
-    await ai_limit.check("chat", user.id, firm_id, session)
 
+    # 1) Deterministic first — FAQ knowledge base + live-data queries. Zero tokens.
+    #    Skipped when the user explicitly forced an AI answer.
+    if not body.force_ai:
+        from app.ai.chatbot_router import route_message
+        hit = await route_message(firm_id, body.message, session)
+        if hit:
+            return {"response": hit.response, "tokens": 0, "source": hit.source}
+
+        # 2) No deterministic answer. Honour the firm's escalation policy.
+        from app.models.firm import Firm
+        firm = await session.get(Firm, firm_id)
+        if firm and firm.ai_escalation_mode == "ask":
+            return {
+                "response": (
+                    "I couldn't answer that from your data or the built-in FAQ. "
+                    "I can ask the AI assistant — that uses AI credits."
+                ),
+                "tokens": 0,
+                "source": "needs_ai",
+            }
+
+    # 3) Escalate to the AI copilot (auto mode, or user opted in).
+    await ai_limit.check("chat", user.id, firm_id, session)
     from app.ai.copilot import firm_copilot
     response_text, tokens = await firm_copilot(
         firm_id, body.message, body.history, session, user_role=user.role
@@ -129,7 +152,7 @@ async def chat(
     session.add(interaction)
     await session.commit()
 
-    return {"response": response_text, "tokens": tokens}
+    return {"response": response_text, "tokens": tokens, "source": "ai"}
 
 
 @router.get("/backlog-plan")
@@ -164,7 +187,7 @@ async def draft_reminder(
     await ai_limit.check("reminder", user.id, firm_id, session)
 
     from app.ai.reminder_drafter import draft_client_reminder
-    draft, tokens = await draft_client_reminder(body.client_id, body.context, session)
+    draft, tokens = await draft_client_reminder(body.client_id, body.context, session, firm_id)
 
     interaction = AIInteraction(
         firm_id=firm_id, user_id=user.id, kind="chat",

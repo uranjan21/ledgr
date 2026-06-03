@@ -12,7 +12,7 @@
  * created server-side. The UI surfaces a success dialog with WhatsApp compose.
  */
 import React, { useState, useMemo, useRef, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled, { keyframes, css } from 'styled-components';
 import {
@@ -23,12 +23,17 @@ import {
 } from '@ledgr/ui';
 import {
   FileText, Phone, MessageSquare, ExternalLink, Search,
-  CheckCircle2, AlertCircle, Send as SendIcon,
+  CheckCircle2, AlertCircle, AlertTriangle, Send as SendIcon,
   ShieldCheck, Loader2, XCircle, Lock,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
-  ChevronDown, Calendar, Check, Info,
+  ChevronDown, Calendar, Check, Info, FileCheck,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { openWhatsApp, toWaNumber } from '@/lib/format';
+import { TemplatePicker } from '@/components/TemplatePicker';
+import { SmartRemindersDialog } from '@/features/agents/SmartRemindersDialog';
+import { FilingReadyDialog } from '@/features/agents/FilingReadyDialog';
+import { RiskWatchdogDialog } from '@/features/agents/RiskWatchdogDialog';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
 
 /* ── Portal URLs ────────────────────────────────────────────────────── */
@@ -899,7 +904,28 @@ const Spinner = styled.span`
 
 /* ── Main Page ──────────────────────────────────────────────────────── */
 
+const FILING_TABS = ['gst', 'tds', 'roc', 'itr'];
+
 export function FilingHubPage() {
+  const [params, setParams] = useSearchParams();
+  const tab = FILING_TABS.includes(params.get('tab') || '') ? params.get('tab')! : 'gst';
+  const setTab = (next: string) => setParams(next === 'gst' ? {} : { tab: next }, { replace: true });
+  const [agentOpen, setAgentOpen] = useState(false);
+  const [readyOpen, setReadyOpen] = useState(false);
+  const [riskOpen, setRiskOpen] = useState(false);
+
+  const { data: readyData } = useQuery<{ count: number }>({
+    queryKey: ['agent-filing-ready-count'],
+    queryFn: () => api.get('/agents/filing-ready'),
+  });
+  const readyCount = readyData?.count ?? 0;
+
+  const { data: riskData } = useQuery<{ counts: { total: number } }>({
+    queryKey: ['agent-risk-count'],
+    queryFn: () => api.get('/agents/risk-flags'),
+  });
+  const riskCount = riskData?.counts?.total ?? 0;
+
   return (
     <Shell>
       <PageHeader
@@ -907,9 +933,25 @@ export function FilingHubPage() {
         eyebrow="Returns"
         title="Filing"
         subtitle="GST, TDS, ROC and ITR — every filing workflow in one place."
+        actions={
+          <Stack direction="row" gap={2}>
+            <Button variant="outline" startIcon={<AlertTriangle style={{ width: 15, height: 15 }} />} onClick={() => setRiskOpen(true)}>
+              Risk Watch{riskCount > 0 ? ` (${riskCount})` : ''}
+            </Button>
+            <Button variant="outline" startIcon={<FileCheck style={{ width: 15, height: 15 }} />} onClick={() => setReadyOpen(true)}>
+              Ready to File{readyCount > 0 ? ` (${readyCount})` : ''}
+            </Button>
+            <Button variant="outline" startIcon={<Zap style={{ width: 15, height: 15 }} />} onClick={() => setAgentOpen(true)}>
+              Smart Reminders
+            </Button>
+          </Stack>
+        }
       />
+      <SmartRemindersDialog open={agentOpen} onClose={() => setAgentOpen(false)} />
+      <FilingReadyDialog open={readyOpen} onClose={() => setReadyOpen(false)} />
+      <RiskWatchdogDialog open={riskOpen} onClose={() => setRiskOpen(false)} />
 
-      <Tabs defaultValue="gst" variant="underline">
+      <Tabs value={tab} onValueChange={setTab} variant="underline">
         <TabsList>
           <TabsTrigger value="gst">
             <FileText style={{ width: 14, height: 14 }} />GST
@@ -994,8 +1036,7 @@ function FiledSuccessDialog({
 
   const openWA = () => {
     if (!data.clientMobile) return;
-    const clean = data.clientMobile.replace(/[^0-9]/g, '');
-    window.open(`https://wa.me/${clean}?text=${encodeURIComponent(waMessage)}`, '_blank');
+    openWhatsApp(data.clientMobile, waMessage);
   };
 
   return (
@@ -1645,7 +1686,7 @@ function GSTCycleRow({
             <ActionBtn
               as="a"
               $tone="success"
-              href={`https://wa.me/${cycle.client_mobile.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(`Dear ${cycle.client_name || 'Client'}, please share your GST documents for ${cycle.period}.`)}`}
+              href={`https://wa.me/${toWaNumber(cycle.client_mobile)}?text=${encodeURIComponent(`Dear ${cycle.client_name || 'Client'}, please share your GST documents for ${cycle.period}.`)}`}
               target="_blank" rel="noopener noreferrer"
             >
               <MessageSquare />
@@ -2143,7 +2184,7 @@ function BulkReminderDialog({
                     <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted)' }}>{c.mobile || 'No mobile'}</p>
                   </div>
                   {c.mobile ? (
-                    <WhatsAppBtn onClick={() => { window.open(`https://wa.me/${c.mobile.replace(/[^0-9]/g, '')}?text=${encodeURIComponent(c.message)}`, '_blank'); setOpenedCount(n => n + 1); }}>
+                    <WhatsAppBtn onClick={() => { openWhatsApp(c.mobile, c.message); setOpenedCount(n => n + 1); }}>
                       <MessageSquare />Open WhatsApp
                     </WhatsAppBtn>
                   ) : (
@@ -2165,7 +2206,12 @@ function BulkReminderDialog({
             <ChipList>{items.map(i => <Badge key={i.id} tone="success" size="sm">{i.client_name}</Badge>)}</ChipList>
           </SelectedClientsBox>
           <Stack gap={1}>
-            <Label>Message Template</Label>
+            <Stack direction="row" justify="between" align="center">
+              <Label>Message Template</Label>
+              <div style={{ minWidth: 240 }}>
+                <TemplatePicker onPick={setTemplate} placeholder="Insert a saved template…" />
+              </div>
+            </Stack>
             <Textarea value={template} onChange={e => setTemplate(e.target.value)} rows={10} style={{ fontFamily: 'monospace', resize: 'none' }} />
           </Stack>
           <Stack direction="row" justify="end" gap={2}>
