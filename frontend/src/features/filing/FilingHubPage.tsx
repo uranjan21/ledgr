@@ -26,7 +26,7 @@ import {
   CheckCircle2, AlertCircle, AlertTriangle, Send as SendIcon,
   ShieldCheck, Loader2, XCircle, Lock,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
-  ChevronDown, Calendar, Check, Info, FileCheck,
+  ChevronDown, Calendar, Check, Info, FileCheck, GitCompare,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { openWhatsApp, toWaNumber } from '@/lib/format';
@@ -34,6 +34,7 @@ import { TemplatePicker } from '@/components/TemplatePicker';
 import { SmartRemindersDialog } from '@/features/agents/SmartRemindersDialog';
 import { FilingReadyDialog } from '@/features/agents/FilingReadyDialog';
 import { RiskWatchdogDialog } from '@/features/agents/RiskWatchdogDialog';
+import { ReconciliationDialog } from '@/features/agents/ReconciliationDialog';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
 
 /* ── Portal URLs ────────────────────────────────────────────────────── */
@@ -913,6 +914,7 @@ export function FilingHubPage() {
   const [agentOpen, setAgentOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
   const [riskOpen, setRiskOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
 
   const { data: readyData } = useQuery<{ count: number }>({
     queryKey: ['agent-filing-ready-count'],
@@ -926,6 +928,12 @@ export function FilingHubPage() {
   });
   const riskCount = riskData?.counts?.total ?? 0;
 
+  const { data: reconData } = useQuery<{ counts: { flagged_periods: number } }>({
+    queryKey: ['agent-recon-count'],
+    queryFn: () => api.get('/agents/reconciliation'),
+  });
+  const reconFlagged = reconData?.counts?.flagged_periods ?? 0;
+
   return (
     <Shell>
       <PageHeader
@@ -937,6 +945,9 @@ export function FilingHubPage() {
           <Stack direction="row" gap={2}>
             <Button variant="outline" startIcon={<AlertTriangle style={{ width: 15, height: 15 }} />} onClick={() => setRiskOpen(true)}>
               Risk Watch{riskCount > 0 ? ` (${riskCount})` : ''}
+            </Button>
+            <Button variant="outline" startIcon={<GitCompare style={{ width: 15, height: 15 }} />} onClick={() => setReconcileOpen(true)}>
+              Reconcile{reconFlagged > 0 ? ` (${reconFlagged})` : ''}
             </Button>
             <Button variant="outline" startIcon={<FileCheck style={{ width: 15, height: 15 }} />} onClick={() => setReadyOpen(true)}>
               Ready to File{readyCount > 0 ? ` (${readyCount})` : ''}
@@ -950,6 +961,7 @@ export function FilingHubPage() {
       <SmartRemindersDialog open={agentOpen} onClose={() => setAgentOpen(false)} />
       <FilingReadyDialog open={readyOpen} onClose={() => setReadyOpen(false)} />
       <RiskWatchdogDialog open={riskOpen} onClose={() => setRiskOpen(false)} />
+      <ReconciliationDialog open={reconcileOpen} onClose={() => setReconcileOpen(false)} />
 
       <Tabs value={tab} onValueChange={setTab} variant="underline">
         <TabsList>

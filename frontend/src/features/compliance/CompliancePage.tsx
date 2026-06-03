@@ -11,9 +11,9 @@ import {
   Select, Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog,
   PageHeader, EmptyState, Skeleton, Stack,
-  Badge, DatePicker,
+  Badge, DatePicker, toast,
 } from '@ledgr/ui';
-import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks } from 'lucide-react';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks, Sparkles } from 'lucide-react';
 import { api } from '@/api/client';
 import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
 import { getFinancialYear } from '@/lib/format';
@@ -538,6 +538,26 @@ const FormFull = styled.div`
   grid-column: 1 / -1;
 `;
 
+const AiAssistBox = styled.div`
+  background: ${({ theme }) => theme.color.muted};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.md};
+  padding: ${({ theme }) => theme.spacing[4]};
+`;
+
+const AiAssistLabel = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.fontSize.sm};
+  font-weight: 500;
+  color: ${({ theme }) => theme.color.foreground};
+`;
+
+const AiAssistHint = styled.p`
+  margin: 0;
+  font-size: ${({ theme }) => theme.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
 /* ── Page ───────────────────────────────────────────────────────────── */
 
 export function CompliancePage() {
@@ -966,12 +986,61 @@ function AddNoticeDialog({ open, onClose, onSaved }: { open: boolean; onClose: (
     onSuccess: onSaved,
   });
 
+  // Optional AI shortcut: paste the notice text and let AI prefill the form.
+  const [rawText, setRawText] = useState('');
+  const parseMutation = useMutation({
+    mutationFn: () => api.post<{
+      notice_type: string; authority: string; reference_no: string | null;
+      response_due: string | null; subject: string; summary: string;
+    }>('/compliance/notices/parse', { raw_text: rawText, client_id: form.client_id || undefined }),
+    onSuccess: (d) => {
+      setForm(f => ({
+        ...f,
+        notice_type: NOTICE_TYPES.includes(d.notice_type) ? d.notice_type : f.notice_type,
+        authority: d.authority || f.authority,
+        reference_no: d.reference_no || f.reference_no,
+        response_due: d.response_due || f.response_due,
+        subject: d.subject || f.subject,
+        notes: d.summary || f.notes,
+      }));
+      toast.success('Notice parsed — review the details below');
+    },
+    onError: (e: unknown) => toast.error((e as Error)?.message || 'Could not parse notice'),
+  });
+
   const set = (k: keyof typeof form, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   return (
     <Dialog open={open} onOpenChange={onClose} title="Log Government Notice" size="md">
       <form onSubmit={e => { e.preventDefault(); mutation.mutate(form); }}>
         <Stack gap={4}>
+          <div style={{
+            border: '1px dashed var(--ledgr-border)', background: 'var(--ledgr-muted)',
+            borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 8,
+          }}>
+            <span style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Sparkles size={13} /> Paste the notice &amp; let AI fill the form (optional)
+            </span>
+            <Textarea
+              value={rawText}
+              onChange={e => setRawText(e.target.value)}
+              placeholder="Paste the notice contents here…"
+              rows={4}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
+                Uses AI · review everything before saving.
+              </span>
+              <Button
+                type="button" variant="outline" size="sm" startIcon={<Sparkles size={14} />}
+                disabled={!rawText.trim()} loading={parseMutation.isPending}
+                onClick={() => parseMutation.mutate()}
+              >
+                Parse with AI
+              </Button>
+            </div>
+          </div>
+
           <FormGrid>
             <FormFull>
               <Stack gap={1}>

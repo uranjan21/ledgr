@@ -24,10 +24,11 @@ import {
   TrendingUp, Send, CheckCircle2, Clock, ArrowUpDown,
   Calendar, AlertCircle, CircleDollarSign, ReceiptText, Repeat, Eye,
   MoreHorizontal, CreditCard, Ban, Download, MessageSquare,
-  Search, ChevronDown, ChevronRight, Pencil,
+  Search, ChevronDown, ChevronRight, Pencil, IndianRupee,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { openWhatsApp } from '@/lib/format';
+import { PaymentRecoveryDialog } from '@/features/agents/PaymentRecoveryDialog';
 import { INVOICE_STATUS_OPTIONS, BILLING_FREQ_OPTIONS } from '@/lib/selectIcons';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import {
@@ -308,6 +309,7 @@ export function BillingPage() {
   const [deleteInvoice, setDeleteInvoice] = useState<Invoice | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateRecurring, setShowCreateRecurring] = useState(false);
+  const [recoverOpen, setRecoverOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('date');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -323,6 +325,11 @@ export function BillingPage() {
   });
   const { data: clients = [] } = useQuery<Client[]>({ queryKey: ['clients'], queryFn: () => api.get('/clients') });
   const { data: firm } = useQuery<Firm>({ queryKey: ['firm'], queryFn: () => api.get('/settings/firm') });
+  const { data: recoverData } = useQuery<{ summary: { client_count: number } }>({
+    queryKey: ['agent-recover-count'],
+    queryFn: () => api.get('/agents/payment-recovery'),
+  });
+  const recoverCount = recoverData?.summary?.client_count ?? 0;
 
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => api.patch(`/invoices/${id}`, { status }),
@@ -386,6 +393,7 @@ export function BillingPage() {
         subtitle={`${invoices.length} invoices · ${recurringBillings.filter(r => r.is_active).length} recurring`}
         actions={
           <Stack direction="row" gap={2}>
+            <Button variant="outline" startIcon={<IndianRupee size={15} />} onClick={() => setRecoverOpen(true)}>Recover{recoverCount > 0 ? ` (${recoverCount})` : ''}</Button>
             <Button variant="outline" startIcon={<Repeat />} onClick={() => setShowCreateRecurring(true)}>Add Recurring</Button>
             <Button startIcon={<Plus />} onClick={() => setShowCreate(true)}>New Invoice</Button>
           </Stack>
@@ -593,6 +601,7 @@ export function BillingPage() {
       <InvoiceFormDialog open={showCreate} onClose={() => setShowCreate(false)} />
       <InvoiceFormDialog open={!!editInvoice} invoice={editInvoice} onClose={() => setEditInvoice(null)} />
       <CreateRecurringDialog open={showCreateRecurring} onClose={() => setShowCreateRecurring(false)} />
+      <PaymentRecoveryDialog open={recoverOpen} onClose={() => setRecoverOpen(false)} />
 
       <ConfirmDialog
         open={!!deleteInvoice}
