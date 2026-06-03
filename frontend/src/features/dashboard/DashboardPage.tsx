@@ -19,37 +19,15 @@ import { api } from '@/api/client';
 import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
 import { useAuth } from '@/lib/auth';
 import { firstNameOf } from '@/lib/name';
+import { fmtMoney, fmtDate, fmtDay, daysUntil, daysOverdue } from '@/lib/format';
 
 /* ── Helpers ────────────────────────────────────────────────────────── */
+/* Money/date/day-diff helpers live in @/lib/format (single source of truth). */
 
-function daysOverdue(dueDateStr: string): number {
-  const due = new Date(dueDateStr);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.floor((today.getTime() - due.getTime()) / (1000 * 60 * 60 * 24));
-}
-
-function daysUntil(dueDateStr: string): number {
-  const due = new Date(dueDateStr);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return Math.ceil((due.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-}
-
-function fmtDate(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
-
-function fmtDay(dateStr: string): string {
-  const d = new Date(dateStr);
-  return d.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' });
-}
-
-function fmtMoney(n: number): string {
-  if (n >= 100000) return `₹${(n / 100000).toFixed(1)}L`;
-  if (n >= 1000)   return `₹${(n / 1000).toFixed(0)}K`;
-  return `₹${n.toLocaleString('en-IN')}`;
+/** Time-of-day greeting — shared by all three role dashboards. */
+function greetingNow(): string {
+  const h = new Date().getHours();
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
 }
 
 function groupByDate(events: ComplianceEvent[]): Record<string, ComplianceEvent[]> {
@@ -632,8 +610,7 @@ function OwnerDashboard() {
   const weekGroups    = groupByDate(upcoming_deadlines);
   const filingEntries = Object.entries(filings_by_type).sort((a, b) => b[1].total - a[1].total);
 
-  const hour      = new Date().getHours();
-  const greeting  = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const greeting  = greetingNow();
   const firstName = firstNameOf(name) || null;
 
   return (
@@ -986,7 +963,7 @@ function MaintainerDashboard() {
         <HeroInner>
           <HeroLeft>
             <HeroEyebrow>Your workspace</HeroEyebrow>
-            <HeroTitle>Good morning, {firstNameOf(name)}</HeroTitle>
+            <HeroTitle>{greetingNow()}, {firstNameOf(name)}</HeroTitle>
             <HeroSub>{pendingTasks.length} open tasks · {deadlines.length} overdue filings in the firm</HeroSub>
           </HeroLeft>
           <StatChips>

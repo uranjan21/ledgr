@@ -26,6 +26,11 @@ async def _run_migrations() -> None:
         "firms": [
             ("upi_id", "VARCHAR(100)"),
             ("phone",  "VARCHAR(20)"),
+            ("ai_escalation_mode", "VARCHAR(10) NOT NULL DEFAULT 'auto'"),
+        ],
+        "reminder_templates": [
+            ("category",   "VARCHAR(30) NOT NULL DEFAULT 'general'"),
+            ("is_default", "INTEGER NOT NULL DEFAULT 0"),
         ],
         "gst_filing_cycles": [
             ("acknowledgement_number", "VARCHAR(100)"),
@@ -129,6 +134,7 @@ from app.api import communication_log, reminder_templates, cycle_documents
 from app.api import document_checklist
 from app.api.portal import router as portal_router
 from app.api.whatsapp import router as whatsapp_router
+from app.api.agents import router as agents_router
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
@@ -154,6 +160,7 @@ app.include_router(cycle_documents.router, prefix="/api")
 app.include_router(document_checklist.router, prefix="/api")
 app.include_router(portal_router, prefix="/api")
 app.include_router(whatsapp_router, prefix="/api")
+app.include_router(agents_router, prefix="/api")
 
 
 @app.get("/api/health")

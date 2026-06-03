@@ -16,4 +16,7 @@ class Firm(SQLModel, table=True):
     logo_url: str | None = Field(default=None)
     upi_id: str | None = Field(default=None, max_length=100)   # UPI VPA for QR payment
     phone: str | None = Field(default=None, max_length=20)
+    # Chatbot AI policy: "auto" = silently escalate to AI when no deterministic
+    # answer; "ask" = require the user to opt in (cost control).
+    ai_escalation_mode: str = Field(default="auto", max_length=10)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

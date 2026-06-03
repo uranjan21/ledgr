@@ -22,6 +22,7 @@ from app.models.invoice import Invoice
 from app.models.user import User
 from app.models.communication_log import CommunicationLog
 from app.models.reminder_template import ReminderTemplate
+from app.models.timeline import TimelineEntry
 from app.models.cycle_document_link import CycleDocumentLink
 
 router = APIRouter(prefix="/gst-filing", tags=["gst-filing"])
@@ -192,10 +193,28 @@ async def recompute_doc_status(cycle: GSTFilingCycle, session: AsyncSession) -> 
         new_status = "partially_received"
 
     if new_status != cycle.doc_status:
+        prev_status = cycle.status
         cycle.doc_status = new_status
         cycle.status = _reconcile_filing_status(new_status, cycle.status)
         cycle.updated_at = datetime.now(timezone.utc)
         session.add(cycle)
+
+        # Filing-readiness agent: when the last document lands and the cycle
+        # crosses into "ready to file" (data_verified), drop a timeline note so
+        # the assignee knows it can be filed — without anyone manually checking.
+        became_ready = (
+            new_status == "received"
+            and prev_status not in ("data_verified", "filing_in_progress", "filed")
+            and cycle.status == "data_verified"
+        )
+        if became_ready:
+            session.add(TimelineEntry(
+                firm_id=cycle.firm_id,
+                client_id=cycle.client_id,
+                entry_type="filing_ready",
+                ref_id=cycle.id,
+                summary=f"All documents received — {cycle.return_type or 'GST return'} for {cycle.period} is ready to file.",
+            ))
 
 
 async def recompute_cycles_for_document(document_id: UUID, session: AsyncSession) -> None:
@@ -518,6 +537,11 @@ async def update_cycle(
         effective_doc = body.doc_status if body.doc_status is not None else cycle.doc_status
         _require_doc_for_status(body.status, effective_doc)
 
+    if body.assigned_to:
+        assignee = await session.get(User, body.assigned_to)
+        if not assignee or assignee.firm_id != firm_id:
+            raise HTTPException(status_code=400, detail="Assignee is not a member of this firm")
+
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(cycle, field, value)
 
@@ -767,6 +791,11 @@ async def assign_filing(
     if not cycle or cycle.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Cycle not found")
 
+    if body.assigned_to:
+        assignee = await session.get(User, body.assigned_to)
+        if not assignee or assignee.firm_id != firm_id:
+            raise HTTPException(status_code=400, detail="Assignee is not a member of this firm")
+
     cycle.assigned_to = body.assigned_to
     cycle.updated_at = datetime.now(timezone.utc)
     session.add(cycle)
@@ -787,6 +816,12 @@ async def link_document(
     cycle = await session.get(GSTFilingCycle, cycle_id)
     if not cycle or cycle.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Cycle not found")
+
+    # Verify the document belongs to the caller's firm before linking — prevents
+    # referencing another firm's document into this cycle (cross-tenant ref).
+    doc = await session.get(Document, body.document_id)
+    if not doc or doc.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Document not found")
 
     link = CycleDocumentLink(
         firm_id=firm_id,

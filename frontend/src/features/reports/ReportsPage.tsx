@@ -15,22 +15,13 @@ import {
   CheckCircle2, Clock, Calendar, PauseCircle, CircleDollarSign, Flame,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { getFinancialYear } from '@/lib/format';
 import type { Client, ComplianceEvent, Task, Invoice } from '@/types';
 
 /* ── Helpers ────────────────────────────────────────────────────────── */
+/* FY logic lives in @/lib/format (getFinancialYear). */
 
-function getFinancialYear(dateStr: string): string {
-  const d = new Date(dateStr);
-  const m = d.getMonth() + 1;
-  const y = d.getFullYear();
-  return m >= 4 ? `${y}-${String(y + 1).slice(2)}` : `${y - 1}-${String(y).slice(2)}`;
-}
-function currentFY() {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  return m >= 4 ? `${y}-${String(y + 1).slice(2)}` : `${y - 1}-${String(y).slice(2)}`;
-}
+const currentFY = () => getFinancialYear();
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
 

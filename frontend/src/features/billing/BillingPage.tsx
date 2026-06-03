@@ -27,6 +27,7 @@ import {
   Search, ChevronDown, ChevronRight, Pencil,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { openWhatsApp } from '@/lib/format';
 import { INVOICE_STATUS_OPTIONS, BILLING_FREQ_OPTIONS } from '@/lib/selectIcons';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import {
@@ -1035,9 +1036,9 @@ function ByClientView({
       `Kindly arrange payment at your earliest convenience. Thank you!`;
 
     const client = clients.find(c => c.id === clientId);
-    const mobile = (client?.mobile || client?.phone || '').replace(/[^0-9]/g, '');
-    if (mobile) {
-      window.open(`https://wa.me/${mobile.startsWith('91') ? mobile : '91' + mobile}?text=${encodeURIComponent(msg)}`, '_blank');
+    const mobile = client?.mobile || client?.phone || '';
+    if (mobile.replace(/\D/g, '')) {
+      openWhatsApp(mobile, msg);
       toast.success(`Opening WhatsApp for ${name}`, { description: `₹${outstanding.toLocaleString('en-IN')} across ${unpaid.length} invoice${unpaid.length > 1 ? 's' : ''}` });
     } else {
       navigator.clipboard?.writeText(msg);

@@ -8,6 +8,7 @@ export interface Firm {
   logo_url: string | null;
   upi_id: string | null;
   phone: string | null;
+  ai_escalation_mode?: 'auto' | 'ask';
 }
 
 export type UserRole = 'owner' | 'maintainer' | 'staff';

@@ -11,6 +11,7 @@ from sqlmodel import select
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
+from app.models.document import Document
 from app.models.document_checklist import DocumentChecklist
 from app.models.user import User
 
@@ -195,6 +196,10 @@ async def update_checklist_item(
     if body.notes is not None:
         item.notes = body.notes
     if body.document_id is not None:
+        # Verify the document is in the caller's firm before attaching it.
+        doc = await session.get(Document, body.document_id)
+        if not doc or doc.firm_id != firm_id:
+            raise HTTPException(status_code=404, detail="Document not found")
         item.document_id = body.document_id
     if body.received_date is not None:
         from dateutil.parser import parse

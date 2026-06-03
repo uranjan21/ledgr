@@ -55,7 +55,9 @@ async def create_communication_log(
     log = CommunicationLog(
         firm_id=firm_id,
         cycle_id=body.cycle_id,
-        client_id=body.client_id,
+        # Derive client from the verified cycle — never trust a caller-supplied
+        # client_id (could point at another firm's client).
+        client_id=cycle.client_id,
         channel=body.channel,
         message_body=body.message_body,
     )

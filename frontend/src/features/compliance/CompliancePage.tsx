@@ -1,7 +1,7 @@
 /**
  * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { useState, Fragment } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
@@ -13,14 +13,15 @@ import {
   PageHeader, EmptyState, Skeleton, Stack,
   Badge, DatePicker,
 } from '@ledgr/ui';
-import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X } from 'lucide-react';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks } from 'lucide-react';
 import { api } from '@/api/client';
+import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
+import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { SourceOfTruthHint } from '@/components/SourceOfTruthHint';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
-  COMPLIANCE_STATUS_ROW_OPTIONS,
   COMPLIANCE_TYPE_OPTIONS,
   NOTICE_STATUS_OPTIONS,
 } from '@/lib/selectIcons';
@@ -31,22 +32,17 @@ import {
 
 const NOTICE_TYPES = ['GST', 'Income Tax', 'TDS', 'ROC / MCA', 'PF / ESI', 'Other'];
 
-function getFinancialYear(dateStr: string): string {
-  const d = new Date(dateStr);
-  const month = d.getMonth() + 1;
-  const year = d.getFullYear();
-  return month >= 4 ? `${year}-${String(year + 1).slice(2)}` : `${year - 1}-${String(year).slice(2)}`;
-}
-
 /**
- * GST returns (GSTR-1 / GSTR-3B / GSTR-9) are *owned* by the Filing Hub. On this
- * calendar they are read-only mirrors — the CA changes their status in Filing, and
- * the backend flips the matching event here automatically. Everything else
- * (TDS / ITR / ROC / advance tax) is owned by this page and stays editable.
+ * Every filing's status is *owned* by the Filing Hub (GST via its own cycles; TDS /
+ * ITR / ROC via their tabs). This calendar is a read-only mirror — the CA changes
+ * status in Filing Hub, and it reflects here. `filingTabFor` deep-links each row to
+ * the right Filing Hub tab.
  */
-const GST_RETURN_KINDS = new Set(['gstr1', 'gstr3b', 'gstr9']);
-function isGstReturn(event: ComplianceEvent): boolean {
-  return GST_RETURN_KINDS.has((event.kind || '').toLowerCase());
+function filingTabFor(event: ComplianceEvent): string {
+  if (matchesTypeFilter(event, 'roc')) return 'roc';
+  if (matchesTypeFilter(event, 'tds')) return 'tds';
+  if (matchesTypeFilter(event, 'gst')) return 'gst';
+  return 'itr'; // itr, tax_audit, advance_tax
 }
 
 const STATUS_DISPLAY: Record<string, { label: string; tone: 'success' | 'warning' | 'destructive' | 'info' | 'neutral' }> = {
@@ -95,38 +91,28 @@ function matchesTypeFilter(event: ComplianceEvent, typeFilter: string): boolean 
   }
 }
 
-/* ── Urgency grouping ───────────────────────────────────────────────── */
+/* ── Filing-type categorisation (for the Type column chip + Type filter) ─ */
 
-type UrgencyKey = 'overdue' | 'week' | 'later' | 'done';
-
-const URGENCY_GROUPS: { key: UrgencyKey; label: string }[] = [
-  { key: 'overdue', label: 'Overdue' },
-  { key: 'week',    label: 'This Week' },
-  { key: 'later',   label: 'Later' },
-  { key: 'done',    label: 'Completed' },
-];
-
-const GROUP_TONE: Record<UrgencyKey, 'destructive' | 'warning' | 'muted' | 'success'> = {
-  overdue: 'destructive',
-  week:    'warning',
-  later:   'muted',
-  done:    'success',
+const TYPE_LABELS: Record<string, string> = {
+  gst:    'GST',
+  tds:    'TDS',
+  itr:    'ITR',
+  roc:    'ROC',
+  audit:  'Audit',
+  pf_esi: 'PF/ESI',
+  other:  'Other',
 };
+const TYPE_KEYS = ['gst', 'tds', 'itr', 'roc', 'audit', 'pf_esi'];
 
-function urgencyOf(e: ComplianceEvent): UrgencyKey {
-  if (e.status === 'filed' || e.status === 'na') return 'done';
-  if (e.status === 'overdue') return 'overdue';
-  const days = differenceInCalendarDays(parseISO(e.due_date), new Date());
-  return days <= 7 ? 'week' : 'later';
+/** Short tag (GST / TDS / ITR / ROC / Audit / PF·ESI / Other) for a deadline. */
+function typeTag(e: ComplianceEvent): string {
+  for (const k of TYPE_KEYS) if (matchesTypeFilter(e, k)) return TYPE_LABELS[k];
+  return TYPE_LABELS.other;
 }
 
-/** Split events into ordered urgency buckets, dropping empty ones. */
-function groupByUrgency(events: ComplianceEvent[]): { key: UrgencyKey; label: string; items: ComplianceEvent[] }[] {
-  const buckets: Record<UrgencyKey, ComplianceEvent[]> = { overdue: [], week: [], later: [], done: [] };
-  for (const e of events) buckets[urgencyOf(e)].push(e);
-  return URGENCY_GROUPS
-    .map(g => ({ ...g, items: buckets[g.key] }))
-    .filter(g => g.items.length > 0);
+/** Sort rows so the most urgent (earliest due) sits on top. */
+function sortByDue(items: ComplianceEvent[]): ComplianceEvent[] {
+  return [...items].sort((a, b) => (a.due_date < b.due_date ? -1 : a.due_date > b.due_date ? 1 : 0));
 }
 
 /* ── Layout ─────────────────────────────────────────────────────────── */
@@ -254,29 +240,58 @@ const ViewBtn = styled.button<{ $active: boolean }>`
   & svg { width: 15px; height: 15px; }
 `;
 
-const ListItem = styled.div`
-  display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[2]}`};
-  border-radius: ${({ theme }) => theme.radii.md};
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+/* ── Table (mirrors Filing Hub: scroll wrap + muted header band + grid rows) ─ */
 
-  &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
-  &:last-child { border-bottom: none; }
-
-  @media (max-width: 640px) {
-    grid-template-columns: 30px minmax(0, 1fr);
-    row-gap: ${({ theme }) => theme.spacing[2]};
-  }
+const TableWrap = styled.div`
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 `;
 
-/* Leading urgency tile — gives each row a visual anchor (no more flat list). */
+/* cols: urgency tile | filing / return | client | type | due | status */
+const DEADLINE_COLS = '32px minmax(0, 1.7fr) minmax(0, 1.2fr) 92px 120px 196px';
+const DEADLINE_MIN = '910px';
+
+/* Clean cell reset (matches Filing Hub/Billing — vertically-centred cells). */
+const cellReset = css`
+  & > * { display: flex; align-items: center; min-width: 0; }
+`;
+
+const TableHeader = styled.div`
+  display: grid;
+  grid-template-columns: ${DEADLINE_COLS};
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: center;
+  background: ${({ theme }) => theme.color.muted + '55'};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  min-width: ${DEADLINE_MIN};
+  ${cellReset}
+`;
+
+const TableRow = styled.div`
+  display: grid;
+  grid-template-columns: ${DEADLINE_COLS};
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: center;
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  min-width: ${DEADLINE_MIN};
+  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+
+  ${cellReset}
+  &:first-child { border-top: none; }
+  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
+`;
+
+/* Leading urgency tile — coloured anchor in the first column. */
 const RowIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'info' | 'success' | 'muted' }>`
-  width: 34px;
-  height: 34px;
+  width: 28px;
+  height: 28px;
   border-radius: ${({ theme }) => theme.radii.md};
   display: flex;
   align-items: center;
@@ -284,52 +299,104 @@ const RowIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'info' | 'succes
   flex-shrink: 0;
   background: ${({ theme, $tone }) => ($tone === 'muted' ? theme.color.muted : theme.color[$tone] + '15')};
   color: ${({ theme, $tone }) => ($tone === 'muted' ? theme.color.mutedForeground : theme.color[$tone])};
-  & svg { width: 16px; height: 16px; }
-
-  @media (max-width: 640px) { width: 30px; height: 30px; }
+  & svg { width: 15px; height: 15px; }
 `;
 
-const ListMeta = styled.div`
+/* Filing / Return cell — title + FY chip inline, truncating title. */
+const FilingCell = styled.div`
+  gap: ${({ theme }) => theme.spacing[2]};
+`;
+
+const FilingTitle = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const ClientCell = styled.div`
   min-width: 0;
 `;
 
-/* Right cluster: compact due cell + status/action, vertically centred. */
-const RowRight = styled.div`
-  display: flex;
+/* Deep-link from a deadline to that client's workspace. */
+const ClientLink = styled(Link)`
+  color: ${({ theme }) => theme.color.primary};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: block;
+  &:hover { text-decoration: underline; }
+`;
+
+const ClientPlain = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+`;
+
+const FyChip = styled.span`
+  flex-shrink: 0;
+  font-size: 10px;
+  padding: 1px 6px;
+  border-radius: ${({ theme }) => theme.radii.sm};
+  background: ${({ theme }) => theme.color.muted};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
+`;
+
+/* Filing-type tag chip in the Type column. */
+const TypeTag = styled.span`
+  display: inline-flex;
   align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
-  justify-self: end;
-
-  @media (max-width: 640px) {
-    grid-column: 2 / 3;
-    justify-self: start;
-    flex-wrap: wrap;
-  }
+  padding: 2px 8px;
+  border-radius: ${({ theme }) => theme.radii.full};
+  background: ${({ theme }) => theme.color.muted};
+  color: ${({ theme }) => theme.color.foreground};
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
 `;
 
+/* Due cell — date + relative hint inline. */
 const DueCell = styled.div`
-  text-align: right;
-  min-width: 72px;
-  @media (max-width: 640px) { text-align: left; min-width: 0; }
+  gap: ${({ theme }) => theme.spacing[2]};
 `;
 
-const DueMain = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+const DueMain = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   font-variant-numeric: tabular-nums;
   color: ${({ theme }) => theme.color.foreground};
   white-space: nowrap;
 `;
 
-const DueRel = styled.p<{ $tone: 'destructive' | 'warning' | 'muted' }>`
-  margin: 1px 0 0;
-  font-size: 10px;
+const DueRel = styled.span<{ $tone: 'destructive' | 'warning' | 'muted' }>`
+  font-size: 11px;
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   white-space: nowrap;
   color: ${({ theme, $tone }) => ($tone === 'muted' ? theme.color.mutedForeground : theme.color[$tone])};
 `;
 
+/* Status cell — badge+hint (GST mirror) or Filed button + Select (editable). */
+const StatusCell = styled.div`
+  gap: ${({ theme }) => theme.spacing[2]};
+  flex-wrap: wrap;
+`;
+
+const Disclaimer = styled.p`
+  margin: 0;
+  text-align: center;
+  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
+/* Generic header/title/sub — used by the Notices tab rows. */
 const ListHeader = styled.div`
   display: flex;
   align-items: center;
@@ -347,56 +414,6 @@ const ListSub = styled.p`
   margin: 2px 0 0;
   font-size: ${({ theme }) => theme.typography.fontSize.xs};
   color: ${({ theme }) => theme.color.mutedForeground};
-`;
-
-/* Deep-link from a deadline to that client's workspace (radar → workshop). */
-const ClientLink = styled(Link)`
-  color: ${({ theme }) => theme.color.primary};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  text-decoration: none;
-  &:hover { text-decoration: underline; }
-`;
-
-const FyChip = styled.span`
-  font-size: 10px;
-  padding: 1px 6px;
-  border-radius: ${({ theme }) => theme.radii.sm};
-  background: ${({ theme }) => theme.color.muted};
-  color: ${({ theme }) => theme.color.mutedForeground};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
-`;
-
-const Disclaimer = styled.p`
-  margin: 0;
-  text-align: center;
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
-
-/* Section header between urgency groups in the list */
-const GroupLabel = styled.div<{ $tone: 'destructive' | 'warning' | 'muted' | 'success' }>`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  padding: ${({ theme }) => `${theme.spacing[3]} 0 ${theme.spacing[2]}`};
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wide};
-  color: ${({ theme, $tone }) => ({
-    destructive: theme.color.destructive,
-    warning:     theme.color.warning,
-    success:     theme.color.success,
-    muted:       theme.color.mutedForeground,
-  }[$tone])};
-
-  & .count {
-    color: ${({ theme }) => theme.color.mutedForeground};
-    font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  }
-  &:first-child { padding-top: 0; }
 `;
 
 /* "Showing <date> ✕" chip when a calendar day is selected */
@@ -531,7 +548,14 @@ export function CompliancePage() {
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
+  const [triageOpen, setTriageOpen] = useState(false);
   const queryClient = useQueryClient();
+
+  const { data: triageData } = useQuery<{ counts: { total: number } }>({
+    queryKey: ['agent-triage-count'],
+    queryFn: () => api.get('/agents/deadline-triage'),
+  });
+  const triageCount = triageData?.counts?.total ?? 0;
 
   // Fetch ALL events once; filter status client-side so the stat strip stays stable.
   const { data: events = [], isLoading } = useQuery<ComplianceEvent[]>({
@@ -544,15 +568,6 @@ export function CompliancePage() {
 
   const generateAll = useMutation({
     mutationFn: () => api.post('/compliance/generate-all'),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['compliance-events'] }),
-  });
-
-  const updateEventStatus = useMutation({
-    mutationFn: ({ eventId, status }: { eventId: string; status: string }) =>
-      api.patch(`/compliance/events/${eventId}`, {
-        status,
-        ...(status === 'filed' ? { filed_on: format(new Date(), 'yyyy-MM-dd') } : {}),
-      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['compliance-events'] }),
   });
 
@@ -569,8 +584,8 @@ export function CompliancePage() {
     return true;
   });
 
-  // Bucket the filtered list into urgency groups (rendered in this order, skipping empties).
-  const groupedEvents = groupByUrgency(filteredEvents);
+  // Flat table, earliest-due first. Segregation is done via the toolbar filters.
+  const sortedEvents = sortByDue(filteredEvents);
 
   const overdue  = events.filter(e => e.status === 'overdue').length;
   const dueToday = events.filter(e => e.status === 'due').length;
@@ -589,11 +604,18 @@ export function CompliancePage() {
         title="Deadlines"
         subtitle="Statutory due dates, the tax calendar & government notices"
         actions={
-          <Button variant="outline" size="sm" onClick={() => generateAll.mutate()} loading={generateAll.isPending} startIcon={<RefreshCw />}>
-            Generate Deadlines
-          </Button>
+          <Stack direction="row" gap={2}>
+            <Button variant="outline" size="sm" startIcon={<ListChecks />} onClick={() => setTriageOpen(true)}>
+              Triage{triageCount > 0 ? ` (${triageCount})` : ''}
+            </Button>
+            <Button variant="outline" size="sm" onClick={() => generateAll.mutate()} loading={generateAll.isPending} startIcon={<RefreshCw />}>
+              Generate Deadlines
+            </Button>
+          </Stack>
         }
       />
+
+      <DeadlineTriageDialog open={triageOpen} onClose={() => setTriageOpen(false)} />
 
       <Tabs defaultValue="deadlines" variant="underline">
         <TabsList>
@@ -715,100 +737,74 @@ export function CompliancePage() {
                   })}
                 </CalGrid>
               </Card>
-            ) : (
+            ) : isLoading ? (
               <Card>
-                {isLoading ? (
-                  <Stack gap={2}>
-                    {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} height={48} />)}
-                  </Stack>
-                ) : filteredEvents.length === 0 ? (
-                  <EmptyState
-                    icon={<Calendar />}
-                    title={events.length === 0 ? 'No compliance events' : 'No matches'}
-                    description={events.length === 0
-                      ? "Click 'Generate Deadlines' above to auto-create due dates from each client's compliance profile."
-                      : 'No events match the selected filters.'}
-                    action={(typeFilter !== 'all' || fyFilter !== 'all' || statusFilter !== 'all' || selectedDay) ? (
-                      <Button variant="outline" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); setStatusFilter('all'); setSelectedDay(null); }}>
-                        Clear filters
-                      </Button>
-                    ) : undefined}
-                  />
-                ) : (
-                  <Stack gap={0}>
-                    {groupedEvents.map((group) => (
-                      <Fragment key={group.key}>
-                        <GroupLabel $tone={GROUP_TONE[group.key]}>
-                          {group.label}
-                          <span className="count">{group.items.length}</span>
-                        </GroupLabel>
-                        {group.items.map((e) => {
-                          const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
-                          const due = dueParts(e.due_date, e.status);
-                          return (
-                          <ListItem key={e.id}>
-                            <RowIcon $tone={iconTone}><RowI /></RowIcon>
-                            <ListMeta>
-                              <ListHeader>
-                                <ListTitle>{e.title}</ListTitle>
-                                <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
-                              </ListHeader>
-                              <ListSub>
-                                {e.client_id
-                                  ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
-                                  : e.client_name}
-                              </ListSub>
-                            </ListMeta>
-                            <RowRight>
-                              <DueCell>
-                                <DueMain>{due.main}</DueMain>
-                                <DueRel $tone={due.relTone}>{due.rel}</DueRel>
-                              </DueCell>
-                              {isGstReturn(e) ? (
-                                /* Read-only mirror — GST returns are managed in Filing Hub. */
-                                <>
-                                  <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
-                                    {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
-                                  </Badge>
-                                  <SourceOfTruthHint owner="Filing" to="/filing" />
-                                </>
-                              ) : (
-                                <>
-                                  {e.status !== 'filed' && e.status !== 'na' && (
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      startIcon={<CheckCircle2 style={{ width: 13, height: 13 }} />}
-                                      onClick={() => updateEventStatus.mutate({ eventId: e.id, status: 'filed' })}
-                                      title="Mark as filed"
-                                      style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
-                                    >
-                                      Filed
-                                    </Button>
-                                  )}
-                                  <Select
-                                    value={e.status}
-                                    onChange={(v) => updateEventStatus.mutate({ eventId: e.id, status: v })}
-                                    options={COMPLIANCE_STATUS_ROW_OPTIONS}
-                                    aria-label="Compliance event status"
-                                    size="sm"
-                                    fullWidth={false}
-                                  />
-                                </>
-                              )}
-                            </RowRight>
-                          </ListItem>
-                          );
-                        })}
-                      </Fragment>
-                    ))}
-                  </Stack>
-                )}
+                <Stack gap={2}>
+                  {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} height={48} />)}
+                </Stack>
+              </Card>
+            ) : filteredEvents.length === 0 ? (
+              <Card>
+                <EmptyState
+                  icon={<Calendar />}
+                  title={events.length === 0 ? 'No compliance events' : 'No matches'}
+                  description={events.length === 0
+                    ? "Click 'Generate Deadlines' above to auto-create due dates from each client's compliance profile."
+                    : 'No events match the selected filters.'}
+                  action={(typeFilter !== 'all' || fyFilter !== 'all' || statusFilter !== 'all' || selectedDay) ? (
+                    <Button variant="outline" size="sm" onClick={() => { setTypeFilter('all'); setFyFilter('all'); setStatusFilter('all'); setSelectedDay(null); }}>
+                      Clear filters
+                    </Button>
+                  ) : undefined}
+                />
+              </Card>
+            ) : (
+              <Card noPadding>
+                <TableWrap>
+                  <TableHeader>
+                    <span aria-hidden />
+                    <span>Filing / Return</span>
+                    <span>Client</span>
+                    <span>Type</span>
+                    <span>Due</span>
+                    <span>Status</span>
+                  </TableHeader>
+                  {sortedEvents.map((e) => {
+                    const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
+                    const due = dueParts(e.due_date, e.status);
+                    return (
+                      <TableRow key={e.id}>
+                        <span><RowIcon $tone={iconTone}><RowI /></RowIcon></span>
+                        <FilingCell>
+                          <FilingTitle>{e.title}</FilingTitle>
+                          <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
+                        </FilingCell>
+                        <ClientCell>
+                          {e.client_id
+                            ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
+                            : <ClientPlain>{e.client_name}</ClientPlain>}
+                        </ClientCell>
+                        <span><TypeTag>{typeTag(e)}</TypeTag></span>
+                        <DueCell>
+                          <DueMain>{due.main}</DueMain>
+                          <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+                        </DueCell>
+                        <StatusCell>
+                          {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
+                          <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
+                            {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
+                          </Badge>
+                          <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
+                        </StatusCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableWrap>
               </Card>
             )}
 
             <Disclaimer>
-              GST returns (GSTR-1 / 3B / 9) are managed in the <Link to="/filing" style={{ color: 'var(--ledgr-primary)', fontWeight: 600 }}>Filing Hub</Link> — this calendar reflects their status automatically. TDS, ITR and ROC deadlines are tracked and marked filed here.
+              Filing status (GST, TDS, ITR, ROC) is managed in the <Link to="/filing" style={{ color: 'var(--ledgr-primary)', fontWeight: 600 }}>Filing Hub</Link> — this calendar is a read-only view; use “Manage in Filing” on any row to update it.
             </Disclaimer>
             <Disclaimer>
               Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals; the government revises and extends dates.
