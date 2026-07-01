@@ -15,12 +15,14 @@ import {
   AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin,
   FileText, Clock, Trash2, IndianRupee, CheckCircle2, Activity,
   TrendingUp, TrendingDown, Minus, Link as LinkIcon,
+  KeyRound, Eye, EyeOff, Copy, Plus,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { CLIENT_STATUS_EDIT_OPTIONS } from '@/lib/selectIcons';
-import type { Client, ComplianceEvent, Task, Document as Doc, Note, TimelineEntry, Invoice } from '@/types';
+import type { Client, ClientGroup, ClientCredential, ComplianceEvent, Task, Document as Doc, Note, TimelineEntry, Invoice } from '@/types';
 import { useAuth } from '@/lib/auth';
 import { ClientMessaging } from '@/features/communications/ClientMessaging';
+import { GroupPicker, ITR_CATEGORY_LABEL } from '@/features/clients/ClientsPage';
 
 /* ── Constants ──────────────────────────────────────────────────────── */
 
@@ -259,7 +261,14 @@ const RowTitle = styled.p`
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   overflow: hidden;
   text-overflow: ellipsis;
+  /* Wrap on mobile so long activity summaries aren't truncated; single-line on wider screens */
   white-space: nowrap;
+  @media (max-width: 639px) {
+    white-space: normal;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
 `;
 
 const RowSub = styled.p`
@@ -313,6 +322,20 @@ const Disclaimer = styled.p`
   color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
+const PendingBannerBase = styled.div<{ $tone: 'warning' | 'destructive' }>`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => theme.spacing[3]} ${({ theme }) => theme.spacing[4]};
+  background: ${({ theme, $tone }) => theme.color[$tone] + '15'};
+  border: 1px solid ${({ theme, $tone }) => theme.color[$tone] + '4D'};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+
+  & svg { width: 16px; height: 16px; color: ${({ theme, $tone }) => theme.color[$tone]}; flex-shrink: 0; }
+`;
+
 const FormGrid = styled.div`
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -339,6 +362,11 @@ export function ClientDetailPage() {
     queryKey: ['client', id],
     queryFn: () => api.get(`/clients/${id}`),
   });
+  const { data: groups = [] } = useQuery<ClientGroup[]>({
+    queryKey: ['client-groups'],
+    queryFn: () => api.get('/client-groups'),
+  });
+  const groupName = client?.group_id ? groups.find(g => g.id === client.group_id)?.name : undefined;
   const { data: events = [] } = useQuery<ComplianceEvent[]>({
     queryKey: ['compliance-events', id],
     queryFn: () => api.get(`/compliance/events?client_id=${id}`),
@@ -422,7 +450,7 @@ export function ClientDetailPage() {
               Health {healthScore}<span className="denom">/ 100</span>
             </HealthChip>
           </Stack>
-          <Subtitle>{CLIENT_TYPES[client.client_type]}</Subtitle>
+          <Subtitle>{CLIENT_TYPES[client.client_type]}{groupName && ` · ${groupName}`}</Subtitle>
         </HeaderMain>
         <Stack direction="row" gap={2} wrap style={{ flexShrink: 0 }}>
           <Tooltip content="Copy client portal link">
@@ -436,6 +464,16 @@ export function ClientDetailPage() {
           )}
         </Stack>
       </Header>
+
+      {client.onboarding_status === 'pending_approval' && (
+        <PendingApprovalBanner client={client} isOwner={role === 'owner'} />
+      )}
+      {client.onboarding_status === 'rejected' && (
+        <PendingBannerBase $tone="destructive">
+          <AlertTriangle />
+          <span>This client's onboarding was rejected and is not active.</span>
+        </PendingBannerBase>
+      )}
 
       <Tabs defaultValue="overview" variant="underline">
         <TabsList>
@@ -455,6 +493,7 @@ export function ClientDetailPage() {
             )}
           </TabsTrigger>
           <TabsTrigger value="communication"><Mail style={{ width: 14, height: 14 }} />Messages</TabsTrigger>
+          <TabsTrigger value="credentials"><KeyRound style={{ width: 14, height: 14 }} />Credentials</TabsTrigger>
           <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
           <TabsTrigger value="activity"><Activity style={{ width: 14, height: 14 }} />Activity</TabsTrigger>
         </TabsList>
@@ -546,7 +585,7 @@ export function ClientDetailPage() {
                         </Badge>
                       )}
                       {client.compliance_profile.tds_applicable  && <Badge tone="neutral" outline size="sm">TDS</Badge>}
-                      {client.compliance_profile.itr_type        && <Badge tone="neutral" outline size="sm">{client.compliance_profile.itr_type}</Badge>}
+                      {client.compliance_profile.itr_type        && <Badge tone="neutral" outline size="sm">{ITR_CATEGORY_LABEL[client.compliance_profile.itr_type] ?? client.compliance_profile.itr_type}</Badge>}
                       {client.compliance_profile.roc_applicable  && <Badge tone="neutral" outline size="sm">ROC / MCA</Badge>}
                       {client.compliance_profile.audit_applicable && <Badge tone="neutral" outline size="sm">Audit</Badge>}
                     </Stack>
@@ -737,6 +776,10 @@ export function ClientDetailPage() {
           <ClientMessaging clientId={client.id} clientName={client.name} />
         </TabsContent>
 
+        <TabsContent value="credentials">
+          <CredentialsTab clientId={client.id} />
+        </TabsContent>
+
         <TabsContent value="notes">
           <Card>
             {notes.length === 0 ? (
@@ -795,6 +838,60 @@ export function ClientDetailPage() {
 
 /* ── Edit Client Dialog ─────────────────────────────────────────────── */
 
+function PendingApprovalBanner({ client, isOwner }: { client: Client; isOwner: boolean }) {
+  const queryClient = useQueryClient();
+  const [reviewing, setReviewing] = useState(false);
+  const [billing, setBilling] = useState({ billing_amount: '', billing_frequency: 'monthly' });
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['client', client.id] });
+    queryClient.invalidateQueries({ queryKey: ['clients'] });
+  };
+
+  const approve = useMutation({
+    mutationFn: () => api.post(`/clients/${client.id}/approve`, {
+      billing_amount: billing.billing_amount ? parseFloat(billing.billing_amount) : null,
+      billing_frequency: billing.billing_amount ? billing.billing_frequency : null,
+    }),
+    onSuccess: () => { invalidate(); setReviewing(false); },
+  });
+  const reject = useMutation({
+    mutationFn: () => api.post(`/clients/${client.id}/reject`, {}),
+    onSuccess: invalidate,
+  });
+
+  return (
+    <PendingBannerBase $tone="warning">
+      <Stack direction="row" align="center" gap={2} style={{ flex: 1 }}>
+        <AlertTriangle />
+        <span>
+          {isOwner
+            ? 'This client was onboarded by staff and needs your approval before billing/filing go live.'
+            : 'Awaiting Admin approval before billing and filing can begin.'}
+        </span>
+      </Stack>
+      {isOwner && !reviewing && (
+        <Stack direction="row" gap={2}>
+          <Button size="sm" variant="outline" onClick={() => reject.mutate()} loading={reject.isPending}>Reject</Button>
+          <Button size="sm" onClick={() => setReviewing(true)}>Approve</Button>
+        </Stack>
+      )}
+      {isOwner && reviewing && (
+        <Stack direction="row" align="center" gap={2}>
+          <Input type="number" min="0" placeholder="Fee ₹" value={billing.billing_amount} onChange={(e) => setBilling({ ...billing, billing_amount: e.target.value })} style={{ width: 100 }} />
+          <Select
+            value={billing.billing_frequency}
+            onChange={(v) => setBilling({ ...billing, billing_frequency: v })}
+            options={[{ value: 'monthly', label: 'Monthly' }, { value: 'quarterly', label: 'Quarterly' }, { value: 'annually', label: 'Annually' }]}
+          />
+          <Button size="sm" variant="outline" onClick={() => setReviewing(false)}>Cancel</Button>
+          <Button size="sm" loading={approve.isPending} onClick={() => approve.mutate()}>Confirm</Button>
+        </Stack>
+      )}
+    </PendingBannerBase>
+  );
+}
+
 function EditClientDialog({ client, open, onClose }: { client: Client; open: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
   const [form, setForm] = useState({
@@ -807,6 +904,7 @@ function EditClientDialog({ client, open, onClose }: { client: Client; open: boo
     phone: client.phone || '',
     address: client.address || '',
     status: client.status,
+    group_id: client.group_id || '',
   });
 
   useEffect(() => {
@@ -821,6 +919,7 @@ function EditClientDialog({ client, open, onClose }: { client: Client; open: boo
         phone: client.phone || '',
         address: client.address || '',
         status: client.status,
+        group_id: client.group_id || '',
       });
     }
   }, [client, open]);
@@ -834,6 +933,7 @@ function EditClientDialog({ client, open, onClose }: { client: Client; open: boo
       email: form.email || null,
       phone: form.phone || null,
       address: form.address || null,
+      group_id: form.group_id || null,
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['client', client.id] });
@@ -860,6 +960,10 @@ function EditClientDialog({ client, open, onClose }: { client: Client; open: boo
             <Stack gap={1}><Label>GSTIN</Label><Input value={form.gstin} onChange={(e) => setForm({ ...form, gstin: e.target.value })} maxLength={15} /></Stack>
             <Stack gap={1}><Label>CIN/LLPIN</Label><Input value={form.cin} onChange={(e) => setForm({ ...form, cin: e.target.value })} /></Stack>
             <Stack gap={1}><Label>Phone</Label><Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Stack>
+            <Stack gap={1}>
+              <Label>Group</Label>
+              <GroupPicker value={form.group_id} onChange={(v) => setForm({ ...form, group_id: v })} />
+            </Stack>
             <FormFull><Stack gap={1}><Label>Email</Label><Input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Stack></FormFull>
             <FormFull><Stack gap={1}><Label>Address</Label><Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Stack></FormFull>
           </FormGrid>
@@ -913,6 +1017,158 @@ function DeleteClientDialog({
           </Button>
         </Stack>
       </Stack>
+    </Dialog>
+  );
+}
+
+/* ── Credentials Tab (secure portal logins) ─────────────────────────── */
+
+const CredentialRow = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => theme.spacing[3]} 0;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  &:last-child { border-bottom: none; }
+`;
+
+function CredentialsTab({ clientId }: { clientId: string }) {
+  const queryClient = useQueryClient();
+  const [showAdd, setShowAdd] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, string | null>>({});
+
+  const { data: credentials = [], isLoading } = useQuery<ClientCredential[]>({
+    queryKey: ['client-credentials', clientId],
+    queryFn: () => api.get(`/clients/${clientId}/credentials`),
+  });
+
+  const reveal = useMutation({
+    mutationFn: (id: string) => api.post<{ password: string | null }>(`/client-credentials/${id}/reveal`, {}),
+    onSuccess: (res, id) => setRevealed(r => ({ ...r, [id]: res.password })),
+  });
+
+  const remove = useMutation({
+    mutationFn: (id: string) => api.delete(`/client-credentials/${id}`),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['client-credentials', clientId] }),
+  });
+
+  const copy = async (id: string) => {
+    let password = revealed[id];
+    if (password === undefined) {
+      const res = await reveal.mutateAsync(id);
+      password = res.password;
+    }
+    if (password) await navigator.clipboard.writeText(password);
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <Stack direction="row" justify="between" align="center">
+          <CardTitle style={{ fontSize: 14 }}>Portal Credentials</CardTitle>
+          <Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Add Credential</Button>
+        </Stack>
+      </CardHeader>
+      {isLoading ? (
+        <Skeleton height={80} />
+      ) : credentials.length === 0 ? (
+        <EmptyState
+          icon={<KeyRound />}
+          title="No credentials stored"
+          description="Securely store GST portal, e-filing, MCA, or other login details for this client. Passwords are encrypted at rest."
+          action={<Button startIcon={<Plus />} onClick={() => setShowAdd(true)}>Add Credential</Button>}
+        />
+      ) : (
+        <Stack gap={0}>
+          {credentials.map(cred => (
+            <CredentialRow key={cred.id}>
+              <div style={{ minWidth: 0 }}>
+                <p style={{ margin: 0, fontSize: 14, fontWeight: 600 }}>{cred.label}</p>
+                <RowSub>
+                  {cred.username || '—'}
+                  {cred.has_password && (
+                    <> · {revealed[cred.id] !== undefined ? (revealed[cred.id] || '(no password)') : '••••••••'}</>
+                  )}
+                </RowSub>
+                {cred.notes && <RowSub>{cred.notes}</RowSub>}
+              </div>
+              <Stack direction="row" gap={1} align="center" style={{ flexShrink: 0 }}>
+                {cred.has_password && (
+                  <>
+                    <Tooltip content={revealed[cred.id] !== undefined ? 'Hide password' : 'Reveal password'}>
+                      <Button
+                        variant="outline" size="sm"
+                        onClick={() => revealed[cred.id] !== undefined
+                          ? setRevealed(r => { const { [cred.id]: _drop, ...rest } = r; return rest; })
+                          : reveal.mutate(cred.id)}
+                      >
+                        {revealed[cred.id] !== undefined ? <EyeOff /> : <Eye />}
+                      </Button>
+                    </Tooltip>
+                    <Tooltip content="Copy password">
+                      <Button variant="outline" size="sm" onClick={() => copy(cred.id)}><Copy /></Button>
+                    </Tooltip>
+                  </>
+                )}
+                <Button variant="destructive" size="sm" onClick={() => remove.mutate(cred.id)}><Trash2 /></Button>
+              </Stack>
+            </CredentialRow>
+          ))}
+        </Stack>
+      )}
+      <CredentialFormDialog clientId={clientId} open={showAdd} onClose={() => setShowAdd(false)} />
+    </Card>
+  );
+}
+
+function CredentialFormDialog({ clientId, open, onClose }: { clientId: string; open: boolean; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [form, setForm] = useState({ label: '', username: '', password: '', notes: '' });
+
+  useEffect(() => {
+    if (open) setForm({ label: '', username: '', password: '', notes: '' });
+  }, [open]);
+
+  const create = useMutation({
+    mutationFn: () => api.post(`/clients/${clientId}/credentials`, {
+      label: form.label,
+      username: form.username || null,
+      password: form.password || null,
+      notes: form.notes || null,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['client-credentials', clientId] });
+      onClose();
+    },
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onClose} title="Add Portal Credential" description="Stored encrypted at rest. Only revealed on demand." size="md">
+      <form onSubmit={(e) => { e.preventDefault(); create.mutate(); }}>
+        <Stack gap={4}>
+          <Stack gap={1}>
+            <Label required>Label</Label>
+            <Input
+              autoFocus
+              value={form.label}
+              onChange={(e) => setForm({ ...form, label: e.target.value })}
+              placeholder="e.g. GST Portal, Income Tax e-Filing, MCA, TRACES"
+              required
+            />
+          </Stack>
+          <FormGrid>
+            <Stack gap={1}><Label>Username / User ID</Label><Input value={form.username} onChange={(e) => setForm({ ...form, username: e.target.value })} /></Stack>
+            <Stack gap={1}><Label>Password</Label><Input type="password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} /></Stack>
+          </FormGrid>
+          <Stack gap={1}><Label>Notes</Label><Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Optional — security questions, PIN, etc." /></Stack>
+          {create.isError && <RowSub style={{ color: 'var(--ledgr-destructive)' }}>{create.error instanceof Error ? create.error.message : 'Could not save credential'}</RowSub>}
+          <Stack direction="row" justify="end" gap={2}>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={create.isPending} disabled={!form.label.trim()}>Save Credential</Button>
+          </Stack>
+        </Stack>
+      </form>
     </Dialog>
   );
 }

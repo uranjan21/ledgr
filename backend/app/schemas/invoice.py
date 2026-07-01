@@ -4,12 +4,34 @@ from uuid import UUID
 
 from pydantic import BaseModel
 
+ADJUSTMENT_TYPES = ("pre_payment_discount", "cash_discount", "write_off")
+
 
 class InvoiceLineItem(BaseModel):
     description: str
     quantity: float = 1
     rate: float
     amount: float
+
+
+class InvoiceAdjustmentCreate(BaseModel):
+    amount: float           # positive value; subtracted from subtotal+gst to get total
+    adjustment_type: str    # pre_payment_discount | cash_discount | write_off
+    reason: str | None = None
+
+
+class InvoiceApprovalCreate(BaseModel):
+    """Admin can tweak the bill (line items, discount) while approving it."""
+    line_items: list[dict[str, Any]] | None = None
+    subtotal: float | None = None
+    gst_amount: float | None = None
+    adjustment_amount: float | None = None
+    adjustment_type: str | None = None
+    adjustment_reason: str | None = None
+
+
+class InvoiceRejectionCreate(BaseModel):
+    reason: str | None = None
 
 
 class InvoiceCreate(BaseModel):
@@ -49,5 +71,9 @@ class InvoiceRead(BaseModel):
     issued_on: date | None
     due_on: date | None
     paid_on: date | None
+    adjustment_amount: float
+    adjustment_type: str | None
+    adjustment_reason: str | None
+    adjustment_at: datetime | None
     created_at: datetime
     client_name: str | None = None

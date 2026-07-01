@@ -15,7 +15,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
-import { Badge, Button, Dialog, EmptyState, Input, Select, Skeleton, Stack, toast } from '@ledgr/ui';
+import { Badge, Button, Card, Dialog, EmptyState, HeaderActionPortal, Input, Select, Skeleton, Stack, toast } from '@ledgr/ui';
 import {
   Search, CheckCircle2, Clock, Bell, Ban, Send, ChevronDown, ChevronRight, Info,
   BarChart2, ShieldCheck, FileText, Building2, Receipt, ClipboardList, Upload, Eye,
@@ -364,63 +364,72 @@ export function DocumentWorkspace() {
           ) : (
             <>
               <MDRightHeader>
-                <Stack direction="row" align="start" justify="between" gap={3}>
-                  <div>
-                    <MDRightTitle>{selClient.name}</MDRightTitle>
-                    <MDStatRow style={{ marginTop: 6 }}>
-                      <MDStatPill $tone="success"><CheckCircle2 /> {received} received</MDStatPill>
-                      <MDStatPill $tone="warning"><Clock /> {pend.length} pending</MDStatPill>
-                      <MDStatPill $tone="muted"><FileText /> {selDocs.length} file{selDocs.length !== 1 ? 's' : ''}</MDStatPill>
-                    </MDStatRow>
-                  </div>
-                  <Stack direction="row" gap={2}>
-                    {pend.length > 0 && (
-                      <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setRemindIds(pend.map(i => i.id))}>Remind pending</Button>
-                    )}
-                    <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) { upload.mutate(e.target.files[0]); e.target.value = ''; } }} />
-                    <Button size="sm" startIcon={<Upload />} loading={upload.isPending} onClick={() => fileRef.current?.click()}>Upload</Button>
-                  </Stack>
-                </Stack>
+                <div>
+                  <MDRightTitle>{selClient.name}</MDRightTitle>
+                  <MDStatRow style={{ marginTop: 6 }}>
+                    <MDStatPill $tone="success"><CheckCircle2 /> {received} received</MDStatPill>
+                    <MDStatPill $tone="warning"><Clock /> {pend.length} pending</MDStatPill>
+                    <MDStatPill $tone="muted"><FileText /> {selDocs.length} file{selDocs.length !== 1 ? 's' : ''}</MDStatPill>
+                  </MDStatRow>
+                </div>
               </MDRightHeader>
 
-              <MDRightBody>
-                <SectionLabel>Required documents</SectionLabel>
-                {orderedServices.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No checklist configured — set this client's compliance services in their profile.</p>
-                ) : orderedServices.map(s => (
-                  <ChecklistSection
-                    key={s} serviceType={s} items={itemsByService.get(s) ?? []}
-                    busyId={busyChecklistId}
-                    onCycle={(id, next) => updateStatus.mutate({ id, status: next })}
-                    onRemind={(ids) => setRemindIds(ids)}
-                  />
-                ))}
+              {/* Page-level actions for the selected client — beamed up into
+                  DocumentsPage's PageHeader instead of living in this inline panel. */}
+              <HeaderActionPortal>
+                <Stack direction="row" gap={2}>
+                  {pend.length > 0 && (
+                    <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setRemindIds(pend.map(i => i.id))}>Remind pending</Button>
+                  )}
+                  <input ref={fileRef} type="file" style={{ display: 'none' }} onChange={e => { if (e.target.files?.[0]) { upload.mutate(e.target.files[0]); e.target.value = ''; } }} />
+                  <Button size="sm" startIcon={<Upload />} loading={upload.isPending} onClick={() => fileRef.current?.click()}>Upload</Button>
+                </Stack>
+              </HeaderActionPortal>
 
-                <SectionLabel style={{ marginTop: 12 }}>Uploaded files</SectionLabel>
-                {selDocs.length === 0 ? (
-                  <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No files uploaded yet. Use Upload above to add one.</p>
-                ) : (
-                  <MDGroup>
-                    {selDocs.map(d => (
-                      <MDItemRow key={d.id}>
-                        <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
-                        <div className="grow" style={{ cursor: 'pointer' }} onClick={() => setOpenDoc(d)}>
-                          <Stack direction="row" align="center" gap={2}>
-                            <p style={{ margin: 0, fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={d.filename}>{d.filename}</p>
-                            {d.doc_class && <ClassChip>{d.doc_class.replace(/_/g, ' ')}</ClassChip>}
-                          </Stack>
-                          <p style={{ margin: '1px 0 0', fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>{sizeStr(d.size)} · {new Date(d.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
-                        </div>
-                        {analyzingId === d.id
-                          ? <MDStatPill $tone="info"><Loader2 style={{ width: 12, height: 12, animation: 'spin 0.8s linear infinite' }} /> Analyzing</MDStatPill>
-                          : d.ai_analyzed_at
-                            ? <MDStatPill $tone="success"><Sparkles /> Analyzed</MDStatPill>
-                            : <MDStatPill $tone="muted">Not analyzed</MDStatPill>}
-                        <MiniBtn $tone="info" type="button" onClick={() => setOpenDoc(d)}><Info /> Details</MiniBtn>
-                      </MDItemRow>
-                    ))}
-                  </MDGroup>
-                )}
+              <MDRightBody>
+                <Card size="sm" title="Required documents">
+                  {orderedServices.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No checklist configured — set this client's compliance services in their profile.</p>
+                  ) : (
+                    <Stack gap={2}>
+                      {orderedServices.map(s => (
+                        <ChecklistSection
+                          key={s} serviceType={s} items={itemsByService.get(s) ?? []}
+                          busyId={busyChecklistId}
+                          onCycle={(id, next) => updateStatus.mutate({ id, status: next })}
+                          onRemind={(ids) => setRemindIds(ids)}
+                        />
+                      ))}
+                    </Stack>
+                  )}
+                </Card>
+
+                <Card size="sm" title="Uploaded files" subtitle={`${selDocs.length} file${selDocs.length !== 1 ? 's' : ''}`}>
+                  {selDocs.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No files uploaded yet. Use Upload above to add one.</p>
+                  ) : (
+                    <MDGroup>
+                      {selDocs.map(d => (
+                        <MDItemRow key={d.id}>
+                          <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
+                          <div className="grow" style={{ cursor: 'pointer' }} onClick={() => setOpenDoc(d)}>
+                            <Stack direction="row" align="center" gap={2}>
+                              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={d.filename}>{d.filename}</p>
+                              {d.doc_class && <ClassChip>{d.doc_class.replace(/_/g, ' ')}</ClassChip>}
+                            </Stack>
+                            <p style={{ margin: '1px 0 0', fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>{sizeStr(d.size)} · {new Date(d.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                          </div>
+                          {analyzingId === d.id
+                            ? <MDStatPill $tone="info"><Loader2 style={{ width: 12, height: 12, animation: 'spin 0.8s linear infinite' }} /> Analyzing</MDStatPill>
+                            : d.ai_analyzed_at
+                              ? <MDStatPill $tone="success"><Sparkles /> Analyzed</MDStatPill>
+                              : <MDStatPill $tone="muted">Not analyzed</MDStatPill>}
+                          <MiniBtn $tone="info" type="button" onClick={() => setOpenDoc(d)}><Info /> Details</MiniBtn>
+                        </MDItemRow>
+                      ))}
+                    </MDGroup>
+                  )}
+                </Card>
               </MDRightBody>
             </>
           )}

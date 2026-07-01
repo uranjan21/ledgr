@@ -25,37 +25,30 @@ const toneStyles = (outline: boolean) => ({
   neutral: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.muted)};
     color: ${({ theme }) => theme.color.mutedForeground};
-    border-color: ${({ theme }) => theme.color.border};
   `,
   primary: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.primary + '15')};
     color: ${({ theme }) => theme.color.primary};
-    border-color: ${({ theme }) => theme.color.primary}33;
   `,
   success: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.success + '15')};
     color: ${({ theme }) => theme.color.success};
-    border-color: ${({ theme }) => theme.color.success}33;
   `,
   warning: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.warning + '20')};
     color: ${({ theme }) => theme.color.warning};
-    border-color: ${({ theme }) => theme.color.warning}40;
   `,
   destructive: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.destructive + '12')};
     color: ${({ theme }) => theme.color.destructive};
-    border-color: ${({ theme }) => theme.color.destructive}33;
   `,
   info: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.info + '12')};
     color: ${({ theme }) => theme.color.info};
-    border-color: ${({ theme }) => theme.color.info}33;
   `,
   accent: css`
     background: ${({ theme }) => (outline ? 'transparent' : theme.color.accent + '20')};
     color: ${({ theme }) => theme.color.accent};
-    border-color: ${({ theme }) => theme.color.accent}40;
   `,
 });
 
@@ -67,7 +60,8 @@ const StyledBadge = styled.span<{ $tone: BadgeTone; $size: BadgeSize; $outline: 
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
   line-height: 1;
   border-radius: ${({ theme }) => theme.radii.full};
-  border: 1px solid;
+  border: none;
+  box-shadow: ${({ theme, $outline }) => ($outline ? theme.shadow.claySunken : theme.shadow.clay)};
   white-space: nowrap;
   user-select: none;
 

@@ -22,4 +22,11 @@ class Invoice(SQLModel, table=True):
     issued_on: date | None = Field(default=None)
     due_on: date | None = Field(default=None)
     paid_on: date | None = Field(default=None)
+    # Billing mismatch handling (e.g. billed 5k, client relationship-discounted to 4k).
+    # total = subtotal + gst_amount - adjustment_amount.
+    adjustment_amount: float = Field(default=0)
+    adjustment_type: str | None = Field(default=None, max_length=30)  # pre_payment_discount | cash_discount | write_off
+    adjustment_reason: str | None = Field(default=None)
+    adjustment_by: uuid.UUID | None = Field(default=None, foreign_key="users.id")
+    adjustment_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

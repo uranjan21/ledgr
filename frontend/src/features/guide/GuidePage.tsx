@@ -6,10 +6,24 @@ import {
   Receipt, Shield, MessageSquare, Settings, Sparkles, Mail,
   ChevronRight, ExternalLink, BookOpen, Search,
   GripVertical, Lock, Bell, Table, BarChart3,
-  Brain, UserCheck, IndianRupee, ArrowRight,
+  UserCheck, IndianRupee,
   CheckCircle2, AlertTriangle, Banknote, Repeat, Send, GitBranch,
 } from 'lucide-react';
 import { Stack } from '@ledgr/ui';
+import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
+
+// ── Page shell ──────────────────────────────────────────────────────────────
+const Shell = styled.div`
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Section {
@@ -48,50 +62,10 @@ const SECTIONS: Section[] = [
   { id: 'roles',      icon: UserCheck,       title: 'Roles & Permissions' },
 ];
 
-// ── Layout ────────────────────────────────────────────────────────────────────
-const PageShell = styled.div`
-  display: flex;
-  height: 100%;
-`;
-
-const Sidebar = styled.aside`
-  width: 224px;
-  flex-shrink: 0;
-  border-right: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme }) => theme.color.card};
-  display: none;
-  flex-direction: column;
-
-  @media (min-width: 768px) {
-    display: flex;
-  }
-`;
-
-const SidebarHeader = styled.div`
-  padding: ${({ theme }) => theme.spacing[4]};
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[3]};
-`;
-
-const SidebarBrand = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-
-  svg {
-    color: ${({ theme }) => theme.color.primary};
-  }
-
-  span {
-    font-weight: 600;
-    font-size: 0.875rem;
-  }
-`;
-
+// ── Nav extras (search box in the rail header, support link in the footer) ────
 const SearchWrap = styled.div`
   position: relative;
+  margin: 0 ${({ theme }) => theme.spacing[2]} ${({ theme }) => theme.spacing[3]};
 
   svg {
     position: absolute;
@@ -108,7 +82,7 @@ const SearchInput = styled.input`
   height: 28px;
   padding: 0 8px 0 30px;
   font-size: 0.75rem;
-  border-radius: ${({ theme }) => theme.radius.md};
+  border-radius: ${({ theme }) => theme.radii.md};
   border: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.background};
   color: ${({ theme }) => theme.color.foreground};
@@ -124,61 +98,8 @@ const SearchInput = styled.input`
   }
 `;
 
-const SidebarNav = styled.nav`
-  flex: 1;
-  overflow-y: auto;
-  padding: ${({ theme }) => theme.spacing[2]};
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-`;
-
-const NavBtn = styled.button<{ $active: boolean }>`
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: ${({ theme }) => `${theme.spacing[2]} ${theme.spacing[3]}`};
-  border-radius: ${({ theme }) => theme.radius.md};
-  border: none;
-  cursor: pointer;
-  text-align: left;
-  font-size: 0.875rem;
-  transition: background 150ms ease, color 150ms ease;
-
-  ${({ $active, theme }) =>
-    $active
-      ? css`
-          background: ${theme.color.primary};
-          color: #fff;
-          font-weight: 600;
-        `
-      : css`
-          background: transparent;
-          color: ${theme.color.mutedForeground};
-
-          &:hover {
-            background: ${theme.color.muted};
-            color: ${theme.color.foreground};
-          }
-        `}
-
-  svg {
-    flex-shrink: 0;
-    width: 16px;
-    height: 16px;
-  }
-
-  span {
-    flex: 1;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-`;
-
-const SidebarFooter = styled.div`
-  padding: ${({ theme }) => theme.spacing[3]};
+const NavFooter = styled.div`
+  padding: ${({ theme }) => theme.spacing[3]} ${({ theme }) => theme.spacing[2]} 0;
   border-top: 1px solid ${({ theme }) => theme.color.border};
 
   a {
@@ -193,35 +114,6 @@ const SidebarFooter = styled.div`
     &:hover {
       color: ${({ theme }) => theme.color.primary};
     }
-  }
-`;
-
-const ContentMain = styled.main`
-  flex: 1;
-  overflow-y: auto;
-`;
-
-const ContentInner = styled.div`
-  max-width: 672px;
-  margin: 0 auto;
-  padding: ${({ theme }) => `${theme.spacing[8]} ${theme.spacing[6]}`};
-`;
-
-const MobileSelect = styled.select`
-  display: block;
-  width: 100%;
-  height: 36px;
-  padding: 0 ${({ theme }) => theme.spacing[3]};
-  border-radius: ${({ theme }) => theme.radius.xl};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme }) => theme.color.card};
-  color: ${({ theme }) => theme.color.foreground};
-  font-size: 0.875rem;
-  margin-bottom: ${({ theme }) => theme.spacing[6]};
-  outline: none;
-
-  @media (min-width: 768px) {
-    display: none;
   }
 `;
 
@@ -577,7 +469,7 @@ const CheckItem = styled.div`
 
 // ── QuickStart banner ─────────────────────────────────────────────────────────
 const QuickStartBanner = styled.div`
-  border-radius: 16px;
+  border-radius: 5px;
   background: #0c372e;
   padding: ${({ theme }) => theme.spacing[5]};
   display: flex;
@@ -787,73 +679,6 @@ const AssistOpenCard = styled.div`
   }
 `;
 
-// ── Bottom prev/next nav ──────────────────────────────────────────────────────
-const BottomNav = styled.div`
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: ${({ theme }) => theme.spacing[10]};
-  padding-top: ${({ theme }) => theme.spacing[6]};
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-`;
-
-const PrevBtn = styled.button`
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-  transition: color 150ms ease;
-
-  &:hover {
-    color: ${({ theme }) => theme.color.foreground};
-  }
-`;
-
-const NextBtn = styled.button`
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.primary};
-  background: none;
-  border: none;
-  cursor: pointer;
-  padding: 0;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`;
-
-const NextLink = styled(Link)`
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.875rem;
-  color: ${({ theme }) => theme.color.primary};
-  text-decoration: none;
-
-  &:hover {
-    text-decoration: underline;
-  }
-`;
-
-// ── Inline badge for NEW, AI, etc ─────────────────────────────────────────────
-const InlineBadge = styled.span`
-  font-size: 0.5625rem;
-  font-weight: 700;
-  padding: 2px 6px;
-  border-radius: 999px;
-  background: ${({ theme }) => theme.color.success}20;
-  color: ${({ theme }) => theme.color.success};
-  vertical-align: middle;
-  margin-left: 4px;
-`;
 
 // ── Section content ───────────────────────────────────────────────────────────
 function OverviewSection() {
@@ -1642,13 +1467,16 @@ function RolesSection() {
 }
 
 // ── Main page ─────────────────────────────────────────────────────────────────
+const GROUP_DEFS: { label: string; ids: string[] }[] = [
+  { label: 'Getting Started', ids: ['overview', 'status'] },
+  { label: 'Core Workflow', ids: ['dashboard', 'clients', 'compliance', 'tasks'] },
+  { label: 'Areas', ids: ['documents', 'billing', 'filing', 'whatsapp', 'messages'] },
+  { label: 'Account', ids: ['assistant', 'admin', 'settings', 'roles'] },
+];
+
 export function GuidePage() {
   const [active, setActive] = useState('overview');
-  const [search, setSearch]  = useState('');
-
-  const filtered = SECTIONS.filter(s =>
-    !search || s.title.toLowerCase().includes(search.toLowerCase())
-  );
+  const [search, setSearch] = useState('');
 
   const CONTENT: Record<string, React.ReactNode> = {
     overview:   <OverviewSection />,
@@ -1668,82 +1496,43 @@ export function GuidePage() {
     roles:      <RolesSection />,
   };
 
+  const sectionById = new Map(SECTIONS.map(s => [s.id, s]));
+  const matchesSearch = (title: string) => !search || title.toLowerCase().includes(search.toLowerCase());
+
+  const groups: SettingsGroup[] = GROUP_DEFS
+    .map(g => ({
+      label: g.label,
+      items: g.ids
+        .map(id => sectionById.get(id)!)
+        .filter(s => matchesSearch(s.title))
+        .map(s => ({ key: s.id, label: s.title, icon: <s.icon />, content: CONTENT[s.id] ?? <BodyText>Select a section from the menu.</BodyText> })),
+    }))
+    .filter(g => g.items.length > 0);
+
   return (
-    <PageShell>
-      {/* ── Left nav ── */}
-      <Sidebar>
-        <SidebarHeader>
-          <SidebarBrand>
-            <BookOpen size={16} />
-            <span>User Guide</span>
-          </SidebarBrand>
+    <Shell>
+      <AreaSettingsPage
+        icon={<BookOpen />}
+        eyebrow="Help"
+        title="User Guide"
+        subtitle="How Ledgr works, area by area — where status lives, what each page does, and who can do what."
+        groups={groups}
+        activeKey={active}
+        onActiveKeyChange={setActive}
+        navHeader={(
           <SearchWrap>
             <Search size={14} />
-            <SearchInput
-              type="text"
-              placeholder="Search…"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
+            <SearchInput type="text" placeholder="Search…" value={search} onChange={e => setSearch(e.target.value)} />
           </SearchWrap>
-        </SidebarHeader>
-
-        <SidebarNav>
-          {filtered.map(({ id, icon: Icon, title }) => (
-            <NavBtn
-              key={id}
-              $active={active === id}
-              onClick={() => { setActive(id); setSearch(''); }}
-            >
-              <Icon />
-              <span>{title}</span>
-            </NavBtn>
-          ))}
-        </SidebarNav>
-
-        <SidebarFooter>
-          <Link to="/support">
-            <Bell size={14} /> Raise a support ticket
-          </Link>
-        </SidebarFooter>
-      </Sidebar>
-
-      {/* ── Content ── */}
-      <ContentMain>
-        <ContentInner>
-          {/* Mobile section selector */}
-          <MobileSelect value={active} onChange={e => setActive(e.target.value)}>
-            {SECTIONS.map(s => <option key={s.id} value={s.id}>{s.title}</option>)}
-          </MobileSelect>
-
-          {CONTENT[active] ?? <BodyText>Select a section from the menu.</BodyText>}
-
-          {/* Bottom navigation */}
-          <BottomNav>
-            {(() => {
-              const idx  = SECTIONS.findIndex(s => s.id === active);
-              const prev = SECTIONS[idx - 1];
-              const next = SECTIONS[idx + 1];
-              return (
-                <>
-                  {prev ? (
-                    <PrevBtn onClick={() => setActive(prev.id)}>← {prev.title}</PrevBtn>
-                  ) : <div />}
-                  {next ? (
-                    <NextBtn onClick={() => setActive(next.id)}>
-                      {next.title} <ArrowRight size={14} />
-                    </NextBtn>
-                  ) : (
-                    <NextLink to="/support">
-                      Get help <ArrowRight size={14} />
-                    </NextLink>
-                  )}
-                </>
-              );
-            })()}
-          </BottomNav>
-        </ContentInner>
-      </ContentMain>
-    </PageShell>
+        )}
+        navFooter={(
+          <NavFooter>
+            <Link to="/support">
+              <Bell size={14} /> Raise a support ticket
+            </Link>
+          </NavFooter>
+        )}
+      />
+    </Shell>
   );
 }

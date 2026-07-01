@@ -8,7 +8,7 @@
  * - Keyboard: Space/Enter to open, Arrow keys to navigate, type-ahead first char, Esc to close.
  */
 import { createContext, useContext, useId, useMemo, useRef, useState, useEffect, useLayoutEffect } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, CSSProperties } from 'react';
 import styled, { keyframes } from 'styled-components';
 import { Portal } from '../../utils/Portal';
 import { useOnClickOutside, useEscapeKey } from '../../utils/hooks';
@@ -42,6 +42,7 @@ export interface SelectProps {
   /** Custom trigger renderer — receives the selected option. */
   renderValue?: (selected: SelectOption | undefined) => ReactNode;
   children?: ReactNode;
+  style?: CSSProperties;
 }
 
 interface SelectCtx {
@@ -73,7 +74,7 @@ const Trigger = styled.button<{ $size: SelectSize; $invalid: boolean; $fullWidth
   font-family: ${({ theme }) => theme.typography.fontFamily.sans};
   color: ${({ theme }) => theme.color.foreground};
   background: ${({ theme }) => theme.color.card};
-  border: 1px solid ${({ theme, $invalid }) => ($invalid ? theme.color.destructive : theme.color.input)};
+  border: 1px solid ${({ theme, $invalid }) => ($invalid ? theme.color.destructive : theme.color.border)};
   border-radius: ${({ theme }) => theme.radii.md};
   cursor: pointer;
   text-align: left;
@@ -172,6 +173,7 @@ export function Select({
   id,
   renderValue,
   children,
+  style,
 }: SelectProps) {
   const isControlled = value !== undefined;
   const [internal, setInternal] = useState<string | undefined>(defaultValue);
@@ -296,6 +298,7 @@ export function Select({
         $fullWidth={fullWidth}
         onClick={() => setOpen(o => !o)}
         onKeyDown={handleTriggerKey}
+        style={style}
       >
         <Value>
           {renderValue

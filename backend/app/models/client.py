@@ -21,6 +21,9 @@ class Client(SQLModel, table=True):
     address: str | None = Field(default=None)
     status: str = Field(default="active")
     tags: list[str] = Field(default_factory=list, sa_column=Column(JSON().with_variant(JSONB, "postgresql")))
+    group_id: uuid.UUID | None = Field(default=None, foreign_key="client_groups.id", index=True)
+    # Employee-onboarded clients need Admin (owner) approval before billing goes live.
+    onboarding_status: str = Field(default="approved", max_length=20, index=True)  # pending_approval | approved | rejected
     onboarded_on: date | None = Field(default=None)
     assigned_user_id: uuid.UUID | None = Field(default=None, foreign_key="users.id")
     # GST workflow fields
@@ -30,9 +33,6 @@ class Client(SQLModel, table=True):
     # Recurring billing
     billing_amount: float | None = Field(default=None)
     billing_frequency: str | None = Field(default=None, max_length=20)  # monthly/quarterly/annually
-    # Portal credentials (plain text — CA's internal use)
-    portal_username: str | None = Field(default=None, max_length=255)
-    portal_password_hint: str | None = Field(default=None, max_length=255)
     # Communication preferences
     preferred_communication_channel: str = Field(
         default="whatsapp",

@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 from html import escape
 
@@ -8,14 +9,22 @@ from sqlmodel import select
 from pydantic import BaseModel
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id
+from app.core.deps import get_current_user, get_firm_id, require_owner
 from app.models.client import Client
 from app.models.firm import Firm
 from app.models.invoice import Invoice
 from app.models.timeline import TimelineEntry
 from app.models.user import User
 from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage
-from app.schemas.invoice import InvoiceCreate, InvoiceRead, InvoiceUpdate
+from app.schemas.invoice import (
+    ADJUSTMENT_TYPES,
+    InvoiceAdjustmentCreate,
+    InvoiceApprovalCreate,
+    InvoiceCreate,
+    InvoiceRead,
+    InvoiceRejectionCreate,
+    InvoiceUpdate,
+)
 from app.services.payments import build_upi_link
 from app.services.whatsapp import get_provider
 
@@ -52,8 +61,10 @@ def _simple_invoice_pdf(invoice: Invoice, client: Client, firm: Firm) -> bytes:
         "",
         f"Subtotal: Rs. {invoice.subtotal:,.2f}",
         f"GST: Rs. {invoice.gst_amount:,.2f}",
-        f"Total: Rs. {invoice.total:,.2f}",
     ])
+    if invoice.adjustment_amount > 0:
+        lines.append(f"Discount: -Rs. {invoice.adjustment_amount:,.2f}")
+    lines.append(f"Total: Rs. {invoice.total:,.2f}")
 
     y = 780
     content = ["BT", "/F1 11 Tf", "50 800 Td"]
@@ -139,12 +150,16 @@ async def create_invoice(
     return InvoiceRead(**invoice.model_dump(), client_name=client.name)
 
 
+_APPROVAL_ONLY_STATUSES = {"pending_approval", "approved", "rejected"}
+
+
 @router.patch("/{invoice_id}", response_model=InvoiceRead)
 async def update_invoice(
     invoice_id: UUID,
     body: InvoiceUpdate,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
 ):
     invoice = await session.get(Invoice, invoice_id)
     if not invoice or invoice.firm_id != firm_id:
@@ -160,10 +175,174 @@ async def update_invoice(
         if dup.first() is not None:
             raise HTTPException(status_code=409, detail=f"Invoice number '{body.number}' already exists.")
 
+    if body.status in _APPROVAL_ONLY_STATUSES:
+        raise HTTPException(
+            status_code=422,
+            detail="Use the submit-for-approval/approve/reject actions for this status change.",
+        )
+    # Non-owner staff can't send a draft straight to the client — it must go
+    # through Admin approval first. Owners (solo-CA usage) can send directly.
+    if body.status == "sent" and invoice.status == "draft" and user.role != "owner":
+        raise HTTPException(
+            status_code=403,
+            detail="Submit this invoice for Admin approval before sending it to the client.",
+        )
+
     for field, value in body.model_dump(exclude_unset=True).items():
         setattr(invoice, field, value)
 
     session.add(invoice)
+    await session.commit()
+    await session.refresh(invoice)
+    client = await session.get(Client, invoice.client_id)
+    return InvoiceRead(**invoice.model_dump(), client_name=client.name if client else None)
+
+
+@router.post("/{invoice_id}/submit-for-approval", response_model=InvoiceRead)
+async def submit_invoice_for_approval(
+    invoice_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """Staff/maintainer hands a draft bill to the Admin (owner) for review before it can be sent."""
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.status != "draft":
+        raise HTTPException(status_code=422, detail="Only draft invoices can be submitted for approval.")
+
+    invoice.status = "pending_approval"
+    session.add(invoice)
+    session.add(TimelineEntry(
+        firm_id=firm_id, client_id=invoice.client_id, entry_type="invoice", ref_id=invoice.id,
+        summary=f"Invoice #{invoice.number} submitted for approval by {user.name}",
+    ))
+    await session.commit()
+    await session.refresh(invoice)
+    client = await session.get(Client, invoice.client_id)
+    return InvoiceRead(**invoice.model_dump(), client_name=client.name if client else None)
+
+
+@router.post("/{invoice_id}/approve", response_model=InvoiceRead)
+async def approve_invoice(
+    invoice_id: UUID,
+    body: InvoiceApprovalCreate,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    owner: User = Depends(require_owner),
+):
+    """Admin approves a submitted bill — may add/subtract line items or apply a discount first."""
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.status != "pending_approval":
+        raise HTTPException(status_code=422, detail="Only invoices pending approval can be approved.")
+
+    if body.line_items is not None:
+        invoice.line_items = body.line_items
+    if body.subtotal is not None:
+        invoice.subtotal = body.subtotal
+    if body.gst_amount is not None:
+        invoice.gst_amount = body.gst_amount
+    if body.adjustment_amount is not None:
+        if body.adjustment_type not in ADJUSTMENT_TYPES:
+            raise HTTPException(status_code=422, detail=f"adjustment_type must be one of {ADJUSTMENT_TYPES}")
+        invoice.adjustment_amount = body.adjustment_amount
+        invoice.adjustment_type = body.adjustment_type
+        invoice.adjustment_reason = body.adjustment_reason
+        invoice.adjustment_by = owner.id
+        invoice.adjustment_at = datetime.now(timezone.utc)
+
+    if invoice.adjustment_amount > invoice.subtotal + invoice.gst_amount:
+        raise HTTPException(status_code=422, detail="Adjustment cannot exceed the billed amount.")
+
+    invoice.total = round(invoice.subtotal + invoice.gst_amount - invoice.adjustment_amount, 2)
+    invoice.status = "approved"
+    session.add(invoice)
+    session.add(TimelineEntry(
+        firm_id=firm_id, client_id=invoice.client_id, entry_type="invoice", ref_id=invoice.id,
+        summary=f"Invoice #{invoice.number} approved by {owner.name} — total ₹{invoice.total:,.2f}",
+    ))
+    await session.commit()
+    await session.refresh(invoice)
+    client = await session.get(Client, invoice.client_id)
+    return InvoiceRead(**invoice.model_dump(), client_name=client.name if client else None)
+
+
+@router.post("/{invoice_id}/reject", response_model=InvoiceRead)
+async def reject_invoice(
+    invoice_id: UUID,
+    body: InvoiceRejectionCreate,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    owner: User = Depends(require_owner),
+):
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.status != "pending_approval":
+        raise HTTPException(status_code=422, detail="Only invoices pending approval can be rejected.")
+
+    invoice.status = "rejected"
+    session.add(invoice)
+    session.add(TimelineEntry(
+        firm_id=firm_id, client_id=invoice.client_id, entry_type="invoice", ref_id=invoice.id,
+        summary=f"Invoice #{invoice.number} rejected by {owner.name}" + (f": {body.reason}" if body.reason else ""),
+    ))
+    await session.commit()
+    await session.refresh(invoice)
+    client = await session.get(Client, invoice.client_id)
+    return InvoiceRead(**invoice.model_dump(), client_name=client.name if client else None)
+
+
+@router.post("/{invoice_id}/adjustment", response_model=InvoiceRead)
+async def adjust_invoice(
+    invoice_id: UUID,
+    body: InvoiceAdjustmentCreate,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """
+    Reconcile a billed vs. actually-collected mismatch (e.g. billed 5k, client
+    paid 4k on relationship terms). Covers both a discount applied before the
+    client pays (pre_payment_discount) and one recorded after payment to match
+    what was actually received (cash_discount), plus a full write_off.
+    """
+    if body.adjustment_type not in ADJUSTMENT_TYPES:
+        raise HTTPException(status_code=422, detail=f"adjustment_type must be one of {ADJUSTMENT_TYPES}")
+    if body.amount < 0:
+        raise HTTPException(status_code=422, detail="Adjustment amount cannot be negative.")
+
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+
+    max_adjustment = invoice.subtotal + invoice.gst_amount
+    if body.amount > max_adjustment:
+        raise HTTPException(status_code=422, detail=f"Adjustment cannot exceed the billed amount (₹{max_adjustment:,.2f}).")
+
+    invoice.adjustment_amount = body.amount
+    invoice.adjustment_type = body.adjustment_type
+    invoice.adjustment_reason = body.reason
+    invoice.adjustment_by = user.id
+    invoice.adjustment_at = datetime.now(timezone.utc)
+    invoice.total = round(invoice.subtotal + invoice.gst_amount - body.amount, 2)
+    session.add(invoice)
+
+    session.add(TimelineEntry(
+        firm_id=firm_id,
+        client_id=invoice.client_id,
+        entry_type="invoice",
+        ref_id=invoice.id,
+        summary=(
+            f"Invoice #{invoice.number} adjusted by ₹{body.amount:,.2f} "
+            f"({body.adjustment_type.replace('_', ' ')}) — new total ₹{invoice.total:,.2f}"
+            + (f": {body.reason}" if body.reason else "")
+        ),
+    ))
+
     await session.commit()
     await session.refresh(invoice)
     client = await session.get(Client, invoice.client_id)
@@ -272,6 +451,7 @@ async def export_invoice_pdf(
         <div class="totals">
           <div><span>Subtotal</span><span>Rs. {invoice.subtotal:,.2f}</span></div>
           <div><span>GST</span><span>Rs. {invoice.gst_amount:,.2f}</span></div>
+          {f'<div><span>Discount{" (" + escape(invoice.adjustment_reason) + ")" if invoice.adjustment_reason else ""}</span><span>-Rs. {invoice.adjustment_amount:,.2f}</span></div>' if invoice.adjustment_amount > 0 else ""}
           <div class="grand"><span>Total</span><span>Rs. {invoice.total:,.2f}</span></div>
         </div>
       </body>

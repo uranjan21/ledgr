@@ -35,6 +35,13 @@ export interface ComplianceProfile {
   notes: string | null;
 }
 
+export interface ClientGroup {
+  id: string;
+  firm_id: string;
+  name: string;
+  client_count: number;
+}
+
 export interface Client {
   id: string;
   firm_id: string;
@@ -49,6 +56,8 @@ export interface Client {
   address: string | null;
   status: string;
   tags: string[];
+  group_id: string | null;
+  onboarding_status: 'pending_approval' | 'approved' | 'rejected';
   onboarded_on: string | null;
   assigned_user_id: string | null;
   is_archived: boolean;
@@ -56,13 +65,22 @@ export interface Client {
   gst_frequency: string | null;
   billing_amount: number | null;
   billing_frequency: string | null;
-  portal_username: string | null;
-  portal_password_hint: string | null;
   preferred_communication_channel: string;
   communication_notes: string | null;
   created_at: string;
   updated_at: string;
   compliance_profile: ComplianceProfile | null;
+}
+
+export interface ClientCredential {
+  id: string;
+  client_id: string;
+  label: string;
+  username: string | null;
+  has_password: boolean;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface ComplianceEvent {
@@ -136,6 +154,10 @@ export interface Invoice {
   issued_on: string | null;
   due_on: string | null;
   paid_on: string | null;
+  adjustment_amount: number;
+  adjustment_type: 'pre_payment_discount' | 'cash_discount' | 'write_off' | null;
+  adjustment_reason: string | null;
+  adjustment_at: string | null;
   created_at: string;
   client_name: string | null;
 }
@@ -228,6 +250,9 @@ export interface GSTFilingCycle {
   portal_opened_at: string | null;
   filed_at: string | null;
   acknowledgement_number: string | null;
+  last_synced_at: string | null;
+  last_sync_status: 'ok' | 'error' | 'not_configured' | null;
+  last_sync_error: string | null;
   created_at: string;
   updated_at: string;
   // Populated on just-filed responses

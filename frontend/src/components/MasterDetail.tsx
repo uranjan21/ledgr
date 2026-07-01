@@ -132,12 +132,28 @@ export const MDRightHeader = styled.div`
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.card};
   flex-shrink: 0;
+
+  @media (max-width: 639px) {
+    padding: ${({ theme }) => theme.spacing[3]};
+    /* Force title+actions stack to wrap vertically on narrow screens so
+       long client names never squash the action buttons off screen. */
+    & > * {
+      flex-wrap: wrap !important;
+      align-items: flex-start !important;
+    }
+  }
 `;
 export const MDRightTitle = styled.h2`
   margin: 0 0 2px;
   font-family: ${({ theme }) => theme.typography.fontFamily.serif};
   font-size: ${({ theme }) => theme.typography.fontSize.lg};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  /* Truncate to one line — prevents multi-line wrapping that pushes action
+     buttons off-screen on narrow viewports (e.g. "Ravi Constructions Pvt Ltd"). */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
 `;
 export const MDStatRow = styled.div`display: flex; align-items: center; gap: ${({ theme }) => theme.spacing[4]}; flex-wrap: wrap;`;
 export const MDStatPill = styled.span<{ $tone?: 'success' | 'warning' | 'info' | 'destructive' | 'muted' }>`
@@ -185,6 +201,26 @@ export const MDItemRow = styled.div`
   transition: background 120ms ease;
   & > .grow { flex: 1; min-width: 0; }
   &:hover { background: ${({ theme }) => theme.color.muted + '30'}; }
+
+  @media (max-width: 639px) {
+    flex-wrap: wrap;
+    padding: ${({ theme }) => theme.spacing[3]};
+    align-items: flex-start;
+
+    /* The .grow block (filename + date) takes the full first line except the
+       leading icon, pushing all buttons to the next wrapped line. */
+    & > .grow {
+      flex: 1 0 calc(100% - 40px);
+      max-width: calc(100% - 40px);
+    }
+
+    /* Buttons / action elements after .grow wrap to a right-aligned row. */
+    & > button,
+    & > a,
+    & > span[class] {
+      flex-shrink: 0;
+    }
+  }
 `;
 
 export const MDEmptyRight = styled.div`

@@ -140,7 +140,11 @@ export function WhatsAppSettings() {
     setConnecting(true);
     try {
       await loadFacebookSdk(config.meta_app_id);
-      const FB = (window as unknown as { FB?: any }).FB;
+      type FBLoginResponse = { authResponse?: { code?: string } };
+      type FBOptions = { config_id?: string; response_type: string; override_default_response_type: boolean; scope: string; };
+      type FacebookSDK = { login: (cb: (r: FBLoginResponse) => void, opts: FBOptions) => void };
+      
+      const FB = (window as unknown as { FB?: FacebookSDK }).FB;
       if (!FB) throw new Error('Facebook SDK failed to load');
       let signup: { phone_number_id?: string; waba_id?: string } = {};
       const onMessage = (e: MessageEvent) => {
@@ -156,7 +160,7 @@ export function WhatsAppSettings() {
         } catch { /* ignore non-JSON messages */ }
       };
       window.addEventListener('message', onMessage);
-      FB.login((resp: any) => {
+      FB.login((resp: FBLoginResponse) => {
         window.removeEventListener('message', onMessage);
         const code = resp?.authResponse?.code;
         if (!code) { setConnecting(false); return; }

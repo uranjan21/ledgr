@@ -5,21 +5,40 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id
+from app.core.deps import get_current_user, get_firm_id, require_owner
 from app.models.client import Client
 from app.models.compliance import ComplianceProfile
 from app.models.document_checklist import DocumentChecklist
 from app.models.timeline import TimelineEntry
 from app.models.user import User
-from app.schemas.client import ClientCreate, ClientRead, ClientUpdate, ComplianceProfileCreate, ComplianceProfileRead
+from app.schemas.client import (
+    ClientApprove,
+    ClientCreate,
+    ClientRead,
+    ClientUpdate,
+    ComplianceProfileCreate,
+    ComplianceProfileRead,
+)
 
 router = APIRouter(prefix="/clients", tags=["clients"])
+
+
+def _reject_billing_fields_if_not_owner(user: User, has_billing_fields: bool) -> None:
+    """Billing setup (retainer amount/frequency) is Admin(owner)-only; employees onboard
+    everything else and leave billing for the Admin to configure at approval time."""
+    if has_billing_fields and user.role != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only the firm Admin (owner) can set billing amount/frequency for a client.",
+        )
 
 
 @router.get("", response_model=list[ClientRead])
 async def list_clients(
     status_filter: str | None = None,
     search: str | None = None,
+    group_id: UUID | None = None,
+    onboarding_status: str | None = None,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
 ):
@@ -28,6 +47,12 @@ async def list_clients(
         q = q.where(Client.status == status_filter)
     if search:
         q = q.where(Client.name.ilike(f"%{search}%"))
+    if group_id:
+        q = q.where(Client.group_id == group_id)
+    # By default, hide clients still awaiting Admin approval from the everyday
+    # client list — billing/filing isn't live for them yet. Pass an explicit
+    # onboarding_status to see a specific bucket (e.g. the approval queue).
+    q = q.where(Client.onboarding_status == onboarding_status) if onboarding_status else q.where(Client.onboarding_status == "approved")
     q = q.order_by(Client.name)
     result = await session.execute(q)
     clients = result.scalars().all()
@@ -61,7 +86,13 @@ async def create_client(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
-    client = Client(firm_id=firm_id, **body.model_dump(exclude={"compliance_profile"}))
+    _reject_billing_fields_if_not_owner(user, body.billing_amount is not None or body.billing_frequency is not None)
+
+    onboarding_status = "approved" if user.role == "owner" else "pending_approval"
+    client = Client(
+        firm_id=firm_id, onboarding_status=onboarding_status,
+        **body.model_dump(exclude={"compliance_profile"}),
+    )
     session.add(client)
     await session.flush()
 
@@ -74,7 +105,11 @@ async def create_client(
         firm_id=firm_id,
         client_id=client.id,
         entry_type="system",
-        summary=f"Client '{client.name}' onboarded",
+        summary=(
+            f"Client '{client.name}' onboarded by {user.name} — awaiting Admin approval"
+            if onboarding_status == "pending_approval"
+            else f"Client '{client.name}' onboarded"
+        ),
     )
     session.add(timeline)
 
@@ -134,12 +169,16 @@ async def update_client(
     body: ClientUpdate,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
 ):
     client = await session.get(Client, client_id)
     if not client or client.firm_id != firm_id or client.deleted_at is not None:
         raise HTTPException(status_code=404, detail="Client not found")
 
-    for field, value in body.model_dump(exclude_unset=True).items():
+    body_fields = body.model_dump(exclude_unset=True)
+    _reject_billing_fields_if_not_owner(user, "billing_amount" in body_fields or "billing_frequency" in body_fields)
+
+    for field, value in body_fields.items():
         setattr(client, field, value)
     session.add(client)
     await session.commit()
@@ -148,6 +187,73 @@ async def update_client(
     cp_result = await session.execute(select(ComplianceProfile).where(ComplianceProfile.client_id == client.id))
     cp = cp_result.scalar_one_or_none()
 
+    return ClientRead(
+        **client.model_dump(),
+        compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,
+    )
+
+
+@router.post("/{client_id}/approve", response_model=ClientRead)
+async def approve_client(
+    client_id: UUID,
+    body: ClientApprove,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    owner: User = Depends(require_owner),
+):
+    """Admin approves an employee-onboarded client, optionally setting billing at the same time."""
+    client = await session.get(Client, client_id)
+    if not client or client.firm_id != firm_id or client.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Client not found")
+    if client.onboarding_status == "approved":
+        raise HTTPException(status_code=409, detail="Client is already approved.")
+
+    client.onboarding_status = "approved"
+    if body.billing_amount is not None:
+        client.billing_amount = body.billing_amount
+    if body.billing_frequency is not None:
+        client.billing_frequency = body.billing_frequency
+    session.add(client)
+
+    session.add(TimelineEntry(
+        firm_id=firm_id, client_id=client.id, entry_type="system",
+        summary=f"Client '{client.name}' approved by {owner.name}",
+    ))
+
+    await session.commit()
+    await session.refresh(client)
+
+    cp_result = await session.execute(select(ComplianceProfile).where(ComplianceProfile.client_id == client.id))
+    cp = cp_result.scalar_one_or_none()
+    return ClientRead(
+        **client.model_dump(),
+        compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,
+    )
+
+
+@router.post("/{client_id}/reject", response_model=ClientRead)
+async def reject_client(
+    client_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    owner: User = Depends(require_owner),
+):
+    client = await session.get(Client, client_id)
+    if not client or client.firm_id != firm_id or client.deleted_at is not None:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    client.onboarding_status = "rejected"
+    session.add(client)
+    session.add(TimelineEntry(
+        firm_id=firm_id, client_id=client.id, entry_type="system",
+        summary=f"Client '{client.name}' onboarding rejected by {owner.name}",
+    ))
+
+    await session.commit()
+    await session.refresh(client)
+
+    cp_result = await session.execute(select(ComplianceProfile).where(ComplianceProfile.client_id == client.id))
+    cp = cp_result.scalar_one_or_none()
     return ClientRead(
         **client.model_dump(),
         compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,

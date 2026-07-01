@@ -24,6 +24,7 @@ from app.models.communication_log import CommunicationLog
 from app.models.reminder_template import ReminderTemplate
 from app.models.timeline import TimelineEntry
 from app.models.cycle_document_link import CycleDocumentLink
+from app.services.gsp import get_adapter
 
 router = APIRouter(prefix="/gst-filing", tags=["gst-filing"])
 
@@ -257,6 +258,9 @@ class CycleRead(BaseModel):
     portal_opened_at: datetime | None
     filed_at: datetime | None
     acknowledgement_number: str | None
+    last_synced_at: datetime | None
+    last_sync_status: str | None
+    last_sync_error: str | None
     created_at: datetime
     updated_at: datetime
     # Populated when filing auto-creates an invoice
@@ -596,6 +600,28 @@ async def open_gst_portal(
     cycle.portal_opened_at = datetime.now(timezone.utc)
     cycle.updated_at = datetime.now(timezone.utc)
     session.add(cycle)
+    await session.commit()
+    await session.refresh(cycle)
+    return await _enrich(cycle, session)
+
+
+@router.post("/{cycle_id}/sync", response_model=CycleRead)
+async def sync_cycle_status(
+    cycle_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Manually trigger a GSP status check for one cycle (same logic the nightly job runs)."""
+    from app.services.gst_sync import sync_cycle
+
+    cycle = await session.get(GSTFilingCycle, cycle_id)
+    if not cycle or cycle.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Cycle not found")
+    client = await session.get(Client, cycle.client_id)
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    await sync_cycle(cycle, client, firm_id, session)
     await session.commit()
     await session.refresh(cycle)
     return await _enrich(cycle, session)

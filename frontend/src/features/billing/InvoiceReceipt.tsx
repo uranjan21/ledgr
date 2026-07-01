@@ -49,6 +49,11 @@ function buildPrintHtml(
 
   const cgst = invoice.gst_amount / 2;
   const sgst = invoice.gst_amount / 2;
+  // Derive the actual CGST/SGST half-rate from the invoice instead of hardcoding 9%.
+  const halfRate = invoice.subtotal > 0
+    ? Math.round((invoice.gst_amount / invoice.subtotal) * 1000) / 20  // (gst/sub*100)/2, 1dp
+    : 9;
+  const rateLabel = Number.isInteger(halfRate) ? `${halfRate}` : halfRate.toFixed(1);
 
   const statusColor: Record<string, string> = {
     paid: '#166534',
@@ -63,7 +68,7 @@ function buildPrintHtml(
     draft: '#f3f4f6',
   };
 
-  const lineItemRows = invoice.line_items
+  const lineItemRows = (invoice.line_items ?? [])
     .map(
       (item, i) => `
       <tr style="border-bottom:1px solid #e5e7eb;background:${i % 2 === 0 ? '#fff' : '#f9fafb'}">
@@ -95,7 +100,7 @@ function buildPrintHtml(
       max-width: 780px;
       margin: 32px auto;
       background: #fff;
-      border-radius: 16px;
+      border-radius: 5px;
       overflow: hidden;
       box-shadow: 0 4px 32px rgba(0,0,0,.12);
     }
@@ -108,7 +113,7 @@ function buildPrintHtml(
     }
     .brand { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; }
     .brand-icon {
-      height: 44px; width: 44px; border-radius: 12px;
+      height: 44px; width: 44px; border-radius: 5px;
       background: rgba(224,199,129,.15); border: 1px solid rgba(224,199,129,.3);
       display: flex; align-items: center; justify-content: center;
     }
@@ -160,12 +165,12 @@ function buildPrintHtml(
     .paid-badge {
       display: flex; align-items: center; gap: 8px;
       background: #f0fdf4; border: 1px solid #bbf7d0;
-      border-radius: 8px; padding: 8px 12px; margin-top: 10px;
+      border-radius: 5px; padding: 8px 12px; margin-top: 10px;
     }
     .paid-tick { color: #16a34a; font-size: 14px; }
     .paid-text { font-size: 12px; color: #15803d; font-weight: 600; }
     .notes-box {
-      background: #faf8f2; border-radius: 12px; padding: 16px 20px;
+      background: #faf8f2; border-radius: 5px; padding: 16px 20px;
       margin-top: 28px;
     }
     .notes-label { font-size: 10px; font-weight: 700; color: #9ca3af; text-transform: uppercase; letter-spacing: 1.5px; margin-bottom: 6px; }
@@ -176,7 +181,7 @@ function buildPrintHtml(
     }
     .footer-brand { display: flex; align-items: center; gap: 8px; }
     .footer-icon {
-      height: 24px; width: 24px; border-radius: 6px;
+      height: 24px; width: 24px; border-radius: 5px;
       background: #0c372e; display: flex; align-items: center; justify-content: center;
     }
     .footer-letter { font-size: 11px; font-weight: 800; color: #e0c781; font-family: Georgia, serif; }
@@ -186,9 +191,9 @@ function buildPrintHtml(
     .qr-section {
       display: flex; gap: 24px; align-items: flex-start;
       background: #f0fdf4; border: 1px solid #bbf7d0;
-      border-radius: 12px; padding: 20px 24px; margin-top: 24px;
+      border-radius: 5px; padding: 20px 24px; margin-top: 24px;
     }
-    .qr-img { width: 140px; height: 140px; border-radius: 8px; flex-shrink: 0; }
+    .qr-img { width: 140px; height: 140px; border-radius: 5px; flex-shrink: 0; }
     .qr-label { font-size: 10px; font-weight: 700; color: #16a34a; text-transform: uppercase; letter-spacing: 1.2px; margin-bottom: 6px; }
     .qr-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 2px; }
     .qr-vpa { font-size: 12px; color: #059669; font-family: monospace; font-weight: 600; }
@@ -252,10 +257,10 @@ function buildPrintHtml(
       <table>
         <thead>
           <tr>
-            <th style="border-radius:8px 0 0 8px">Description</th>
+            <th style="border-radius:5px 0 0 5px">Description</th>
             <th style="text-align:center">Qty</th>
             <th style="text-align:right">Rate</th>
-            <th style="text-align:right;border-radius:0 8px 8px 0">Amount</th>
+            <th style="text-align:right;border-radius:0 5px 5px 0">Amount</th>
           </tr>
         </thead>
         <tbody>${lineItemRows}</tbody>
@@ -270,10 +275,15 @@ function buildPrintHtml(
           </div>
           ${cgst > 0 ? `
           <div class="totals-row">
-            <span>CGST (9%)</span><span>₹${fmt(cgst)}</span>
+            <span>CGST (${rateLabel}%)</span><span>₹${fmt(cgst)}</span>
           </div>
           <div class="totals-row">
-            <span>SGST (9%)</span><span>₹${fmt(sgst)}</span>
+            <span>SGST (${rateLabel}%)</span><span>₹${fmt(sgst)}</span>
+          </div>` : ''}
+          ${invoice.adjustment_amount > 0 ? `
+          <div class="totals-row">
+            <span>Discount${invoice.adjustment_reason ? ` (${invoice.adjustment_reason})` : ''}</span>
+            <span>−₹${fmt(invoice.adjustment_amount)}</span>
           </div>` : ''}
           <div class="totals-divider"></div>
           <div class="totals-total">

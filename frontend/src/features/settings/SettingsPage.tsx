@@ -9,19 +9,20 @@ import styled from 'styled-components';
 import {
   Card, CardHeader, CardTitle,
   Button, Input, Label, Textarea, Select, Switch,
-  Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog, Badge, EmptyState, Skeleton, Avatar,
-  PageHeader, Stack,
+  Stack,
 } from '@ledgr/ui';
 import {
   AlertTriangle, Download, Archive, Trash2, Shield, LayoutTemplate,
   Plus, Pencil, Trash, Bell, Zap, ChevronRight, Building2, MapPin, Phone, Hash, Clock, Tag, MessageSquare,
+  Landmark, Users, Database, History,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { PRIORITY_EDIT_OPTIONS } from '@/lib/selectIcons';
 import type { Firm, Client, AuditLogEntry } from '@/types';
 import { useAuth } from '@/lib/auth';
 import { WhatsAppSettings } from './WhatsAppSettings';
+import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
 
 /* ── Shell ──────────────────────────────────────────────────────────── */
 
@@ -205,45 +206,53 @@ const TogglePill = styled.div`
 
 /* ── Page ───────────────────────────────────────────────────────────── */
 
+const ICON = { width: 14, height: 14 };
+
 export function SettingsPage() {
   const { role } = useAuth();
-  // Deep-linkable tabs (e.g. /settings?tab=whatsapp from the WhatsApp Hub).
+  // Deep-linkable sections (e.g. /settings?tab=whatsapp from the WhatsApp Hub).
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') || 'firm';
-  const setTab = (v: string) => setParams(v === 'firm' ? {} : { tab: v }, { replace: true });
+  const activeKey = params.get('tab') || 'firm';
+  const setActiveKey = (v: string) => setParams(v === 'firm' ? {} : { tab: v }, { replace: true });
+
+  const groups: SettingsGroup[] = [
+    {
+      label: 'Firm',
+      items: [
+        { key: 'firm', label: 'Firm Profile', icon: <Landmark {...ICON} />, content: <FirmSettings /> },
+        { key: 'staff', label: 'Team', icon: <Users {...ICON} />, content: <StaffSettings /> },
+        ...(role === 'owner' ? [{ key: 'offices', label: 'Offices', icon: <Building2 {...ICON} />, content: <OfficesSettings /> }] : []),
+      ],
+    },
+    {
+      label: 'Workflow',
+      items: [
+        { key: 'templates', label: 'Templates', icon: <LayoutTemplate {...ICON} />, content: <TaskTemplatesSettings /> },
+        { key: 'reminders', label: 'Reminders', icon: <Bell {...ICON} />, content: <ReminderSettings /> },
+        { key: 'automation', label: 'Automation', icon: <Zap {...ICON} />, content: <AutomationSettings /> },
+        { key: 'whatsapp', label: 'WhatsApp', icon: <MessageSquare {...ICON} />, content: <WhatsAppSettings /> },
+      ],
+    },
+    {
+      label: 'System',
+      items: [
+        { key: 'data', label: 'Data', icon: <Database {...ICON} />, content: <DataManagement /> },
+        ...(role === 'owner' ? [{ key: 'audit', label: 'Audit Log', icon: <History {...ICON} />, content: <AuditLogView /> }] : []),
+      ],
+    },
+  ];
 
   return (
     <Shell>
-      <PageHeader
+      <AreaSettingsPage
         icon={<Shield />}
         eyebrow="Firm Settings"
         title="Settings"
         subtitle="Manage your firm, team, templates and automations"
+        groups={groups}
+        activeKey={activeKey}
+        onActiveKeyChange={setActiveKey}
       />
-
-      <Tabs value={tab} onValueChange={setTab} variant="underline">
-        <TabsList>
-          <TabsTrigger value="firm">Firm Profile</TabsTrigger>
-          <TabsTrigger value="staff">Team</TabsTrigger>
-          <TabsTrigger value="templates"><LayoutTemplate style={{ width: 14, height: 14 }} />Templates</TabsTrigger>
-          <TabsTrigger value="reminders"><Bell style={{ width: 14, height: 14 }} />Reminders</TabsTrigger>
-          <TabsTrigger value="automation"><Zap style={{ width: 14, height: 14 }} />Automation</TabsTrigger>
-          <TabsTrigger value="whatsapp"><MessageSquare style={{ width: 14, height: 14 }} />WhatsApp</TabsTrigger>
-          {role === 'owner' && <TabsTrigger value="offices"><Building2 style={{ width: 14, height: 14 }} />Offices</TabsTrigger>}
-          <TabsTrigger value="data">Data</TabsTrigger>
-          {role === 'owner' && <TabsTrigger value="audit">Audit Log</TabsTrigger>}
-        </TabsList>
-
-        <TabsContent value="firm"><FirmSettings /></TabsContent>
-        <TabsContent value="staff"><StaffSettings /></TabsContent>
-        <TabsContent value="templates"><TaskTemplatesSettings /></TabsContent>
-        <TabsContent value="reminders"><ReminderSettings /></TabsContent>
-        <TabsContent value="automation"><AutomationSettings /></TabsContent>
-        <TabsContent value="whatsapp"><WhatsAppSettings /></TabsContent>
-        {role === 'owner' && <TabsContent value="offices"><OfficesSettings /></TabsContent>}
-        <TabsContent value="data"><DataManagement /></TabsContent>
-        {role === 'owner' && <TabsContent value="audit"><AuditLogView /></TabsContent>}
-      </Tabs>
     </Shell>
   );
 }
@@ -515,7 +524,7 @@ interface TaskTemplate {
   created_at: string;
 }
 
-const COMPLIANCE_TYPE_OPTIONS = ['GST', 'TDS', 'ITR', 'ROC', 'Audit', 'PF/ESI', 'General'];
+const COMPLIANCE_TYPE_OPTIONS = ['GST', 'TDS', 'ITR', 'ROC', 'Audit', 'PF/ESI', 'General', 'Adhoc'];
 
 const PRIORITY_TONE: Record<string, 'destructive' | 'warning' | 'success'> = {
   high: 'destructive', medium: 'warning', low: 'success',

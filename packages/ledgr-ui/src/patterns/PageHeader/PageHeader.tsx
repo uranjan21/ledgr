@@ -1,3 +1,4 @@
+import { createContext, useContext, useState, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import styled from 'styled-components';
 
@@ -22,6 +23,7 @@ const Root = styled.header`
 
   @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: flex-start;
     justify-content: space-between;
     gap: ${({ theme }) => theme.spacing[4]};
@@ -34,6 +36,10 @@ const Left = styled.div`
   gap: ${({ theme }) => theme.spacing[3]};
   flex: 1;
   min-width: 0;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    min-width: 220px;
+  }
 `;
 
 const IconWrap = styled.div`
@@ -93,6 +99,11 @@ const Subtitle = styled.p`
   font-size: ${({ theme }) => theme.typography.fontSize.base};
   color: ${({ theme }) => theme.color.mutedForeground};
   margin: 0;
+  display: none;
+
+  @media (min-width: ${({ theme }) => theme.breakpoint.md}) {
+    display: block;
+  }
 `;
 
 const Actions = styled.div`
@@ -100,9 +111,19 @@ const Actions = styled.div`
   align-items: center;
   gap: ${({ theme }) => theme.spacing[2]};
   flex-shrink: 0;
+  /* Wrap action buttons onto a new line instead of overflowing on narrow
+     screens (the header stacks vertically below sm, so Actions gets full width). */
+  flex-wrap: wrap;
 `;
 
 export function PageHeader({ eyebrow, icon, title, subtitle, actions, className }: PageHeaderProps) {
+  const ctx = useContext(PageHeaderActionsContext);
+  // Portal actions (tab-specific, e.g. "Add Budget") render alongside — not
+  // instead of — the page-level actions prop (e.g. a constant "Settings" button).
+  const finalActions = (ctx?.actions || actions) ? (
+    <>{ctx?.actions}{actions}</>
+  ) : null;
+
   return (
     <Root className={className}>
       <Left>
@@ -113,7 +134,46 @@ export function PageHeader({ eyebrow, icon, title, subtitle, actions, className 
           {subtitle && <Subtitle>{subtitle}</Subtitle>}
         </TextCol>
       </Left>
-      {actions && <Actions>{actions}</Actions>}
+      {finalActions && <Actions>{finalActions}</Actions>}
     </Root>
   );
+}
+
+/* ── Portal System ──────────────────────────────────────────────────── */
+//
+// Lets a nested component (e.g. a tab-specific "Add Budget" button rendered
+// deep inside a page) beam its content into the parent PageHeader's actions
+// slot without prop-drilling. Wrap the app layout in PageHeaderProvider once;
+// render <HeaderActionPortal> anywhere below it.
+
+interface PageHeaderActionsContextValue {
+  actions: ReactNode | null;
+  setActions: (actions: ReactNode | null) => void;
+}
+
+const PageHeaderActionsContext = createContext<PageHeaderActionsContextValue | null>(null);
+
+/** Wrap your app layout in this provider to enable the HeaderActionPortal. */
+export function PageHeaderProvider({ children }: { children: ReactNode }) {
+  const [actions, setActions] = useState<ReactNode | null>(null);
+  return (
+    <PageHeaderActionsContext.Provider value={{ actions, setActions }}>
+      {children}
+    </PageHeaderActionsContext.Provider>
+  );
+}
+
+/**
+ * Render this anywhere below PageHeaderProvider (e.g. inside a tab) to "beam"
+ * its children into the nearest PageHeader's actions slot.
+ */
+export function HeaderActionPortal({ children }: { children: ReactNode }) {
+  const ctx = useContext(PageHeaderActionsContext);
+
+  useEffect(() => {
+    ctx?.setActions(children);
+    return () => ctx?.setActions(null);
+  }, [children, ctx]);
+
+  return null;
 }

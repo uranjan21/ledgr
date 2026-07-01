@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactNode, CSSProperties } from 'react';
 import styled from 'styled-components';
 
 export interface SegmentOption<V extends string = string> {
@@ -16,6 +16,7 @@ export interface SegmentedControlProps<V extends string = string> {
   /** Accessible label for the tablist. */
   'aria-label'?: string;
   className?: string;
+  style?: CSSProperties;
 }
 
 const Root = styled.div<{ $size: 'sm' | 'md' }>`
@@ -66,9 +67,10 @@ export function SegmentedControl<V extends string = string>({
   size = 'md',
   'aria-label': ariaLabel,
   className,
+  style,
 }: SegmentedControlProps<V>) {
   return (
-    <Root role="tablist" aria-label={ariaLabel} $size={size} className={className}>
+    <Root role="tablist" aria-label={ariaLabel} $size={size} className={className} style={style}>
       {options.map(opt => (
         <Segment
           key={opt.value}

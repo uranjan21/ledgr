@@ -50,5 +50,11 @@ class GSTFilingCycle(SQLModel, table=True):
     escalation_status: str = Field(default="normal", max_length=20)  # normal|escalated|resolved
     acknowledgement_number: str | None = Field(default=None, max_length=100)  # ARN from GST portal
 
+    # GSP/tax-API sync tracking (see app/services/gsp) — populated by the daily
+    # sync job and the manual "Sync now" action.
+    last_synced_at: datetime | None = Field(default=None)
+    last_sync_status: str | None = Field(default=None, max_length=20)  # ok | error | not_configured
+    last_sync_error: str | None = Field(default=None)
+
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
     updated_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

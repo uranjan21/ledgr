@@ -218,7 +218,7 @@ async def extract_document(document_id: UUID, file_content: bytes, session: Asyn
                 )
                 session.add(timeline)
             except ValueError:
-                pass
+                logger.warning("Failed to parse date or create timeline for urgent document: %s", doc.filename, exc_info=True)
 
     await session.commit()
     return {

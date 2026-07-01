@@ -1,12 +1,11 @@
 import type { ReactNode } from 'react';
 import { ThemeProvider as StyledThemeProvider } from 'styled-components';
 import { GlobalStyles } from './GlobalStyles';
-import { lightTheme } from './theme';
 import type { Theme } from './theme';
 
 export interface ThemeProviderProps {
-  /** The theme to apply. Defaults to lightTheme. */
-  theme?: Theme;
+  /** The app's theme object, satisfying the `Theme` shape. Each app authors its own. */
+  theme: Theme;
   /** Inject global styles + CSS reset. Defaults to true. Disable if your app provides its own reset. */
   globalStyles?: boolean;
   children: ReactNode;
@@ -18,14 +17,15 @@ export interface ThemeProviderProps {
  *
  * @example
  * ```tsx
- * import { ThemeProvider, lightTheme } from '@ledgr/ui';
+ * import { ThemeProvider } from '@ledgr/ui';
+ * import { lightTheme } from './theme'; // app-local theme
  * <ThemeProvider theme={lightTheme}>
  *   <App />
  * </ThemeProvider>
  * ```
  */
 export function ThemeProvider({
-  theme = lightTheme,
+  theme,
   globalStyles = true,
   children,
 }: ThemeProviderProps) {

@@ -9,6 +9,7 @@ import styled from 'styled-components';
 import {
   Card, Button, Input, Label, Select,
   Dialog, PageHeader, EmptyState, Skeleton, Stack, Badge,
+  AreaToolbar, Separator,
 } from '@ledgr/ui';
 import {
   Plus, Building2, User as UserIcon, Phone, Mail, CheckCircle2,
@@ -17,8 +18,9 @@ import {
 } from 'lucide-react';
 import { Textarea } from '@ledgr/ui';
 import { api } from '@/api/client';
-import type { Client } from '@/types';
-import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
+import type { Client, ClientGroup } from '@/types';
+import { useAuth } from '@/lib/auth';
+import { SearchField, FilterMenu } from '@/components/Toolbar';
 import {
   CLIENT_STATUS_OPTIONS,
   PRIORITY_FILTER_OPTIONS,
@@ -34,6 +36,15 @@ const CLIENT_TYPES: Record<string, string> = {
 };
 
 const FREQ_LABEL: Record<string, string> = { monthly: 'Monthly', quarterly: 'Quarterly', annually: 'Annual' };
+
+export const ITR_CATEGORY_LABEL: Record<string, string> = {
+  audited: 'Audited', non_audited: 'Non-Audited', salaried: 'Salaried',
+};
+const ITR_CATEGORY_OPTIONS = [
+  { value: 'audited',     label: 'Audited — subject to tax audit (business/company)' },
+  { value: 'non_audited', label: 'Non-Audited — business/professional, no audit' },
+  { value: 'salaried',    label: 'Salaried — salary/single house property income' },
+];
 
 const PRIORITY_TONE: Record<string, 'destructive' | 'warning' | 'success'> = {
   high: 'destructive', medium: 'warning', low: 'success',
@@ -148,7 +159,7 @@ function validateStep(step: number, form: typeof EMPTY_FORM): string {
 }
 
 const EMPTY_FORM = {
-  name: '', client_type: 'individual', priority: 'medium',
+  name: '', client_type: 'individual', priority: 'medium', group_id: '',
   pan: '', gstin: '', cin: '',
   email: '', phone: '', mobile: '', address: '',
   gst_applicable: false, gst_frequency: '',
@@ -169,6 +180,20 @@ const Shell = styled.div`
     padding: ${({ theme }) => theme.spacing[6]};
     gap: ${({ theme }) => theme.spacing[6]};
   }
+`;
+
+const PendingBanner = styled.div`
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => theme.spacing[3]} ${({ theme }) => theme.spacing[4]};
+  background: ${({ theme }) => theme.color.warning + '15'};
+  border: 1px solid ${({ theme }) => theme.color.warning + '4D'};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+
+  & svg { width: 16px; height: 16px; color: ${({ theme }) => theme.color.warning}; }
 `;
 
 const ClientGrid = styled.div`
@@ -560,17 +585,37 @@ export function ClientsPage() {
   const [priorityFilter, setPriorityFilter] = useState('all');
   const [freqFilter, setFreqFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('active');
+  const [groupFilter, setGroupFilter] = useState('all');
   const [showCreate, setShowCreate] = useState(false);
+  const [showPending, setShowPending] = useState(false);
+  const { role } = useAuth();
 
   const { data: clients = [], isLoading, isError, refetch } = useQuery<Client[]>({
     queryKey: ['clients', search],
     queryFn: () => api.get(`/clients?search=${encodeURIComponent(search)}`),
   });
 
+  const { data: pendingClients = [] } = useQuery<Client[]>({
+    queryKey: ['clients', 'pending_approval'],
+    queryFn: () => api.get('/clients?onboarding_status=pending_approval'),
+    enabled: role === 'owner',
+  });
+
+  const { data: groups = [] } = useQuery<ClientGroup[]>({
+    queryKey: ['client-groups'],
+    queryFn: () => api.get('/client-groups'),
+  });
+  const groupById = Object.fromEntries(groups.map(g => [g.id, g.name]));
+  const groupFilterOptions = [
+    { value: 'all', label: 'All groups' },
+    ...groups.map(g => ({ value: g.id, label: `${g.name} (${g.client_count})` })),
+  ];
+
   const filtered = clients.filter(c => {
     if (statusFilter !== 'all' && c.status !== statusFilter) return false;
     if (priorityFilter !== 'all' && c.priority !== priorityFilter) return false;
     if (freqFilter !== 'all' && c.gst_frequency !== freqFilter) return false;
+    if (groupFilter !== 'all' && c.group_id !== groupFilter) return false;
     return true;
   });
 
@@ -583,14 +628,24 @@ export function ClientsPage() {
         subtitle={`${filtered.length} of ${clients.length} clients`}
         actions={<Button startIcon={<Plus />} onClick={() => setShowCreate(true)}>Add Client</Button>}
       />
+      <Separator />
 
-      <CmdBar>
-        <SearchField value={search} onChange={setSearch} placeholder="Search clients…" />
+      {role === 'owner' && pendingClients.length > 0 && (
+        <PendingBanner>
+          <Stack direction="row" align="center" gap={2}>
+            <ClipboardList />
+            <span>{pendingClients.length} client{pendingClients.length !== 1 ? 's' : ''} awaiting your approval</span>
+          </Stack>
+          <Button size="sm" onClick={() => setShowPending(true)}>Review</Button>
+        </PendingBanner>
+      )}
+
+      <AreaToolbar left={<SearchField value={search} onChange={setSearch} placeholder="Search clients…" />}>
         <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={CLIENT_STATUS_OPTIONS} />
         <FilterMenu label="Priority" value={priorityFilter} onChange={setPriorityFilter} options={PRIORITY_FILTER_OPTIONS} />
         <FilterMenu label="GST" value={freqFilter} onChange={setFreqFilter} options={GST_FREQ_FILTER_OPTIONS} />
-        <ToolbarSpacer />
-      </CmdBar>
+        {groups.length > 0 && <FilterMenu label="Group" value={groupFilter} onChange={setGroupFilter} options={groupFilterOptions} />}
+      </AreaToolbar>
 
       {isLoading ? (
         <Stack gap={3}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={120} />)}</Stack>
@@ -624,7 +679,10 @@ export function ClientsPage() {
                     </ClientIcon>
                     <div style={{ minWidth: 0 }}>
                       <ClientName>{client.name}</ClientName>
-                      <ClientSub>{CLIENT_TYPES[client.client_type]}</ClientSub>
+                      <ClientSub>
+                        {CLIENT_TYPES[client.client_type]}
+                        {client.group_id && groupById[client.group_id] && ` · ${groupById[client.group_id]}`}
+                      </ClientSub>
                     </div>
                   </Stack>
                   <Stack direction="row" gap={1} align="center">
@@ -664,6 +722,7 @@ export function ClientsPage() {
       )}
 
       <CreateClientDialog open={showCreate} onClose={() => setShowCreate(false)} />
+      <PendingApprovalDialog open={showPending} onClose={() => setShowPending(false)} clients={pendingClients} />
     </Shell>
   );
 }
@@ -725,10 +784,148 @@ function ComplianceCard({
   );
 }
 
+/* ── Group picker (select existing or create inline) ────────────────── */
+
+export function GroupPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const queryClient = useQueryClient();
+  const { data: groups = [] } = useQuery<ClientGroup[]>({
+    queryKey: ['client-groups'],
+    queryFn: () => api.get('/client-groups'),
+  });
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+
+  const createGroup = useMutation({
+    mutationFn: (name: string) => api.post<ClientGroup>('/client-groups', { name }),
+    onSuccess: (group) => {
+      queryClient.invalidateQueries({ queryKey: ['client-groups'] });
+      onChange(group.id);
+      setCreating(false);
+      setNewName('');
+    },
+  });
+
+  if (creating) {
+    return (
+      <Stack direction="row" gap={2}>
+        <Input
+          autoFocus
+          value={newName}
+          onChange={e => setNewName(e.target.value)}
+          placeholder="e.g. JP Group"
+          size="lg"
+        />
+        <Button
+          type="button"
+          disabled={!newName.trim() || createGroup.isPending}
+          loading={createGroup.isPending}
+          onClick={() => createGroup.mutate(newName.trim())}
+        >
+          Create
+        </Button>
+        <Button type="button" variant="outline" onClick={() => { setCreating(false); setNewName(''); }}>Cancel</Button>
+      </Stack>
+    );
+  }
+
+  return (
+    <Select
+      value={value}
+      onChange={v => (v === '__new__' ? setCreating(true) : onChange(v))}
+      options={[
+        { value: '', label: 'No group' },
+        ...groups.map(g => ({ value: g.id, label: g.name })),
+        { value: '__new__', label: '+ Create new group' },
+      ]}
+      placeholder="No group"
+      size="lg"
+    />
+  );
+}
+
+/* ── Pending Approval (Admin review queue) ──────────────────────────── */
+
+function PendingApprovalDialog({ open, onClose, clients }: { open: boolean; onClose: () => void; clients: Client[] }) {
+  const queryClient = useQueryClient();
+  const [reviewing, setReviewing] = useState<Client | null>(null);
+  const [billing, setBilling] = useState({ billing_amount: '', billing_frequency: 'monthly' });
+
+  const approve = useMutation({
+    mutationFn: (client: Client) => api.post(`/clients/${client.id}/approve`, {
+      billing_amount: billing.billing_amount ? parseFloat(billing.billing_amount) : null,
+      billing_frequency: billing.billing_amount ? billing.billing_frequency : null,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['clients'] });
+      setReviewing(null);
+      setBilling({ billing_amount: '', billing_frequency: 'monthly' });
+    },
+  });
+
+  const reject = useMutation({
+    mutationFn: (client: Client) => api.post(`/clients/${client.id}/reject`, {}),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['clients'] }),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={onClose} title="Clients Awaiting Approval" size="md">
+      {clients.length === 0 ? (
+        <EmptyState icon={<CheckCircle2 />} title="All caught up" description="No clients waiting for approval." />
+      ) : (
+        <Stack gap={3}>
+          {clients.map(c => (
+            <Card
+              key={c.id}
+              size="sm"
+              title={c.name}
+              subtitle={CLIENT_TYPES[c.client_type]}
+              action={reviewing?.id !== c.id && (
+                <Stack direction="row" gap={2}>
+                  <Button size="sm" variant="outline" onClick={() => reject.mutate(c)} loading={reject.isPending}>Reject</Button>
+                  <Button size="sm" onClick={() => setReviewing(c)}>Approve</Button>
+                </Stack>
+              )}
+            >
+              {reviewing?.id === c.id && (
+                <Stack gap={3}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                    <Stack gap={1}>
+                      <Label>Recurring Fee (₹)</Label>
+                      <Input type="number" min="0" value={billing.billing_amount} onChange={e => setBilling({ ...billing, billing_amount: e.target.value })} placeholder="e.g. 2000" />
+                    </Stack>
+                    <Stack gap={1}>
+                      <Label>Frequency</Label>
+                      <Select
+                        value={billing.billing_frequency}
+                        onChange={v => setBilling({ ...billing, billing_frequency: v })}
+                        options={[
+                          { value: 'monthly', label: 'Monthly' },
+                          { value: 'quarterly', label: 'Quarterly' },
+                          { value: 'annually', label: 'Annually' },
+                        ]}
+                      />
+                    </Stack>
+                  </div>
+                  <Stack direction="row" justify="end" gap={2}>
+                    <Button size="sm" variant="outline" onClick={() => setReviewing(null)}>Cancel</Button>
+                    <Button size="sm" loading={approve.isPending} onClick={() => approve.mutate(c)}>Confirm Approval</Button>
+                  </Stack>
+                </Stack>
+              )}
+            </Card>
+          ))}
+        </Stack>
+      )}
+    </Dialog>
+  );
+}
+
 /* ── Wizard dialog ──────────────────────────────────────────────────── */
 
 function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const queryClient = useQueryClient();
+  const { role } = useAuth();
+  const isOwner = role === 'owner';
   const [step, setStep] = useState(1);
   const [form, setForm] = useState(EMPTY_FORM);
   const [stepError, setStepError] = useState('');
@@ -810,6 +1007,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
       name: form.name.trim(),
       client_type: form.client_type,
       priority: form.priority,
+      group_id: form.group_id || null,
       pan: form.pan || null,
       gstin: form.gstin || null,
       cin: form.cin || null,
@@ -845,7 +1043,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
     (form.gst_applicable || !!form.gstin) && { label: 'GST',        tone: 'info'        as const },
     form.tds_applicable                   && { label: 'TDS',        tone: 'primary'     as const },
     form.roc_applicable                   && { label: 'ROC',        tone: 'warning'     as const },
-    form.itr_type                         && { label: form.itr_type, tone: 'success'    as const },
+    form.itr_type                         && { label: ITR_CATEGORY_LABEL[form.itr_type] ?? form.itr_type, tone: 'success' as const },
     form.audit_applicable                 && { label: 'Audit',      tone: 'destructive' as const },
   ].filter(Boolean) as { label: string; tone: 'info' | 'primary' | 'warning' | 'success' | 'destructive' }[];
 
@@ -908,6 +1106,10 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                   />
                 </Stack>
               </div>
+              <Stack gap={1}>
+                <Label>Group <ClientSub as="span">optional</ClientSub></Label>
+                <GroupPicker value={form.group_id} onChange={v => set('group_id', v)} />
+              </Stack>
               <Tip>
                 <Info />
                 <p>Priority determines reminder urgency and dashboard visibility. Set <strong>High</strong> for large or complex clients.</p>
@@ -1014,26 +1216,18 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
 
               <ComplianceCard
                 active={!!form.itr_type}
-                onClick={() => set('itr_type', form.itr_type ? '' : 'ITR-3')}
+                onClick={() => set('itr_type', form.itr_type ? '' : 'non_audited')}
                 icon={FileText}
                 title="Income Tax Return"
                 subtitle={!form.itr_type ? 'Annual ITR filing' : undefined}
               >
                 {form.itr_type && (
                   <Stack gap={1}>
-                    <Label style={{ fontSize: 11, color: 'var(--ledgr-muted)' }}>ITR Form Type</Label>
+                    <Label style={{ fontSize: 11, color: 'var(--ledgr-muted)' }}>ITR Category</Label>
                     <Select
                       value={form.itr_type}
                       onChange={v => set('itr_type', v)}
-                      options={[
-                        { value: 'ITR-1', label: 'ITR-1 — Sahaj (Salaried / single house property)' },
-                        { value: 'ITR-2', label: 'ITR-2 — Capital gains / multiple properties' },
-                        { value: 'ITR-3', label: 'ITR-3 — Business / Profession income' },
-                        { value: 'ITR-4', label: 'ITR-4 — Sugam (Presumptive taxation)' },
-                        { value: 'ITR-5', label: 'ITR-5 — Partnership / LLP / AOP / BOI' },
-                        { value: 'ITR-6', label: 'ITR-6 — Company (non-Section 11)' },
-                        { value: 'ITR-7', label: 'ITR-7 — Trusts / Section 8 companies' },
-                      ]}
+                      options={ITR_CATEGORY_OPTIONS}
                       size="sm"
                     />
                   </Stack>
@@ -1148,26 +1342,33 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
           {/* ── Step 6: Billing + Review ── */}
           {step === 6 && (
             <Stack gap={4}>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
-                <Stack gap={1}>
-                  <Label>Recurring Fee (₹) <ClientSub as="span">optional</ClientSub></Label>
-                  <Input type="number" min="0" value={form.billing_amount} onChange={e => set('billing_amount', e.target.value)} placeholder="e.g. 2000" size="lg" />
-                </Stack>
-                <Stack gap={1}>
-                  <Label>Billing Frequency</Label>
-                  <Select
-                    value={form.billing_frequency}
-                    onChange={v => set('billing_frequency', v)}
-                    options={[
-                      { value: 'monthly',   label: 'Monthly' },
-                      { value: 'quarterly', label: 'Quarterly' },
-                      { value: 'annually',  label: 'Annually' },
-                    ]}
-                    placeholder="Select frequency"
-                    size="lg"
-                  />
-                </Stack>
-              </div>
+              {isOwner ? (
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+                  <Stack gap={1}>
+                    <Label>Recurring Fee (₹) <ClientSub as="span">optional</ClientSub></Label>
+                    <Input type="number" min="0" value={form.billing_amount} onChange={e => set('billing_amount', e.target.value)} placeholder="e.g. 2000" size="lg" />
+                  </Stack>
+                  <Stack gap={1}>
+                    <Label>Billing Frequency</Label>
+                    <Select
+                      value={form.billing_frequency}
+                      onChange={v => set('billing_frequency', v)}
+                      options={[
+                        { value: 'monthly',   label: 'Monthly' },
+                        { value: 'quarterly', label: 'Quarterly' },
+                        { value: 'annually',  label: 'Annually' },
+                      ]}
+                      placeholder="Select frequency"
+                      size="lg"
+                    />
+                  </Stack>
+                </div>
+              ) : (
+                <Tip>
+                  <Info />
+                  <p>Billing is configured by your Admin CA. This client will be onboarded and sent for approval — your Admin will set the retainer and confirm it before it goes live.</p>
+                </Tip>
+              )}
               <Stack gap={1}>
                 <Label>Services Description <ClientSub as="span">invoice line item</ClientSub></Label>
                 <Input value={form.service_description} onChange={e => set('service_description', e.target.value)} placeholder="e.g. GST Filing, Book-keeping, ITR" size="lg" />

@@ -14,7 +14,7 @@
  *
  * Connection + credentials live in the global Settings page (Settings → WhatsApp).
  */
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
+import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import {
   MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
   MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
@@ -98,6 +99,8 @@ const TableHeader = styled.div`
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
   font-size: 11px; font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   letter-spacing: 0.06em; text-transform: uppercase; color: ${({ theme }) => theme.color.mutedForeground};
+
+  ${hideBelowSm}
 `;
 const TableRow = styled.div`
   display: grid; grid-template-columns: ${COLS}; gap: ${({ theme }) => theme.spacing[3]};
@@ -106,6 +109,8 @@ const TableRow = styled.div`
   border-top: 1px solid ${({ theme }) => theme.color.border};
   & > * { min-width: 0; }
   &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
+
+  ${hideBelowSm}
 `;
 const IconBubble = styled.div`
   width: 32px; height: 32px; border-radius: ${({ theme }) => theme.radii.md};
@@ -358,7 +363,8 @@ export function WhatsAppPage() {
                     <span /><span>Document</span><span>Client</span><span>Status</span><span>Size</span><span style={{ textAlign: 'right' }}>Actions</span>
                   </TableHeader>
                   {globalRows.map(d => (
-                    <TableRow key={d.id}>
+                    <Fragment key={d.id}>
+                    <TableRow>
                       <IconBubble><FileText /></IconBubble>
                       <div>
                         <CellText title={d.filename} style={{ fontWeight: 500 }}>{d.filename}</CellText>
@@ -377,6 +383,27 @@ export function WhatsAppPage() {
                         )}
                       </Actions>
                     </TableRow>
+
+                    {/* ── Mobile card (shown < sm) — same data + handlers ── */}
+                    <CollapsibleMobileCard
+                      leading={<IconBubble><FileText /></IconBubble>}
+                      title={d.filename}
+                      subtitle={`${d.client_name ?? 'Unmatched'} · ${new Date(d.created_at).toLocaleString('en-IN')}`}
+                      trailing={<Badge tone={STATUS_TONE[d.review_status] ?? 'neutral'} size="sm" dot>{d.review_status === 'pending' ? 'to review' : d.review_status}</Badge>}
+                    >
+                      <CardField label="Client">{d.client_name ?? 'Unmatched'}</CardField>
+                      <CardField label="Size">{sizeStr(d.size)}</CardField>
+                      <CardActions>
+                        <Button as="a" variant="outline" size="sm" href={`${API_BASE}/documents/${d.id}/download`} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink />}>View</Button>
+                        {d.review_status === 'pending' && (
+                          <>
+                            <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => accept.mutate(d.id)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
+                            <Button size="sm" variant="outline" startIcon={<X />} onClick={() => { setRejectDoc(d); setRejectReason(''); }} style={{ color: 'var(--ledgr-destructive)', borderColor: 'var(--ledgr-destructive)' }}>Reject</Button>
+                          </>
+                        )}
+                      </CardActions>
+                    </CollapsibleMobileCard>
+                    </Fragment>
                   ))}
                 </TableScroll>
               )}

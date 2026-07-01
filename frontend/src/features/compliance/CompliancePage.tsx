@@ -1,7 +1,7 @@
 /**
  * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
@@ -20,6 +20,7 @@ import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { SourceOfTruthHint } from '@/components/SourceOfTruthHint';
+import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
   COMPLIANCE_TYPE_OPTIONS,
@@ -271,6 +272,7 @@ const TableHeader = styled.div`
   color: ${({ theme }) => theme.color.mutedForeground};
   min-width: ${DEADLINE_MIN};
   ${cellReset}
+  ${hideBelowSm}
 `;
 
 const TableRow = styled.div`
@@ -286,6 +288,7 @@ const TableRow = styled.div`
   ${cellReset}
   &:first-child { border-top: none; }
   &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
+  ${hideBelowSm}
 `;
 
 /* Leading urgency tile — coloured anchor in the first column. */
@@ -538,25 +541,6 @@ const FormFull = styled.div`
   grid-column: 1 / -1;
 `;
 
-const AiAssistBox = styled.div`
-  background: ${({ theme }) => theme.color.muted};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.md};
-  padding: ${({ theme }) => theme.spacing[4]};
-`;
-
-const AiAssistLabel = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.fontSize.sm};
-  font-weight: 500;
-  color: ${({ theme }) => theme.color.foreground};
-`;
-
-const AiAssistHint = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.fontSize.xs};
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
 
 /* ── Page ───────────────────────────────────────────────────────────── */
 
@@ -624,7 +608,7 @@ export function CompliancePage() {
         title="Deadlines"
         subtitle="Statutory due dates, the tax calendar & government notices"
         actions={
-          <Stack direction="row" gap={2}>
+          <Stack direction="row" gap={2} wrap>
             <Button variant="outline" size="sm" startIcon={<ListChecks />} onClick={() => setTriageOpen(true)}>
               Triage{triageCount > 0 ? ` (${triageCount})` : ''}
             </Button>
@@ -792,31 +776,58 @@ export function CompliancePage() {
                   {sortedEvents.map((e) => {
                     const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
                     const due = dueParts(e.due_date, e.status);
+                    const statusBadge = (
+                      <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
+                        {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
+                      </Badge>
+                    );
                     return (
-                      <TableRow key={e.id}>
-                        <span><RowIcon $tone={iconTone}><RowI /></RowIcon></span>
-                        <FilingCell>
-                          <FilingTitle>{e.title}</FilingTitle>
-                          <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
-                        </FilingCell>
-                        <ClientCell>
-                          {e.client_id
-                            ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
-                            : <ClientPlain>{e.client_name}</ClientPlain>}
-                        </ClientCell>
-                        <span><TypeTag>{typeTag(e)}</TypeTag></span>
-                        <DueCell>
-                          <DueMain>{due.main}</DueMain>
-                          <DueRel $tone={due.relTone}>{due.rel}</DueRel>
-                        </DueCell>
-                        <StatusCell>
+                      <Fragment key={e.id}>
+                        <TableRow>
+                          <span><RowIcon $tone={iconTone}><RowI /></RowIcon></span>
+                          <FilingCell>
+                            <FilingTitle>{e.title}</FilingTitle>
+                            <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
+                          </FilingCell>
+                          <ClientCell>
+                            {e.client_id
+                              ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
+                              : <ClientPlain>{e.client_name}</ClientPlain>}
+                          </ClientCell>
+                          <span><TypeTag>{typeTag(e)}</TypeTag></span>
+                          <DueCell>
+                            <DueMain>{due.main}</DueMain>
+                            <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+                          </DueCell>
+                          <StatusCell>
+                            {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
+                            {statusBadge}
+                            <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
+                          </StatusCell>
+                        </TableRow>
+
+                        <CollapsibleMobileCard
+                          leading={<RowIcon $tone={iconTone}><RowI /></RowIcon>}
+                          title={e.title}
+                          subtitle={e.client_name}
+                          trailing={statusBadge}
+                        >
+                          <CardField label="Client">
+                            {e.client_id
+                              ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
+                              : <ClientPlain>{e.client_name}</ClientPlain>}
+                          </CardField>
+                          <CardField label="Type"><TypeTag>{typeTag(e)}</TypeTag></CardField>
+                          <CardField label="Due">
+                            <DueMain>{due.main}</DueMain>
+                            <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+                          </CardField>
                           {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
-                          <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
-                            {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
-                          </Badge>
-                          <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
-                        </StatusCell>
-                      </TableRow>
+                          <CardActions>
+                            <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
+                          </CardActions>
+                        </CollapsibleMobileCard>
+                      </Fragment>
                     );
                   })}
                 </TableWrap>
