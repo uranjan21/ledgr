@@ -4,35 +4,35 @@
 
 /* ── CSS custom properties (kept for recharts + any legacy third-party) ────── */
 :root {
-  --background:             #f5f4f1;
-  --foreground:             #0f1d1a;
-  --card:                   #ffffff;
-  --card-foreground:        #0f1d1a;
-  --primary:                #114b3f;
-  --primary-foreground:     #fdfbf4;
-  --secondary:              #e7e2d4;
-  --secondary-foreground:   #0f1d1a;
-  --muted:                  #e7e2d4;
-  --muted-foreground:       #5a6a63;
-  --accent:                 #e0c781;
-  --accent-foreground:      #3a2c08;
-  --destructive:            #b5532a;
-  --border:                 #d8d3c6;
-  --ring:                   #c8a449;
-  --radius:                 0.75rem;
-  --shadow-elevated:        0 24px 60px -28px rgba(12, 55, 46, 0.55);
+  --background: #f5f4f1;
+  --foreground: #0f1d1a;
+  --card: #ffffff;
+  --card-foreground: #0f1d1a;
+  --primary: #114b3f;
+  --primary-foreground: #fdfbf4;
+  --secondary: #e7e2d4;
+  --secondary-foreground: #0f1d1a;
+  --muted: #e7e2d4;
+  --muted-foreground: #5a6a63;
+  --accent: #e0c781;
+  --accent-foreground: #3a2c08;
+  --destructive: #b5532a;
+  --border: #d8d3c6;
+  --ring: #c8a449;
+  --radius: 0.75rem;
+  --shadow-elevated: 0 24px 60px -28px rgba(12, 55, 46, 0.55);
 
   /* ── Ledgr semantic aliases — used in inline styles across the app ── */
-  --ledgr-primary:          #114b3f;
-  --ledgr-accent:           #e0c781;
-  --ledgr-destructive:      #b5532a;
-  --ledgr-success:          #2d7a4f;
-  --ledgr-warning:          #b45309;
-  --ledgr-info:             #1d6fa5;
-  --ledgr-muted:            #e7e2d4;
+  --ledgr-primary: #114b3f;
+  --ledgr-accent: #e0c781;
+  --ledgr-destructive: #b5532a;
+  --ledgr-success: #2d7a4f;
+  --ledgr-warning: #b45309;
+  --ledgr-info: #1d6fa5;
+  --ledgr-muted: #e7e2d4;
   --ledgr-muted-foreground: #5a6a63;
-  --ledgr-border:           #d8d3c6;
-  --ledgr-sidebar-bg:       #0c1f1a;
+  --ledgr-border: #d8d3c6;
+  --ledgr-sidebar-bg: #0c1f1a;
 
   /* chart palette (recharts) */
   --chart-1: #114b3f;
@@ -57,10 +57,23 @@ html {
 }
 
 body {
-  font-family: 'Archivo', 'Geist Variable', system-ui, -apple-system, sans-serif;
+  font-family:
+    "Archivo",
+    "Geist Variable",
+    system-ui,
+    -apple-system,
+    sans-serif;
   background:
-    radial-gradient(ellipse 80% 60% at 90% -10%, rgba(200, 164, 73, 0.07), transparent 58%),
-    radial-gradient(ellipse 70% 50% at -10% 105%, rgba(61, 122, 95, 0.07), transparent 55%),
+    radial-gradient(
+      ellipse 80% 60% at 90% -10%,
+      rgba(200, 164, 73, 0.07),
+      transparent 58%
+    ),
+    radial-gradient(
+      ellipse 70% 50% at -10% 105%,
+      rgba(61, 122, 95, 0.07),
+      transparent 55%
+    ),
     #f5f4f1;
   color: #0f1d1a;
   min-height: 100dvh;
@@ -68,20 +81,32 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-h1, h2, h3, h4, h5, h6 {
-  font-family: 'Fraunces', Georgia, serif;
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-family: "Fraunces", Georgia, serif;
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
 
-h1 { line-height: 1.05; }
+h1 {
+  line-height: 1.05;
+}
 
-img, svg, video {
+img,
+svg,
+video {
   display: block;
   max-width: 100%;
 }
 
-button, input, select, textarea {
+button,
+input,
+select,
+textarea {
   font-family: inherit;
 }
 
@@ -123,8 +148,8 @@ button, input, select, textarea {
   font-size: 0.875rem;
   font-weight: 600;
   padding: 8px 16px;
-  border-radius: 8px;
-  box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+  border-radius: 5px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
   outline: 2px solid #c8a449;
   outline-offset: 2px;
 }

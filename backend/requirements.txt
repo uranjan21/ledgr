@@ -5,8 +5,10 @@ sqlmodel==0.0.24
 aiosqlite==0.21.0
 asyncpg==0.30.0          # async PostgreSQL driver — REQUIRED for production DB (ships manylinux wheels)
 SQLAlchemy==2.0.25
+greenlet==3.1.1          # required by SQLAlchemy async engine (greenlet_spawn)
 pydantic==2.11.4
 pydantic-settings==2.1.0
+email-validator==2.2.0   # required by pydantic EmailStr fields (auth schemas)
 PyJWT==2.10.1
 passlib==1.7.4
 bcrypt==3.2.2

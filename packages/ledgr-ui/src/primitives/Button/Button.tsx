@@ -77,48 +77,73 @@ const variantStyles = {
   primary: css`
     background: ${({ theme }) => theme.color.primary};
     color: ${({ theme }) => theme.color.primaryForeground};
-    border: 1px solid ${({ theme }) => theme.color.primary};
+    border: none;
+    box-shadow: ${({ theme }) => theme.shadow.clay};
     &:hover:not(:disabled) {
       background: ${({ theme }) => theme.color.primaryHover};
-      border-color: ${({ theme }) => theme.color.primaryHover};
+    }
+    &:active:not(:disabled) {
+      box-shadow: ${({ theme }) => theme.shadow.clayActive};
+      transform: translateY(1px);
     }
   `,
   secondary: css`
     background: ${({ theme }) => theme.color.muted};
     color: ${({ theme }) => theme.color.foreground};
-    border: 1px solid transparent;
+    border: none;
+    box-shadow: ${({ theme }) => theme.shadow.clay};
     &:hover:not(:disabled) {
       background: ${({ theme }) => theme.color.border};
+    }
+    &:active:not(:disabled) {
+      box-shadow: ${({ theme }) => theme.shadow.clayActive};
+      transform: translateY(1px);
     }
   `,
   outline: css`
     background: transparent;
     color: ${({ theme }) => theme.color.foreground};
     border: 1px solid ${({ theme }) => theme.color.border};
+    box-shadow: ${({ theme }) => theme.shadow.claySunken};
     &:hover:not(:disabled) {
       background: ${({ theme }) => theme.color.muted};
+      border-color: ${({ theme }) => theme.color.input};
+    }
+    &:active:not(:disabled) {
+      box-shadow: ${({ theme }) => theme.shadow.clayActive};
+      transform: translateY(1px);
     }
   `,
   ghost: css`
     background: transparent;
     color: ${({ theme }) => theme.color.foreground};
-    border: 1px solid transparent;
+    border: none;
+    box-shadow: none;
     &:hover:not(:disabled) {
       background: ${({ theme }) => theme.color.muted};
+    }
+    &:active:not(:disabled) {
+      box-shadow: ${({ theme }) => theme.shadow.clayActive};
+      transform: translateY(1px);
     }
   `,
   destructive: css`
     background: ${({ theme }) => theme.color.destructive};
     color: ${({ theme }) => theme.color.destructiveForeground};
-    border: 1px solid ${({ theme }) => theme.color.destructive};
+    border: none;
+    box-shadow: ${({ theme }) => theme.shadow.clay};
     &:hover:not(:disabled) {
       filter: brightness(0.92);
+    }
+    &:active:not(:disabled) {
+      box-shadow: ${({ theme }) => theme.shadow.clayActive};
+      transform: translateY(1px);
     }
   `,
   link: css`
     background: transparent;
     color: ${({ theme }) => theme.color.primary};
-    border: 1px solid transparent;
+    border: none;
     padding: 0;
     height: auto;
     &:hover:not(:disabled) {

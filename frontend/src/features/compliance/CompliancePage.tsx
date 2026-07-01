@@ -1,7 +1,7 @@
 /**
  * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
@@ -11,15 +11,16 @@ import {
   Select, Tabs, TabsList, TabsTrigger, TabsContent,
   Dialog,
   PageHeader, EmptyState, Skeleton, Stack,
-  Badge, DatePicker,
+  Badge, DatePicker, toast,
 } from '@ledgr/ui';
-import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks } from 'lucide-react';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks, Sparkles } from 'lucide-react';
 import { api } from '@/api/client';
 import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
 import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { SourceOfTruthHint } from '@/components/SourceOfTruthHint';
+import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
   COMPLIANCE_TYPE_OPTIONS,
@@ -271,6 +272,7 @@ const TableHeader = styled.div`
   color: ${({ theme }) => theme.color.mutedForeground};
   min-width: ${DEADLINE_MIN};
   ${cellReset}
+  ${hideBelowSm}
 `;
 
 const TableRow = styled.div`
@@ -286,6 +288,7 @@ const TableRow = styled.div`
   ${cellReset}
   &:first-child { border-top: none; }
   &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
+  ${hideBelowSm}
 `;
 
 /* Leading urgency tile — coloured anchor in the first column. */
@@ -538,6 +541,7 @@ const FormFull = styled.div`
   grid-column: 1 / -1;
 `;
 
+
 /* ── Page ───────────────────────────────────────────────────────────── */
 
 export function CompliancePage() {
@@ -604,7 +608,7 @@ export function CompliancePage() {
         title="Deadlines"
         subtitle="Statutory due dates, the tax calendar & government notices"
         actions={
-          <Stack direction="row" gap={2}>
+          <Stack direction="row" gap={2} wrap>
             <Button variant="outline" size="sm" startIcon={<ListChecks />} onClick={() => setTriageOpen(true)}>
               Triage{triageCount > 0 ? ` (${triageCount})` : ''}
             </Button>
@@ -772,31 +776,58 @@ export function CompliancePage() {
                   {sortedEvents.map((e) => {
                     const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
                     const due = dueParts(e.due_date, e.status);
+                    const statusBadge = (
+                      <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
+                        {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
+                      </Badge>
+                    );
                     return (
-                      <TableRow key={e.id}>
-                        <span><RowIcon $tone={iconTone}><RowI /></RowIcon></span>
-                        <FilingCell>
-                          <FilingTitle>{e.title}</FilingTitle>
-                          <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
-                        </FilingCell>
-                        <ClientCell>
-                          {e.client_id
-                            ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
-                            : <ClientPlain>{e.client_name}</ClientPlain>}
-                        </ClientCell>
-                        <span><TypeTag>{typeTag(e)}</TypeTag></span>
-                        <DueCell>
-                          <DueMain>{due.main}</DueMain>
-                          <DueRel $tone={due.relTone}>{due.rel}</DueRel>
-                        </DueCell>
-                        <StatusCell>
+                      <Fragment key={e.id}>
+                        <TableRow>
+                          <span><RowIcon $tone={iconTone}><RowI /></RowIcon></span>
+                          <FilingCell>
+                            <FilingTitle>{e.title}</FilingTitle>
+                            <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
+                          </FilingCell>
+                          <ClientCell>
+                            {e.client_id
+                              ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
+                              : <ClientPlain>{e.client_name}</ClientPlain>}
+                          </ClientCell>
+                          <span><TypeTag>{typeTag(e)}</TypeTag></span>
+                          <DueCell>
+                            <DueMain>{due.main}</DueMain>
+                            <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+                          </DueCell>
+                          <StatusCell>
+                            {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
+                            {statusBadge}
+                            <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
+                          </StatusCell>
+                        </TableRow>
+
+                        <CollapsibleMobileCard
+                          leading={<RowIcon $tone={iconTone}><RowI /></RowIcon>}
+                          title={e.title}
+                          subtitle={e.client_name}
+                          trailing={statusBadge}
+                        >
+                          <CardField label="Client">
+                            {e.client_id
+                              ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
+                              : <ClientPlain>{e.client_name}</ClientPlain>}
+                          </CardField>
+                          <CardField label="Type"><TypeTag>{typeTag(e)}</TypeTag></CardField>
+                          <CardField label="Due">
+                            <DueMain>{due.main}</DueMain>
+                            <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+                          </CardField>
                           {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
-                          <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
-                            {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
-                          </Badge>
-                          <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
-                        </StatusCell>
-                      </TableRow>
+                          <CardActions>
+                            <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
+                          </CardActions>
+                        </CollapsibleMobileCard>
+                      </Fragment>
                     );
                   })}
                 </TableWrap>
@@ -966,12 +997,61 @@ function AddNoticeDialog({ open, onClose, onSaved }: { open: boolean; onClose: (
     onSuccess: onSaved,
   });
 
+  // Optional AI shortcut: paste the notice text and let AI prefill the form.
+  const [rawText, setRawText] = useState('');
+  const parseMutation = useMutation({
+    mutationFn: () => api.post<{
+      notice_type: string; authority: string; reference_no: string | null;
+      response_due: string | null; subject: string; summary: string;
+    }>('/compliance/notices/parse', { raw_text: rawText, client_id: form.client_id || undefined }),
+    onSuccess: (d) => {
+      setForm(f => ({
+        ...f,
+        notice_type: NOTICE_TYPES.includes(d.notice_type) ? d.notice_type : f.notice_type,
+        authority: d.authority || f.authority,
+        reference_no: d.reference_no || f.reference_no,
+        response_due: d.response_due || f.response_due,
+        subject: d.subject || f.subject,
+        notes: d.summary || f.notes,
+      }));
+      toast.success('Notice parsed — review the details below');
+    },
+    onError: (e: unknown) => toast.error((e as Error)?.message || 'Could not parse notice'),
+  });
+
   const set = (k: keyof typeof form, v: string) => setForm(f => ({ ...f, [k]: v }));
 
   return (
     <Dialog open={open} onOpenChange={onClose} title="Log Government Notice" size="md">
       <form onSubmit={e => { e.preventDefault(); mutation.mutate(form); }}>
         <Stack gap={4}>
+          <div style={{
+            border: '1px dashed var(--ledgr-border)', background: 'var(--ledgr-muted)',
+            borderRadius: 10, padding: 12, display: 'flex', flexDirection: 'column', gap: 8,
+          }}>
+            <span style={{ fontSize: 12, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <Sparkles size={13} /> Paste the notice &amp; let AI fill the form (optional)
+            </span>
+            <Textarea
+              value={rawText}
+              onChange={e => setRawText(e.target.value)}
+              placeholder="Paste the notice contents here…"
+              rows={4}
+            />
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
+                Uses AI · review everything before saving.
+              </span>
+              <Button
+                type="button" variant="outline" size="sm" startIcon={<Sparkles size={14} />}
+                disabled={!rawText.trim()} loading={parseMutation.isPending}
+                onClick={() => parseMutation.mutate()}
+              >
+                Parse with AI
+              </Button>
+            </div>
+          </div>
+
           <FormGrid>
             <FormFull>
               <Stack gap={1}>

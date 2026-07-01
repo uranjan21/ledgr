@@ -9,6 +9,7 @@ from app.core.security import hash_password
 from app.models.audit_log import AuditLog
 from app.models.automation_rule import AutomationRule
 from app.models.client import Client
+from app.models.client_credential import ClientCredential
 from app.models.communication_log import CommunicationLog
 from app.models.compliance import ComplianceProfile
 from app.models.cycle_document_link import CycleDocumentLink
@@ -152,8 +153,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "high",
             "preferred_communication_channel": "whatsapp", "communication_notes": "Responds quickly on WhatsApp. Best time: 10 AM - 1 PM.",
             "billing_amount": 3000, "billing_frequency": "monthly",
-            "portal_username": "sharma_gst_user", "portal_password_hint": "TraderName+Year",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": False, "itr_type": "ITR-3", "roc_applicable": False, "audit_applicable": False},
+            "portal_credential": {"username": "sharma_gst_user", "password": "TraderName+2026"},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": False, "itr_type": "non_audited", "roc_applicable": False, "audit_applicable": False},
         },
         {
             "name": "Gupta Technologies Pvt Ltd", "client_type": "pvt_ltd",
@@ -162,8 +163,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "high",
             "preferred_communication_channel": "email", "communication_notes": "Large client. CC accounts@guptatech.in on all mails. CA handles directly.",
             "billing_amount": 15000, "billing_frequency": "monthly",
-            "portal_username": "gupta_gst", "portal_password_hint": "Company+FY",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "ITR-6", "roc_applicable": True, "audit_applicable": True},
+            "portal_credential": {"username": "gupta_gst", "password": "GuptaTech+FY26"},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "audited", "roc_applicable": True, "audit_applicable": True},
         },
         {
             "name": "Patel & Sons LLP", "client_type": "llp",
@@ -172,7 +173,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "medium",
             "preferred_communication_channel": "whatsapp",
             "billing_amount": 8000, "billing_frequency": "monthly",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "ITR-5", "roc_applicable": True, "audit_applicable": True},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "audited", "roc_applicable": True, "audit_applicable": True},
         },
         {
             "name": "Ananya Singh", "client_type": "individual",
@@ -181,7 +182,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": None, "priority": "low",
             "preferred_communication_channel": "whatsapp",
             "billing_amount": 2500, "billing_frequency": "annually",
-            "cp": {"gst_applicable": False, "tds_applicable": False, "itr_type": "ITR-1", "roc_applicable": False, "audit_applicable": False},
+            "cp": {"gst_applicable": False, "tds_applicable": False, "itr_type": "salaried", "roc_applicable": False, "audit_applicable": False},
         },
         {
             "name": "Krishna Enterprises", "client_type": "partnership",
@@ -190,7 +191,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "quarterly", "priority": "medium",
             "preferred_communication_channel": "whatsapp",
             "billing_amount": 5000, "billing_frequency": "quarterly",
-            "cp": {"gst_applicable": True, "gst_scheme": "composition", "tds_applicable": True, "itr_type": "ITR-5", "roc_applicable": False, "audit_applicable": False},
+            "cp": {"gst_applicable": True, "gst_scheme": "composition", "tds_applicable": True, "itr_type": "non_audited", "roc_applicable": False, "audit_applicable": False},
         },
         {
             "name": "Lakshmi Trust", "client_type": "trust",
@@ -199,7 +200,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": None, "priority": "medium",
             "preferred_communication_channel": "email", "communication_notes": "Trustee Mr. Ramesh prefers formal email communication.",
             "billing_amount": 10000, "billing_frequency": "annually",
-            "cp": {"gst_applicable": False, "tds_applicable": True, "itr_type": "ITR-7", "roc_applicable": False, "audit_applicable": True},
+            "cp": {"gst_applicable": False, "tds_applicable": True, "itr_type": "audited", "roc_applicable": False, "audit_applicable": True},
         },
         {
             "name": "Ravi Constructions Pvt Ltd", "client_type": "pvt_ltd",
@@ -208,8 +209,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "high",
             "preferred_communication_channel": "phone", "communication_notes": "Owner prefers phone calls. Always call before 6 PM.",
             "billing_amount": 12000, "billing_frequency": "monthly",
-            "portal_username": "ravi_const_gst", "portal_password_hint": "RaviConst2019",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "ITR-6", "roc_applicable": True, "audit_applicable": True},
+            "portal_credential": {"username": "ravi_const_gst", "password": "RaviConst2026"},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "audited", "roc_applicable": True, "audit_applicable": True},
         },
         {
             "name": "Meera Boutique", "client_type": "proprietorship",
@@ -218,7 +219,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "quarterly", "priority": "low",
             "preferred_communication_channel": "whatsapp",
             "billing_amount": 2000, "billing_frequency": "quarterly",
-            "cp": {"gst_applicable": True, "gst_scheme": "qrmp", "tds_applicable": False, "itr_type": "ITR-3", "roc_applicable": False, "audit_applicable": False},
+            "cp": {"gst_applicable": True, "gst_scheme": "qrmp", "tds_applicable": False, "itr_type": "non_audited", "roc_applicable": False, "audit_applicable": False},
         },
         {
             "name": "Sunrise Pharma Ltd", "client_type": "pvt_ltd",
@@ -227,8 +228,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "high",
             "preferred_communication_channel": "email", "communication_notes": "CFO Mr. Desai handles all tax matters. CC cfo@sunrisepharma.in",
             "billing_amount": 20000, "billing_frequency": "monthly",
-            "portal_username": "sunrise_gst_main", "portal_password_hint": "Pharma+CIN",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "ITR-6", "roc_applicable": True, "audit_applicable": True},
+            "portal_credential": {"username": "sunrise_gst_main", "password": "SunrisePharma+2026"},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "audited", "roc_applicable": True, "audit_applicable": True},
         },
         {
             "name": "Deepak Jewellers", "client_type": "proprietorship",
@@ -237,7 +238,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "medium",
             "preferred_communication_channel": "whatsapp", "communication_notes": "Slow to respond. Often needs 2-3 follow-ups.",
             "billing_amount": 4000, "billing_frequency": "monthly",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": False, "itr_type": "ITR-3", "roc_applicable": False, "audit_applicable": False},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": False, "itr_type": "non_audited", "roc_applicable": False, "audit_applicable": False},
         },
         {
             "name": "Neha Agarwal", "client_type": "individual",
@@ -246,7 +247,7 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": None, "priority": "low",
             "preferred_communication_channel": "whatsapp",
             "billing_amount": 3000, "billing_frequency": "annually",
-            "cp": {"gst_applicable": False, "tds_applicable": False, "itr_type": "ITR-2", "roc_applicable": False, "audit_applicable": False},
+            "cp": {"gst_applicable": False, "tds_applicable": False, "itr_type": "non_audited", "roc_applicable": False, "audit_applicable": False},
         },
         {
             "name": "TechnoServe Solutions", "client_type": "pvt_ltd",
@@ -255,13 +256,14 @@ async def seed_demo_data(session: AsyncSession) -> dict:
             "gst_frequency": "monthly", "priority": "medium",
             "preferred_communication_channel": "whatsapp",
             "billing_amount": 7000, "billing_frequency": "monthly",
-            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "ITR-6", "roc_applicable": True, "audit_applicable": False},
+            "cp": {"gst_applicable": True, "gst_scheme": "regular", "tds_applicable": True, "itr_type": "audited", "roc_applicable": True, "audit_applicable": False},
         },
     ]
 
     client_objs: list[Client] = []
     for i, cd in enumerate(clients_data):
         cp_data = cd.pop("cp")
+        portal_credential = cd.pop("portal_credential", None)
         assigned = owner.id if i % 3 == 0 else (staff1.id if i % 3 == 1 else staff2.id)
         client = Client(
             firm_id=firm.id, status="active",
@@ -275,6 +277,14 @@ async def seed_demo_data(session: AsyncSession) -> dict:
 
         cp = ComplianceProfile(client_id=client.id, **cp_data)
         session.add(cp)
+
+        if portal_credential:
+            from app.core.crypto import encrypt_secret
+            session.add(ClientCredential(
+                firm_id=firm.id, client_id=client.id, label="GST Portal",
+                username=portal_credential["username"],
+                password_encrypted=encrypt_secret(portal_credential["password"]),
+            ))
 
         timeline = TimelineEntry(firm_id=firm.id, client_id=client.id, entry_type="system", summary=f"Client '{client.name}' onboarded")
         session.add(timeline)

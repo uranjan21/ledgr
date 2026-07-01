@@ -20,6 +20,16 @@ router = APIRouter(prefix="/tasks", tags=["tasks"])
 _MAX_TASKS = 500  # hard cap — prevents full-table reads on large firms
 
 
+async def _enrich_task(session: AsyncSession, task: Task) -> TaskRead:
+    client_name = None
+    if task.client_id:
+        client_name = await session.scalar(select(Client.name).where(Client.id == task.client_id))
+    project_name = None
+    if task.project_id:
+        project_name = await session.scalar(select(Project.name).where(Project.id == task.project_id))
+    return TaskRead(**task.model_dump(), client_name=client_name, project_name=project_name)
+
+
 async def _verify_assignees_in_firm(session: AsyncSession, firm_id: UUID, ids: list) -> None:
     """Reject any assignee id that isn't a user in this firm (cross-firm assign guard)."""
     wanted = {str(i) for i in ids if i}

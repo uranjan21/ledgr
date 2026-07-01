@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────
-#  run.sh — Start ledgr (backend + frontend) from a clean slate
+#  run.sh — Start ledgr (database + backend + frontend) from a
+#           clean slate. Detects DB type from backend/.env:
+#             - sqlite (local dev): file-based, no server needed
+#             - postgres (prod-like): spins up via `docker compose up db`
 #  Usage: ./run.sh
 # ─────────────────────────────────────────────────────────────
 
@@ -65,6 +68,54 @@ if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
   ok "Frontend dependencies installed"
 else
   ok "Frontend dependencies present"
+fi
+
+# ── 3.5 Start the database ───────────────────────────────────
+log "Checking database..."
+ENV_FILE="$BACKEND_DIR/.env"
+DB_URL=""
+[ -f "$ENV_FILE" ] && DB_URL=$(grep -E '^DATABASE_URL=' "$ENV_FILE" | head -1 | cut -d'=' -f2-)
+
+DB_KIND="sqlite"
+case "$DB_URL" in
+  postgres*|*postgresql*) DB_KIND="postgres" ;;
+  sqlite*|"")             DB_KIND="sqlite" ;;
+esac
+
+if [ "$DB_KIND" = "postgres" ]; then
+  if ! command -v docker >/dev/null 2>&1; then
+    err "DATABASE_URL points to Postgres but Docker isn't installed/available."
+    echo -e "${YELLOW}  Install Docker Desktop, or switch DATABASE_URL back to sqlite for local dev.${RESET}"
+    exit 1
+  fi
+  log "Starting Postgres container (docker compose)..."
+  (cd "$ROOT_DIR" && docker compose up -d db) >/tmp/ledgr_db.log 2>&1
+
+  DB_READY=0
+  for i in $(seq 1 30); do
+    sleep 1
+    HEALTH=$(docker inspect --format='{{.State.Health.Status}}' "$(cd "$ROOT_DIR" && docker compose ps -q db)" 2>/dev/null || echo "")
+    if [ "$HEALTH" = "healthy" ]; then
+      DB_READY=1
+      break
+    fi
+  done
+
+  if [ $DB_READY -eq 1 ]; then
+    ok "Postgres is UP (container healthy)"
+  else
+    err "Postgres failed to become healthy. Log:"
+    tail -20 /tmp/ledgr_db.log
+    exit 1
+  fi
+else
+  # SQLite is file-based — no server process to start, just make sure the
+  # path is writable so the backend can create the .db file on boot.
+  DB_PATH=$(echo "$DB_URL" | sed -E 's#sqlite\+aiosqlite:///##')
+  [ -z "$DB_PATH" ] && DB_PATH="./cadesk.db"
+  DB_DIR=$(dirname "$BACKEND_DIR/$DB_PATH")
+  mkdir -p "$DB_DIR" 2>/dev/null || true
+  ok "Database is SQLite (file-based — no server needed) → $DB_PATH"
 fi
 
 # ── 4. Start backend ─────────────────────────────────────────
@@ -135,6 +186,11 @@ fi
 echo ""
 echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 echo -e "  ${GREEN}${BOLD}🚀 ledgr is running!${RESET}"
+if [ "$DB_KIND" = "postgres" ]; then
+  echo -e "  Database → ${CYAN}Postgres (docker container, healthy)${RESET}"
+else
+  echo -e "  Database → ${CYAN}SQLite ($DB_PATH)${RESET}"
+fi
 echo -e "  Backend  → ${CYAN}http://localhost:8000${RESET}"
 echo -e "  Frontend → ${CYAN}http://localhost:5173${RESET}"
 echo -e "  API Docs → ${CYAN}http://localhost:8000/docs${RESET}"
@@ -148,8 +204,13 @@ cleanup() {
   log "Shutting down..."
   kill_port 8000
   kill_port 5173
+  if [ "$DB_KIND" = "postgres" ]; then
+    log "Stopping Postgres container..."
+    (cd "$ROOT_DIR" && docker compose stop db) >/dev/null 2>&1 || true
+    ok "Postgres stopped"
+  fi
   rm -f /tmp/ledgr_backend.pid /tmp/ledgr_frontend.pid \
-         /tmp/ledgr_backend.log /tmp/ledgr_frontend.log
+         /tmp/ledgr_backend.log /tmp/ledgr_frontend.log /tmp/ledgr_db.log
   ok "All stopped. Goodbye!"
   exit 0
 }

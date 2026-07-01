@@ -11,6 +11,8 @@ from app.core.deps import get_firm_id
 from app.models.gst_filing import GSTFilingCycle
 from app.services.deadline_triage import build_deadline_triage
 from app.services.filing_agent import build_filing_ready
+from app.services.payment_recovery import build_payment_recovery
+from app.services.reconciliation import build_reconciliation
 from app.services.reminder_agent import build_reminder_suggestions
 from app.services.risk_watchdog import build_risk_flags
 
@@ -71,6 +73,24 @@ async def deadline_triage(
 ):
     """Risk-ranked upcoming/overdue deadlines with load-balanced staff suggestions (zero AI)."""
     return await build_deadline_triage(firm_id, session)
+
+
+@router.get("/payment-recovery")
+async def payment_recovery(
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Aged outstanding receivables per client with a ready-to-send recovery message (zero AI)."""
+    return await build_payment_recovery(firm_id, session)
+
+
+@router.get("/reconciliation")
+async def reconciliation(
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    """Per-client GST sales↔purchase reconciliation with integrity flags (zero AI)."""
+    return await build_reconciliation(firm_id, session)
 
 
 @router.post("/reminder-suggestions/mark-sent")

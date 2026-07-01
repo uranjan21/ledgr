@@ -3,6 +3,7 @@
  * Kanban + Table + Backlog + Templates views, detail panel, create dialog.
  */
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
@@ -20,7 +21,7 @@ import {
 import {
   Plus, AlertTriangle, Sparkles, GripVertical, LayoutGrid, List,
   Calendar, User2, Tag, Check, CheckSquare,
-  LayoutTemplate, RefreshCw, Clock, ChevronRight,
+  LayoutTemplate, RefreshCw, Clock, ChevronRight, Receipt as ReceiptIcon,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import { RECURRENCE_OPTIONS } from '@/lib/selectIcons';
@@ -151,7 +152,7 @@ const PRIORITIES = [
 
 const COMPLIANCE_TONE: Record<string, 'warning' | 'info' | 'success' | 'primary' | 'accent' | 'destructive' | 'neutral'> = {
   GST: 'warning', TDS: 'info', ITR: 'success', ROC: 'primary', Audit: 'accent',
-  'PF/ESI': 'destructive', General: 'neutral',
+  'PF/ESI': 'destructive', General: 'neutral', Adhoc: 'accent',
 };
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
@@ -627,7 +628,9 @@ function TaskCard({
               <Check style={{ width: 10, height: 10 }} />{doneItems}/{totalItems}
             </span>
           )}
-          {visibleTags.map((tag: string) => <TagChip key={tag}>{tag}</TagChip>)}
+          {visibleTags.map((tag: string) => tag === 'adhoc'
+            ? <Badge key={tag} tone="accent" size="sm">Ad-hoc</Badge>
+            : <TagChip key={tag}>{tag}</TagChip>)}
           {extraTags > 0 && <span style={{ fontSize: 10, color: 'var(--ledgr-muted)' }}>+{extraTags}</span>}
         </TaskMetaRow>
 
@@ -654,6 +657,7 @@ function TaskDetailPanel({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
   const { role: currentUserRole } = useAuth();
   const [form, setForm] = useState({ ...task });
 
@@ -755,6 +759,16 @@ function TaskDetailPanel({
             size="sm"
           />
         </Stack>
+
+        {form.client_id && form.is_billable && !form.billed_invoice_id && (
+          <Button
+            variant="outline"
+            startIcon={<ReceiptIcon />}
+            onClick={() => navigate(`/billing?client=${form.client_id}&title=${encodeURIComponent(form.title)}`)}
+          >
+            Bill Client for This Task
+          </Button>
+        )}
 
         <Separator />
 
@@ -1235,6 +1249,7 @@ function CreateTaskDialog({
     assignee_ids: [] as string[],
     is_recurring: false,
     recurrence_period: 'monthly',
+    is_adhoc: false,
     checklist: prefill?.checklist_items || [] as Array<{ text: string; done: boolean }>,
     tags: prefill?.tags || [] as string[],
   });
@@ -1265,7 +1280,7 @@ function CreateTaskDialog({
       is_recurring: data.is_recurring,
       recurrence_period: data.is_recurring ? data.recurrence_period : null,
       checklist: data.checklist,
-      tags: data.tags,
+      tags: data.is_adhoc && !data.tags.includes('adhoc') ? [...data.tags, 'adhoc'] : data.tags,
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['tasks'] });
@@ -1274,7 +1289,7 @@ function CreateTaskDialog({
       setForm({
         title: '', description: '', priority: 'med', due_date: '',
         client_id: '', project_id: '', assignee_ids: [],
-        is_recurring: false, recurrence_period: 'monthly',
+        is_recurring: false, recurrence_period: 'monthly', is_adhoc: false,
         checklist: [], tags: [],
       });
     },
@@ -1365,6 +1380,25 @@ function CreateTaskDialog({
                   A new task will be auto-created when this one is marked Done.
                 </p>
               </Stack>
+            )}
+          </RecurringBlock>
+
+          <RecurringBlock>
+            <Stack direction="row" justify="between" align="center">
+              <Stack direction="row" align="center" gap={2}>
+                <Sparkles style={{ width: 14, height: 14, color: 'var(--ledgr-accent)' }} />
+                <Label style={{ fontSize: 11, fontWeight: 500, cursor: 'pointer' }}>Ad-hoc Task</Label>
+              </Stack>
+              <Switch
+                checked={form.is_adhoc}
+                onChange={(e) => setForm(p => ({ ...p, is_adhoc: e.target.checked }))}
+                size="sm"
+              />
+            </Stack>
+            {form.is_adhoc && (
+              <p style={{ margin: 0, fontSize: 10, color: 'var(--ledgr-muted)' }}>
+                A one-off request outside the regular compliance calendar — tagged "Ad-hoc" so it's easy to spot and bill separately.
+              </p>
             )}
           </RecurringBlock>
 

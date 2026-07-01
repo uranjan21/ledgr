@@ -29,6 +29,20 @@ export const CmdBar = styled.div`
   @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
     flex-wrap: nowrap;
   }
+
+  /* On mobile the toolbar becomes a single horizontally-scrolling strip so all
+     filters are visible without wrapping to multiple rows. This is the standard
+     mobile pattern (e.g. Linear, Notion filters). Invisible scrollbar keeps it clean. */
+  @media (max-width: 639px) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+    /* Fade the right edge to hint at more content off-screen */
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 24px), transparent 100%);
+    mask-image:         linear-gradient(to right, black calc(100% - 24px), transparent 100%);
+  }
 `;
 
 export const ToolbarSpacer = styled.div`
@@ -46,6 +60,13 @@ const SearchWrap = styled.div`
   flex: 1 1 160px;
   min-width: 140px;
   max-width: 340px;
+
+  /* Fixed compact width in the horizontal-scroll strip on mobile */
+  @media (max-width: 639px) {
+    flex: 0 0 160px;
+    min-width: 160px;
+    max-width: 160px;
+  }
 `;
 
 const SearchIcon = styled(Search)`

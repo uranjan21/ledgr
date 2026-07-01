@@ -2,6 +2,7 @@
  * BillingPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
 import React, { useState, useMemo, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
@@ -24,12 +25,16 @@ import {
   TrendingUp, Send, CheckCircle2, Clock, ArrowUpDown,
   Calendar, AlertCircle, CircleDollarSign, ReceiptText, Repeat, Eye,
   MoreHorizontal, CreditCard, Ban, Download, MessageSquare,
-  Search, ChevronDown, ChevronRight, Pencil,
+  Search, ChevronDown, ChevronRight, Pencil, IndianRupee,
+  XCircle, ShieldCheck as ShieldCheckIcon, ThumbsUp, ThumbsDown,
 } from 'lucide-react';
+import { useAuth } from '@/lib/auth';
 import { api } from '@/api/client';
-import { openWhatsApp } from '@/lib/format';
+import { openWhatsApp, daysUntil } from '@/lib/format';
+import { PaymentRecoveryDialog } from '@/features/agents/PaymentRecoveryDialog';
 import { INVOICE_STATUS_OPTIONS, BILLING_FREQ_OPTIONS } from '@/lib/selectIcons';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
+import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import {
   MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
   MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
@@ -43,12 +48,14 @@ import { InvoiceReceipt } from './InvoiceReceipt';
 type SortField = 'date' | 'amount' | 'status' | 'client';
 type SortDir = 'asc' | 'desc';
 
-const STATUS_TONE: Record<string, 'neutral' | 'info' | 'success' | 'destructive'> = {
-  draft: 'neutral', sent: 'info', paid: 'success', overdue: 'destructive',
+const STATUS_TONE: Record<string, 'neutral' | 'info' | 'success' | 'destructive' | 'warning' | 'primary'> = {
+  draft: 'neutral', pending_approval: 'warning', approved: 'primary', rejected: 'destructive',
+  sent: 'info', paid: 'success', overdue: 'destructive',
 };
 
 const STATUS_ICONS: Record<string, React.ElementType> = {
-  draft: FileText, sent: Send, paid: CheckCircle2, overdue: AlertCircle,
+  draft: FileText, pending_approval: Clock, approved: ShieldCheckIcon, rejected: XCircle,
+  sent: Send, paid: CheckCircle2, overdue: AlertCircle,
 };
 
 const FREQ_TONE: Record<string, 'info' | 'primary' | 'warning'> = {
@@ -148,6 +155,8 @@ const TableHeader = styled.div<{ $cols: string }>`
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: ${({ theme }) => theme.color.mutedForeground};
+
+  ${hideBelowSm}
 `;
 
 const TableRow = styled.div<{ $cols: string; $faded?: boolean }>`
@@ -161,6 +170,8 @@ const TableRow = styled.div<{ $cols: string; $faded?: boolean }>`
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
   &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
+
+  ${hideBelowSm}
 `;
 
 /* Horizontal scroll wrapper so multi-column tables stay readable on mobile
@@ -175,7 +186,7 @@ const TableMin = styled.div<{ $min: number }>`
   min-width: ${({ $min }) => $min}px;
 `;
 
-const StatusIconBox = styled.div<{ $tone: 'neutral' | 'info' | 'success' | 'destructive' }>`
+const StatusIconBox = styled.div<{ $tone: 'neutral' | 'info' | 'success' | 'destructive' | 'primary' | 'warning' }>`
   width: 32px;
   height: 32px;
   border-radius: ${({ theme }) => theme.radii.md};
@@ -188,12 +199,16 @@ const StatusIconBox = styled.div<{ $tone: 'neutral' | 'info' | 'success' | 'dest
     info:        theme.color.info + '15',
     success:     theme.color.success + '15',
     destructive: theme.color.destructive + '15',
+    primary:     theme.color.primary + '15',
+    warning:     theme.color.warning + '15',
   }[$tone])};
   color: ${({ theme, $tone }) => ({
     neutral:     theme.color.mutedForeground,
     info:        theme.color.info,
     success:     theme.color.success,
     destructive: theme.color.destructive,
+    primary:     theme.color.primary,
+    warning:     theme.color.warning,
   }[$tone])};
   & svg { width: 16px; height: 16px; }
 `;
@@ -302,16 +317,36 @@ const RecurringCols = '2fr 1fr 1fr 1fr 1fr 100px';
 /* ── Page ───────────────────────────────────────────────────────────── */
 
 export function BillingPage() {
+  const { role } = useAuth();
+  const isOwner = role === 'owner';
   const [statusFilter, setStatusFilter] = useState('all');
   const [receiptInv, setReceiptInv] = useState<Invoice | null>(null);
   const [editInvoice, setEditInvoice] = useState<Invoice | null>(null);
   const [deleteInvoice, setDeleteInvoice] = useState<Invoice | null>(null);
+  const [adjustInvoice, setAdjustInvoice] = useState<Invoice | null>(null);
+  const [rejectInvoiceTarget, setRejectInvoiceTarget] = useState<Invoice | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateRecurring, setShowCreateRecurring] = useState(false);
+  const [recoverOpen, setRecoverOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('date');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
+  const [prefill, setPrefill] = useState<{ clientId: string; description: string } | null>(null);
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
+
+  // Ad-hoc quick-bill entry point: a task's "Bill Client" action links here
+  // with ?client=<id>&title=<task title> to prefill the create-invoice dialog.
+  useEffect(() => {
+    const clientId = searchParams.get('client');
+    if (clientId) {
+      setPrefill({ clientId, description: searchParams.get('title') || '' });
+      setShowCreate(true);
+      setSearchParams({}, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const { data: invoices = [], isLoading } = useQuery<Invoice[]>({
     queryKey: ['invoices', statusFilter],
@@ -323,10 +358,43 @@ export function BillingPage() {
   });
   const { data: clients = [] } = useQuery<Client[]>({ queryKey: ['clients'], queryFn: () => api.get('/clients') });
   const { data: firm } = useQuery<Firm>({ queryKey: ['firm'], queryFn: () => api.get('/settings/firm') });
+  const { data: recoverData } = useQuery<{ summary: { client_count: number } }>({
+    queryKey: ['agent-recover-count'],
+    queryFn: () => api.get('/agents/payment-recovery'),
+  });
+  const recoverCount = recoverData?.summary?.client_count ?? 0;
 
   const updateStatus = useMutation({
     mutationFn: ({ id, status }: { id: string; status: string }) => api.patch(`/invoices/${id}`, { status }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['invoices'] }),
+    onError: (err: unknown) => toast.error('Could not update invoice', { description: err instanceof Error ? err.message : undefined }),
+  });
+
+  const submitForApproval = useMutation({
+    mutationFn: (id: string) => api.post(`/invoices/${id}/submit-for-approval`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      toast.success('Sent to Admin for approval');
+    },
+    onError: (err: unknown) => toast.error('Could not submit for approval', { description: err instanceof Error ? err.message : undefined }),
+  });
+
+  const approveInvoice = useMutation({
+    mutationFn: (id: string) => api.post(`/invoices/${id}/approve`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      toast.success('Invoice approved');
+    },
+    onError: (err: unknown) => toast.error('Could not approve invoice', { description: err instanceof Error ? err.message : undefined }),
+  });
+
+  const rejectInvoice = useMutation({
+    mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post(`/invoices/${id}/reject`, { reason: reason || null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      toast.success('Invoice rejected');
+    },
+    onError: (err: unknown) => toast.error('Could not reject invoice', { description: err instanceof Error ? err.message : undefined }),
   });
 
   const sendWhatsApp = useMutation({
@@ -385,7 +453,8 @@ export function BillingPage() {
         title="Billing"
         subtitle={`${invoices.length} invoices · ${recurringBillings.filter(r => r.is_active).length} recurring`}
         actions={
-          <Stack direction="row" gap={2}>
+          <Stack direction="row" gap={2} wrap>
+            <Button variant="outline" startIcon={<IndianRupee size={15} />} onClick={() => setRecoverOpen(true)}>Recover{recoverCount > 0 ? ` (${recoverCount})` : ''}</Button>
             <Button variant="outline" startIcon={<Repeat />} onClick={() => setShowCreateRecurring(true)}>Add Recurring</Button>
             <Button startIcon={<Plus />} onClick={() => setShowCreate(true)}>New Invoice</Button>
           </Stack>
@@ -474,7 +543,8 @@ export function BillingPage() {
                     const StatusIcon = STATUS_ICONS[inv.status] || FileText;
                     const tone = STATUS_TONE[inv.status] || 'neutral';
                     return (
-                      <TableRow key={inv.id} $cols={InvoiceCols}>
+                      <React.Fragment key={inv.id}>
+                      <TableRow $cols={InvoiceCols}>
                         <Stack direction="row" align="center" gap={3}>
                           <StatusIconBox $tone={tone}><StatusIcon /></StatusIconBox>
                           <div>
@@ -484,14 +554,24 @@ export function BillingPage() {
                         </Stack>
                         <Cell>
                           <CellTitle>{inv.client_name}</CellTitle>
-                          <CellSub>{inv.line_items.length} item{inv.line_items.length !== 1 ? 's' : ''}</CellSub>
+                          <CellSub>{(inv.line_items ?? []).length} item{(inv.line_items ?? []).length !== 1 ? 's' : ''}</CellSub>
                         </Cell>
                         <Cell>
                           <CellTitle style={{ fontWeight: 400 }}>{inv.issued_on || 'Not issued'}</CellTitle>
                         </Cell>
                         <Cell $align="right">
-                          <Amount>₹{inv.total.toLocaleString()}</Amount>
-                          {inv.gst_amount > 0 && <TinyHint>incl. GST ₹{inv.gst_amount.toLocaleString()}</TinyHint>}
+                          {inv.adjustment_amount > 0 ? (
+                            <>
+                              <TinyHint style={{ textDecoration: 'line-through' }}>₹{(inv.total + inv.adjustment_amount).toLocaleString()}</TinyHint>
+                              <Amount>₹{inv.total.toLocaleString()}</Amount>
+                              <TinyHint>Discount ₹{inv.adjustment_amount.toLocaleString()}</TinyHint>
+                            </>
+                          ) : (
+                            <>
+                              <Amount>₹{inv.total.toLocaleString()}</Amount>
+                              {inv.gst_amount > 0 && <TinyHint>incl. GST ₹{inv.gst_amount.toLocaleString()}</TinyHint>}
+                            </>
+                          )}
                         </Cell>
                         <ActionsCell>
                           <Tooltip content="View invoice receipt">
@@ -502,7 +582,27 @@ export function BillingPage() {
                               <IconBtn type="button" aria-label="More actions"><MoreHorizontal /></IconBtn>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              {inv.status === 'draft' && (
+                              {inv.status === 'draft' && isOwner && (
+                                <DropdownMenuItem onSelect={() => updateStatus.mutate({ id: inv.id, status: 'sent' })}>
+                                  <Send />Mark as Sent
+                                </DropdownMenuItem>
+                              )}
+                              {inv.status === 'draft' && !isOwner && (
+                                <DropdownMenuItem onSelect={() => submitForApproval.mutate(inv.id)}>
+                                  <Clock />Submit for Approval
+                                </DropdownMenuItem>
+                              )}
+                              {inv.status === 'pending_approval' && isOwner && (
+                                <>
+                                  <DropdownMenuItem onSelect={() => approveInvoice.mutate(inv.id)}>
+                                    <ThumbsUp />Approve
+                                  </DropdownMenuItem>
+                                  <DropdownMenuItem onSelect={() => setRejectInvoiceTarget(inv)} destructive>
+                                    <ThumbsDown />Reject
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                              {inv.status === 'approved' && (
                                 <DropdownMenuItem onSelect={() => updateStatus.mutate({ id: inv.id, status: 'sent' })}>
                                   <Send />Mark as Sent
                                 </DropdownMenuItem>
@@ -530,6 +630,9 @@ export function BillingPage() {
                                 <Download />View / Print
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
+                              <DropdownMenuItem onSelect={() => setAdjustInvoice(inv)}>
+                                <IndianRupee />{inv.adjustment_amount > 0 ? 'Edit discount' : 'Add discount / adjustment'}
+                              </DropdownMenuItem>
                               <DropdownMenuItem onSelect={() => setEditInvoice(inv)}>
                                 <Pencil />Edit invoice
                               </DropdownMenuItem>
@@ -540,6 +643,50 @@ export function BillingPage() {
                           </DropdownMenu>
                         </ActionsCell>
                       </TableRow>
+
+                      {/* ── Mobile card (shown < sm) — same data + handlers ── */}
+                      <CollapsibleMobileCard
+                        leading={<StatusIconBox $tone={tone}><StatusIcon /></StatusIconBox>}
+                        title={inv.number}
+                        subtitle={inv.client_name}
+                        trailing={<Badge tone={tone} size="sm">{inv.status}</Badge>}
+                      >
+                        <CardField label="Amount">
+                          {inv.adjustment_amount > 0
+                            ? `₹${inv.total.toLocaleString()} (discounted ₹${inv.adjustment_amount.toLocaleString()} from ₹${(inv.total + inv.adjustment_amount).toLocaleString()})`
+                            : `₹${inv.total.toLocaleString()}`}
+                        </CardField>
+                        {inv.gst_amount > 0 && <CardField label="GST">₹{inv.gst_amount.toLocaleString()}</CardField>}
+                        <CardField label="Items">{(inv.line_items ?? []).length} item{(inv.line_items ?? []).length !== 1 ? 's' : ''}</CardField>
+                        <CardField label="Date">{inv.issued_on || 'Not issued'}</CardField>
+                        {inv.due_on && <CardField label="Due">{inv.due_on}</CardField>}
+                        <CardActions>
+                          <Button variant="outline" size="sm" startIcon={<Eye />} onClick={() => setReceiptInv(inv)}>View</Button>
+                          {inv.status === 'draft' && isOwner && (
+                            <Button variant="outline" size="sm" startIcon={<Send />} onClick={() => updateStatus.mutate({ id: inv.id, status: 'sent' })}>Mark Sent</Button>
+                          )}
+                          {inv.status === 'draft' && !isOwner && (
+                            <Button variant="outline" size="sm" startIcon={<Clock />} onClick={() => submitForApproval.mutate(inv.id)}>Submit for Approval</Button>
+                          )}
+                          {inv.status === 'pending_approval' && isOwner && (
+                            <>
+                              <Button variant="outline" size="sm" startIcon={<ThumbsUp />} onClick={() => approveInvoice.mutate(inv.id)}>Approve</Button>
+                              <Button variant="outline" size="sm" startIcon={<ThumbsDown />} onClick={() => setRejectInvoiceTarget(inv)}>Reject</Button>
+                            </>
+                          )}
+                          {inv.status === 'approved' && (
+                            <Button variant="outline" size="sm" startIcon={<Send />} onClick={() => updateStatus.mutate({ id: inv.id, status: 'sent' })}>Mark Sent</Button>
+                          )}
+                          {(inv.status === 'sent' || inv.status === 'overdue') && (
+                            <Button variant="outline" size="sm" startIcon={<CheckCircle2 />} onClick={() => updateStatus.mutate({ id: inv.id, status: 'paid' })}>Mark Paid</Button>
+                          )}
+                          <Button variant="outline" size="sm" startIcon={<MessageSquare />} onClick={() => sendWhatsApp.mutate(inv.id)}>WhatsApp</Button>
+                          <Button variant="outline" size="sm" startIcon={<IndianRupee />} onClick={() => setAdjustInvoice(inv)}>Discount</Button>
+                          <Button variant="outline" size="sm" startIcon={<Pencil />} onClick={() => setEditInvoice(inv)}>Edit</Button>
+                          <Button variant="outline" size="sm" startIcon={<Trash2 />} onClick={() => setDeleteInvoice(inv)}>Delete</Button>
+                        </CardActions>
+                      </CollapsibleMobileCard>
+                      </React.Fragment>
                     );
                   })}
                   </TableMin>
@@ -590,9 +737,39 @@ export function BillingPage() {
         </TabsContent>
       </Tabs>
 
-      <InvoiceFormDialog open={showCreate} onClose={() => setShowCreate(false)} />
+      <InvoiceFormDialog
+        open={showCreate}
+        onClose={() => { setShowCreate(false); setPrefill(null); }}
+        prefill={prefill}
+      />
       <InvoiceFormDialog open={!!editInvoice} invoice={editInvoice} onClose={() => setEditInvoice(null)} />
+      <InvoiceAdjustmentDialog invoice={adjustInvoice} open={!!adjustInvoice} onClose={() => setAdjustInvoice(null)} />
+      <Dialog
+        open={!!rejectInvoiceTarget}
+        onOpenChange={(o) => { if (!o) { setRejectInvoiceTarget(null); setRejectReason(''); } }}
+        title="Reject invoice?"
+        description={rejectInvoiceTarget ? `Invoice ${rejectInvoiceTarget.number} will be marked rejected. The staff member will need to fix and resubmit it.` : undefined}
+        size="sm"
+      >
+        <Stack gap={4}>
+          <Stack gap={1}>
+            <Label>Reason (optional)</Label>
+            <Input value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="e.g. Rate looks too high for this service" />
+          </Stack>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" onClick={() => { setRejectInvoiceTarget(null); setRejectReason(''); }}>Cancel</Button>
+            <Button
+              variant="destructive"
+              loading={rejectInvoice.isPending}
+              onClick={() => { if (rejectInvoiceTarget) { rejectInvoice.mutate({ id: rejectInvoiceTarget.id, reason: rejectReason }); setRejectInvoiceTarget(null); setRejectReason(''); } }}
+            >
+              Reject
+            </Button>
+          </Stack>
+        </Stack>
+      </Dialog>
       <CreateRecurringDialog open={showCreateRecurring} onClose={() => setShowCreateRecurring(false)} />
+      <PaymentRecoveryDialog open={recoverOpen} onClose={() => setRecoverOpen(false)} />
 
       <ConfirmDialog
         open={!!deleteInvoice}
@@ -602,7 +779,7 @@ export function BillingPage() {
         confirmLabel="Delete"
         destructive
         loading={removeInvoice.isPending}
-        onConfirm={() => deleteInvoice && removeInvoice.mutate(deleteInvoice.id)}
+        onConfirm={() => { if (deleteInvoice) removeInvoice.mutate(deleteInvoice.id); }}
       />
 
       {receiptInv && (() => {
@@ -656,9 +833,11 @@ function RecurringRow({ rb }: { rb: RecurringBilling }) {
     onError: (err: unknown) => toast.error('Could not generate invoice', { description: err instanceof Error ? err.message : undefined }),
   });
 
-  const isDue = new Date(rb.next_billing_date) <= new Date();
+  // Local-midnight diff so a bill due *today* isn't flagged early in IST mornings.
+  const isDue = daysUntil(rb.next_billing_date) <= 0;
 
   return (
+    <>
     <TableRow $cols={RecurringCols} $faded={!rb.is_active}>
       <Stack direction="row" align="center" gap={3}>
         <StatusIconBox $tone="info"><CreditCard /></StatusIconBox>
@@ -705,30 +884,69 @@ function RecurringRow({ rb }: { rb: RecurringBilling }) {
           </IconBtn>
         </Tooltip>
       </ActionsCell>
-
-      <ConfirmDialog
-        open={confirmDelete}
-        onOpenChange={setConfirmDelete}
-        title="Delete recurring billing?"
-        description={`This will stop the recurring schedule for "${rb.client_name}". Already-generated invoices are not affected.`}
-        confirmLabel="Delete"
-        destructive
-        loading={deleteRb.isPending}
-        onConfirm={() => deleteRb.mutate()}
-      />
     </TableRow>
+
+    {/* ── Mobile card (shown < sm) — same data + handlers ── */}
+    <CollapsibleMobileCard
+      leading={<StatusIconBox $tone={isDue && rb.is_active ? 'destructive' : 'info'}><CreditCard /></StatusIconBox>}
+      title={rb.client_name}
+      subtitle={`₹${rb.amount.toLocaleString()} · ${rb.frequency}`}
+      trailing={
+        isDue && rb.is_active
+          ? <Badge tone="destructive" size="sm">Due</Badge>
+          : rb.is_active
+            ? <Badge tone="success" size="sm" dot>Active</Badge>
+            : <Badge tone="neutral" size="sm"><Ban style={{ width: 12, height: 12 }} />Paused</Badge>
+      }
+    >
+      <CardField label="Amount">₹{rb.amount.toLocaleString()}</CardField>
+      <CardField label="Frequency">
+        <Badge tone={FREQ_TONE[rb.frequency] ?? 'neutral'} size="sm">
+          <Calendar style={{ width: 12, height: 12 }} />{rb.frequency}
+        </Badge>
+      </CardField>
+      <CardField label="Next billing">{rb.next_billing_date || '—'}</CardField>
+      <CardActions>
+        {rb.is_active && isDue && (
+          <Button variant="outline" size="sm" startIcon={generateInvoice.isPending ? <RefreshCw style={{ animation: 'ledgr-spin 0.6s linear infinite' }} /> : <Zap />}
+            onClick={() => generateInvoice.mutate()} disabled={generateInvoice.isPending}>Generate</Button>
+        )}
+        <Button variant="outline" size="sm"
+          startIcon={rb.is_active ? <ToggleRight /> : <ToggleLeft />}
+          onClick={() => toggleActive.mutate()}>{rb.is_active ? 'Pause' : 'Activate'}</Button>
+        <Button variant="outline" size="sm" startIcon={<Trash2 />} onClick={() => setConfirmDelete(true)}>Delete</Button>
+      </CardActions>
+    </CollapsibleMobileCard>
+
+    <ConfirmDialog
+      open={confirmDelete}
+      onOpenChange={setConfirmDelete}
+      title="Delete recurring billing?"
+      description={`This will stop the recurring schedule for "${rb.client_name}". Already-generated invoices are not affected.`}
+      confirmLabel="Delete"
+      destructive
+      loading={deleteRb.isPending}
+      onConfirm={() => deleteRb.mutate()}
+    />
+    </>
   );
 }
 
 /* ── Invoice Form Dialog (create + edit) ────────────────────────────── */
 
-function InvoiceFormDialog({ open, onClose, invoice }: { open: boolean; onClose: () => void; invoice?: Invoice | null }) {
+function InvoiceFormDialog({
+  open, onClose, invoice, prefill,
+}: {
+  open: boolean; onClose: () => void; invoice?: Invoice | null;
+  prefill?: { clientId: string; description: string } | null;
+}) {
   const queryClient = useQueryClient();
   const { data: clients = [] } = useQuery<Client[]>({ queryKey: ['clients'], queryFn: () => api.get('/clients') });
   const isEdit = !!invoice;
   const [form, setForm] = useState({ client_id: '', number: '', description: '', quantity: 1, rate: 0, gst_rate: 18 });
 
-  // Prefill from the invoice when opening in edit mode; reset for create.
+  // Prefill from the invoice when opening in edit mode, or from an ad-hoc
+  // quick-bill link (task title → description); reset otherwise.
   useEffect(() => {
     if (!open) return;
     if (invoice) {
@@ -742,10 +960,12 @@ function InvoiceFormDialog({ open, onClose, invoice }: { open: boolean; onClose:
         rate: Number(li.rate) || 0,
         gst_rate: gstRate,
       });
+    } else if (prefill) {
+      setForm({ client_id: prefill.clientId, number: '', description: prefill.description, quantity: 1, rate: 0, gst_rate: 18 });
     } else {
       setForm({ client_id: '', number: '', description: '', quantity: 1, rate: 0, gst_rate: 18 });
     }
-  }, [open, invoice]);
+  }, [open, invoice, prefill]);
 
   const mutation = useMutation({
     mutationFn: () => {
@@ -833,6 +1053,99 @@ function InvoiceFormDialog({ open, onClose, invoice }: { open: boolean; onClose:
             <Button type="submit" loading={mutation.isPending} disabled={!form.client_id || !form.number}>
               {isEdit ? 'Save changes' : 'Create Invoice'}
             </Button>
+          </Stack>
+        </Stack>
+      </form>
+    </Dialog>
+  );
+}
+
+/* ── Invoice Adjustment Dialog (discounts / write-offs) ─────────────── */
+
+const ADJUSTMENT_TYPE_OPTIONS = [
+  { value: 'pre_payment_discount', label: 'Pre-payment discount — reduced before client pays' },
+  { value: 'cash_discount',        label: 'Cash discount — client paid less than billed' },
+  { value: 'write_off',            label: 'Write-off — amount will not be collected' },
+];
+
+function InvoiceAdjustmentDialog({ invoice, open, onClose }: { invoice: Invoice | null; open: boolean; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const billed = invoice ? invoice.total + invoice.adjustment_amount : 0;
+  const [form, setForm] = useState({ amount: '', adjustment_type: 'cash_discount', reason: '' });
+
+  useEffect(() => {
+    if (open && invoice) {
+      setForm({
+        amount: invoice.adjustment_amount > 0 ? String(invoice.adjustment_amount) : '',
+        adjustment_type: invoice.adjustment_type || 'cash_discount',
+        reason: invoice.adjustment_reason || '',
+      });
+    }
+  }, [open, invoice]);
+
+  const mutation = useMutation({
+    mutationFn: () => api.post(`/invoices/${invoice!.id}/adjustment`, {
+      amount: parseFloat(form.amount) || 0,
+      adjustment_type: form.adjustment_type,
+      reason: form.reason || null,
+    }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      toast.success('Invoice adjusted');
+      onClose();
+    },
+    onError: (err: unknown) => toast.error('Could not adjust invoice', { description: err instanceof Error ? err.message : undefined }),
+  });
+
+  const amountNum = parseFloat(form.amount) || 0;
+  const netTotal = invoice ? Math.max(0, billed - amountNum) : 0;
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={onClose}
+      title="Add Discount / Adjustment"
+      description={invoice ? `Invoice ${invoice.number} — billed ₹${billed.toLocaleString('en-IN')}` : undefined}
+      size="md"
+    >
+      <form onSubmit={(e) => { e.preventDefault(); mutation.mutate(); }}>
+        <Stack gap={4}>
+          <Stack gap={1}>
+            <Label required>Adjustment Type</Label>
+            <Select
+              value={form.adjustment_type}
+              onChange={(v) => setForm({ ...form, adjustment_type: v })}
+              options={ADJUSTMENT_TYPE_OPTIONS}
+            />
+          </Stack>
+          <Stack gap={1}>
+            <Label required>Adjustment Amount (₹)</Label>
+            <Input
+              type="number" min={0} max={billed}
+              value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              required
+            />
+          </Stack>
+          <Stack gap={1}>
+            <Label>Reason</Label>
+            <Input
+              value={form.reason}
+              onChange={(e) => setForm({ ...form, reason: e.target.value })}
+              placeholder="e.g. Long-standing client relationship"
+            />
+          </Stack>
+          {invoice && (
+            <SummaryBox>
+              <SummaryRow><SummaryMuted>Billed</SummaryMuted><span>₹{billed.toLocaleString('en-IN')}</span></SummaryRow>
+              <SummaryRow><SummaryMuted>Adjustment</SummaryMuted><span>−₹{amountNum.toLocaleString('en-IN')}</span></SummaryRow>
+              <SummaryRow $bold><span>Net Total</span><span>₹{netTotal.toLocaleString('en-IN')}</span></SummaryRow>
+            </SummaryBox>
+          )}
+          {mutation.isError && <SummaryMuted style={{ color: 'var(--ledgr-destructive)' }}>{mutation.error instanceof Error ? mutation.error.message : 'Could not save adjustment'}</SummaryMuted>}
+          <Stack direction="row" justify="end" gap={2}>
+            <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
+            <Button type="submit" loading={mutation.isPending} disabled={!form.amount || amountNum > billed}>Save Adjustment</Button>
           </Stack>
         </Stack>
       </form>

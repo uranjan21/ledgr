@@ -76,7 +76,8 @@ async def analyze_multiple_documents(
             elif not mime_type or "text" in mime_type or storage_path.endswith(".txt") or storage_path.endswith(".csv"):
                 return content.decode("utf-8", errors="ignore")[:3000]
         except Exception:
-            pass
+            import logging
+            logging.getLogger(__name__).warning("Failed to extract text from document", exc_info=True)
         return None
 
     # Batch-fetch all requested docs in one query instead of one round-trip each.

@@ -88,11 +88,14 @@ export const RECURRENCE_OPTIONS = [
  * Invoice / billing status                                               *
  * ────────────────────────────────────────────────────────────────────── */
 export const INVOICE_STATUS_OPTIONS = [
-  { value: 'all',     label: 'All Statuses' },
-  { value: 'draft',   label: 'Draft',   icon: <FilePen      {...SZ} style={{ color: 'var(--ledgr-muted-foreground)' }} /> },
-  { value: 'sent',    label: 'Sent',    icon: <Send         {...SZ} style={{ color: 'var(--ledgr-info)' }} /> },
-  { value: 'paid',    label: 'Paid',    icon: <CheckCircle2 {...SZ} style={{ color: 'var(--ledgr-success)' }} /> },
-  { value: 'overdue', label: 'Overdue', icon: <AlertCircle  {...SZ} style={{ color: 'var(--ledgr-destructive)' }} /> },
+  { value: 'all',              label: 'All Statuses' },
+  { value: 'draft',            label: 'Draft',            icon: <FilePen      {...SZ} style={{ color: 'var(--ledgr-muted-foreground)' }} /> },
+  { value: 'pending_approval', label: 'Pending Approval', icon: <Clock        {...SZ} style={{ color: 'var(--ledgr-warning)' }} /> },
+  { value: 'approved',         label: 'Approved',         icon: <ShieldCheck  {...SZ} style={{ color: 'var(--ledgr-primary)' }} /> },
+  { value: 'rejected',         label: 'Rejected',         icon: <XCircle      {...SZ} style={{ color: 'var(--ledgr-destructive)' }} /> },
+  { value: 'sent',             label: 'Sent',             icon: <Send         {...SZ} style={{ color: 'var(--ledgr-info)' }} /> },
+  { value: 'paid',             label: 'Paid',             icon: <CheckCircle2 {...SZ} style={{ color: 'var(--ledgr-success)' }} /> },
+  { value: 'overdue',          label: 'Overdue',          icon: <AlertCircle  {...SZ} style={{ color: 'var(--ledgr-destructive)' }} /> },
 ];
 
 /* ────────────────────────────────────────────────────────────────────── *

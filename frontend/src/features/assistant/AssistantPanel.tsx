@@ -346,7 +346,7 @@ const ActionBtn = styled.button`
   background: ${({ theme }) => theme.color.muted};
   border: 1px solid ${({ theme }) => theme.color.border + '99'};
   padding: 4px 8px;
-  border-radius: 6px;
+  border-radius: 5px;
   cursor: pointer;
   transition: all ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
@@ -860,7 +860,14 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
   }, [messages, chat.isPending]);
 
-  const isWide = typeof window !== 'undefined' && window.innerWidth >= 640;
+  // Track viewport width so the fixed panel width applies only on wide screens
+  // and stays correct across resize/orientation changes (full-width on mobile).
+  const [isWide, setIsWide] = useState(() => typeof window !== 'undefined' && window.innerWidth >= 640);
+  useEffect(() => {
+    const onResize = () => setIsWide(window.innerWidth >= 640);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const panelStyle: React.CSSProperties = isWide ? { width: `${panelWidth}px` } : {};
 
   return (

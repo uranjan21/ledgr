@@ -13,7 +13,11 @@ export function fmtMoney(n: number): string {
   const v = Number(n) || 0;
   if (Math.abs(v) >= 10000000) return `₹${(v / 10000000).toFixed(1)}Cr`;
   if (Math.abs(v) >= 100000)   return `₹${(v / 100000).toFixed(1)}L`;
-  if (Math.abs(v) >= 1000)     return `₹${(v / 1000).toFixed(0)}K`;
+  if (Math.abs(v) >= 1000) {
+    // Keep one decimal of precision (₹1.4K), but drop it for round thousands (₹12K).
+    const k = v / 1000;
+    return `₹${k % 1 === 0 ? k.toFixed(0) : k.toFixed(1)}K`;
+  }
   return `₹${v.toLocaleString('en-IN')}`;
 }
 

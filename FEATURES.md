@@ -1,0 +1,63 @@
+# Ledgr Features
+
+This document categorizes all the features of the Ledgr application.
+**Note to Agents:** This file must be updated automatically whenever a new feature is added to the codebase.
+
+## 1. Core Modules
+
+| Module | Description |
+| :--- | :--- |
+| **Dashboard** | Role-specific daily view. Owners see firm-wide stats and an AI brief; Staff see only their tasks. |
+| **Clients** | Permanent client records including PAN/GSTIN/CIN, compliance profile, and history timeline. |
+| **Compliance** | Auto-generated deadline calendar for GST, TDS, ITR, ROC with both list and calendar views. |
+| **Tasks** | Notion-style Kanban board and Table view, supporting drag-and-drop, multi-assignee, projects, and tags. |
+| **Documents** | Per-client workspace with a required-document checklist, uploaded files, and AI classification & field extraction. Received files auto-tick the onboarding checklist. |
+| **WhatsApp** | Inbound documents land in a "to review" state (accept/reject with auto-reply). Includes by-client and global views, with per-firm Cloud API connection setup. |
+| **Billing** | Invoice creation, editing, and deletion with formatted digital receipts (PDF-ready). Features By-Client collections tracker, WhatsApp send + UPI link, and payment tracking. |
+| **Admin** | Team management (add/edit/delete members, assign roles), employee profiles, and payment tracker. |
+| **AI Assistant** | Role-aware chat with tool-calling, markdown rendering, Indian CA law knowledge, presented in a resizable panel. |
+
+## 2. AI Capabilities & Agents
+
+| Agent / Feature | Purpose | Underlying Model |
+| :--- | :--- | :--- |
+| **Daily Brief** | Morning summary of deadlines, overdue items, and risks. | Claude Haiku |
+| **Document Extraction** | Classifies document types, extracts structured fields, and auto-creates tasks for notices. | Claude Haiku → Sonnet |
+| **DB Copilot** | Read-only tool-calling agent that answers questions about real firm data. | Claude Sonnet |
+| **Backlog Planner** | Ranks overdue work by penalty-risk (₹/day) and estimates effort. | Claude Sonnet |
+| **Message Drafter** | Drafts email/WhatsApp reminders for clients (requires CA review before sending). | Claude Sonnet |
+| **Multi-Document Analysis** | Reads multiple selected documents to provide an executive summary, consolidated data table, cross-document insights, information checklist, prioritized action items, and warnings/red flags. | Claude Sonnet |
+
+## 3. Role-Based Access Control (RBAC)
+
+The system features a 3-tier role system to ensure proper data access and security:
+
+- **Owner**: Full access across all pages, Admin panel, hard-delete permissions, and salary management.
+- **Maintainer**: Senior staff who can modify/delete documents, manage clients, and see the firm-wide backlog.
+- **Staff**: Standard employee view restricted to their assigned tasks only. Can view documents and update AI fields.
+
+## 4. Client Communication System
+
+- Drafts messages (Email, WhatsApp, SMS) triggered by events like Work Done, Payment Reminder, Document Request, or Custom actions.
+- AI generates the initial draft which the CA reviews, edits, and marks as "Sent".
+- Provides a live preview of the message (e.g., green WhatsApp bubble, blue email).
+- Logs every sent message in the client's historical timeline.
+
+## 5. Indian Compliance Deadline Engine
+
+Auto-generates recurring statutory deadlines based on the client's compliance profile. Supports tracking for:
+- **GST Returns**: GSTR-1, GSTR-3B, GSTR-9 Annual.
+- **TDS**: TDS Payments and TDS Returns (24Q/26Q).
+- **Income Tax**: Advance Tax, ITR (non-audit and audit), Tax Audit (3CA/3CB-3CD).
+- **Corporate/LLP**: ROC AOC-4, ROC MGT-7, LLP Form 11, LLP Form 8.
+
+## 6. Security Features
+
+- **Tenant Isolation**: Every API query is scoped to a `firm_id` via JWT, preventing cross-firm data access.
+- **Role Enforcement**: Strict route-level enforcement for Owner > Maintainer > Staff.
+- **Credential Protection**: Passwords are bcrypt-hashed. Portal passwords, DSC PINs, bank credentials, and card numbers are **never stored**.
+- **Audit Trails**: Destructive actions require two-step verification (typing the client name + modal confirm) and are logged in the AuditLog.
+
+---
+
+*(End of features list)*

@@ -4,7 +4,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { queryClient } from '@/lib/query';
 import { useAuth } from '@/lib/auth';
 import { Layout } from '@/components/Layout';
-import { ErrorBoundary, Toaster } from '@ledgr/ui';
+import { ErrorBoundary, Toaster, PageHeaderProvider } from '@ledgr/ui';
 import { Loader2 } from 'lucide-react';
 import { LoginPage } from '@/features/auth/LoginPage';
 import { api } from '@/api/client';
@@ -91,6 +91,7 @@ export default function App() {
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <PageHeaderProvider>
           <AuthBootstrap />
           <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
@@ -135,6 +136,7 @@ export default function App() {
           </Route>
           </Routes>
           </Suspense>
+        </PageHeaderProvider>
         </BrowserRouter>
       </QueryClientProvider>
     </ErrorBoundary>

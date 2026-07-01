@@ -40,17 +40,16 @@ const Wrapper = styled.div<{ $fullWidth: boolean; $invalid: boolean; $size: Inpu
   gap: ${({ theme }) => theme.spacing[2]};
   background: ${({ theme }) => theme.color.card};
   border: 1px solid ${({ theme, $invalid }) => ($invalid ? theme.color.destructive : theme.color.input)};
+  box-shadow: ${({ theme }) => theme.shadow.claySunken};
   border-radius: ${({ theme }) => theme.radii.md};
-  transition: border-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
+  transition: border-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},
+    box-shadow ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
   ${({ $fullWidth }) => $fullWidth && css`width: 100%;`}
   ${({ $size }) => sizeStyles[$size]}
 
   &:focus-within {
     border-color: ${({ theme, $invalid }) => ($invalid ? theme.color.destructive : theme.color.ring)};
-    box-shadow: 0 0 0 3px ${({ theme, $invalid }) =>
-      $invalid
-        ? theme.color.destructive + '33'
-        : theme.color.ring + '33'};
+    box-shadow: ${({ theme }) => theme.shadow.claySunken}, 0 0 0 2px ${({ theme, $invalid }) => ($invalid ? theme.color.destructive : theme.color.ring)};
   }
 
   &:has(input:disabled) {

@@ -34,6 +34,20 @@ async def _run_migrations() -> None:
         ],
         "gst_filing_cycles": [
             ("acknowledgement_number", "VARCHAR(100)"),
+            ("last_synced_at",  "TIMESTAMP"),
+            ("last_sync_status", "VARCHAR(20)"),
+            ("last_sync_error", "TEXT"),
+        ],
+        "clients": [
+            ("group_id", "UUID"),
+            ("onboarding_status", "VARCHAR(20) NOT NULL DEFAULT 'approved'"),
+        ],
+        "invoices": [
+            ("adjustment_amount", "FLOAT NOT NULL DEFAULT 0"),
+            ("adjustment_type",   "VARCHAR(30)"),
+            ("adjustment_reason", "TEXT"),
+            ("adjustment_by",     "UUID"),
+            ("adjustment_at",     "TIMESTAMP"),
         ],
         "documents": [
             ("source",        "VARCHAR(20) NOT NULL DEFAULT 'manual'"),
@@ -61,6 +75,26 @@ async def _run_migrations() -> None:
                     await session.commit()
                 except Exception:
                     await session.rollback()  # column already exists — safe to ignore
+
+        # One-time data fix: itr_type moved from free-text ITR-1..7 to 3 buckets
+        # (audited | non_audited | salaried). Map old values by the row's own
+        # audit_applicable flag so filing-status pages don't 500 on stale data.
+        try:
+            await session.execute(text(
+                "UPDATE compliance_profiles SET itr_type = 'audited' "
+                "WHERE itr_type LIKE 'ITR-%' AND audit_applicable = 1"
+            ))
+            await session.execute(text(
+                "UPDATE compliance_profiles SET itr_type = 'salaried' "
+                "WHERE itr_type IN ('ITR-1', 'ITR-4') AND audit_applicable = 0"
+            ))
+            await session.execute(text(
+                "UPDATE compliance_profiles SET itr_type = 'non_audited' "
+                "WHERE itr_type LIKE 'ITR-%' AND audit_applicable = 0"
+            ))
+            await session.commit()
+        except Exception:
+            await session.rollback()
 
 
 @asynccontextmanager
@@ -126,7 +160,7 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Requested-With"],
 )
 
-from app.api import auth, clients, compliance, compliance_gen, tasks, documents, invoices, notes, timeline, dashboard, settings as settings_api, ai, admin, salary, messages
+from app.api import auth, clients, client_groups, client_credentials, compliance, compliance_gen, tasks, documents, invoices, notes, timeline, dashboard, settings as settings_api, ai, admin, salary, messages
 from app.api.ai_documents import router as ai_docs_router
 from app.api.gst_filing import router as gst_filing_router
 from app.api.recurring_billing import router as recurring_billing_router
@@ -138,6 +172,8 @@ from app.api.agents import router as agents_router
 
 app.include_router(auth.router, prefix="/api")
 app.include_router(clients.router, prefix="/api")
+app.include_router(client_groups.router, prefix="/api")
+app.include_router(client_credentials.router, prefix="/api")
 app.include_router(compliance.router, prefix="/api")
 app.include_router(compliance_gen.router, prefix="/api")
 app.include_router(tasks.router, prefix="/api")

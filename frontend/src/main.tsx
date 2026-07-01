@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ThemeProvider, lightTheme } from '@ledgr/ui';
+import { ThemeProvider } from '@ledgr/ui';
+import { lightTheme } from './theme';
 import './index.css';
 import App from './App';
 

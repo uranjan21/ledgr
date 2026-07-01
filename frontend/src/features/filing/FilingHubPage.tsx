@@ -20,20 +20,23 @@ import {
   Select, Dialog, Tooltip, Checkbox,
   EmptyState, Skeleton, Stack, Badge,
   PageHeader, Tabs, TabsList, TabsTrigger, TabsContent,
+  toast,
 } from '@ledgr/ui';
 import {
-  FileText, Phone, MessageSquare, ExternalLink, Search,
+  FileText, MessageSquare, ExternalLink, Search,
   CheckCircle2, AlertCircle, AlertTriangle, Send as SendIcon,
-  ShieldCheck, Loader2, XCircle, Lock,
+  ShieldCheck, Loader2, XCircle, Lock, RefreshCw,
   Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
-  ChevronDown, Calendar, Check, Info, FileCheck,
+  ChevronDown, Calendar, Check, Info, FileCheck, GitCompare,
 } from 'lucide-react';
 import { api } from '@/api/client';
-import { openWhatsApp, toWaNumber } from '@/lib/format';
+import { openWhatsApp, toWaNumber, daysOverdue } from '@/lib/format';
 import { TemplatePicker } from '@/components/TemplatePicker';
+import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import { SmartRemindersDialog } from '@/features/agents/SmartRemindersDialog';
 import { FilingReadyDialog } from '@/features/agents/FilingReadyDialog';
 import { RiskWatchdogDialog } from '@/features/agents/RiskWatchdogDialog';
+import { ReconciliationDialog } from '@/features/agents/ReconciliationDialog';
 import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
 
 /* ── Portal URLs ────────────────────────────────────────────────────── */
@@ -605,9 +608,14 @@ const TableScroll = styled.div`
   -webkit-overflow-scrolling: touch;
 `;
 
-/* Flattened columns — priority + "why pending" pulled out of the client cell into their own columns */
-const GST_COLS  = '28px 1.7fr 84px 128px 140px 150px 76px 132px';
-const COMP_COLS = '28px 1.7fr 150px 120px 150px 150px';
+/* Flattened columns — priority + "why pending" pulled out of the client cell into their own columns.
+   The flexible client column uses minmax(0, …) on BOTH tables so it collapses identically across tabs. */
+const GST_COLS  = '28px minmax(0, 1.7fr) 84px 128px 140px 150px 76px 132px';
+const COMP_COLS = '28px minmax(0, 1.7fr) 150px 120px 150px 150px';
+/* Explicit min-widths (no brittle string comparison) so edits to the column
+   templates can't silently break the layout. */
+const GST_MIN  = '1020px';
+const COMP_MIN = '860px';
 
 /* Clean cell reset (matches Billing's airy table — hairline row separators,
    no vertical column rules). Cells centre their content vertically. */
@@ -617,7 +625,7 @@ const cellReset = css`
 
 /* Shared table-header treatment (kept identical to Billing):
    subtle muted band + uppercase micro-label, matching the app's eyebrow style. */
-const TableHeader = styled.div<{ $cols: string }>`
+const TableHeader = styled.div<{ $cols: string; $minWidth: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[3]};
@@ -630,15 +638,13 @@ const TableHeader = styled.div<{ $cols: string }>`
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: ${({ theme }) => theme.color.mutedForeground};
-  /* GST table: 738px fixed cols + 7×12px gaps + 200px client = ~1022px
-     COMP table: 598px fixed cols + 5×12px gaps + 200px client = ~858px
-     Passed via $cols prop context; use a generous safe floor so fr cols get space. */
-  min-width: ${({ $cols }) => $cols === '28px 1.7fr 84px 128px 140px 150px 76px 132px' ? '1020px' : '860px'};
+  min-width: ${({ $minWidth }) => $minWidth};
 
   ${cellReset}
+  ${hideBelowSm}
 `;
 
-const TableRow = styled.div<{ $selected: boolean; $cols: string }>`
+const TableRow = styled.div<{ $selected: boolean; $cols: string; $minWidth: string }>`
   display: grid;
   grid-template-columns: ${({ $cols }) => $cols};
   gap: ${({ theme }) => theme.spacing[3]};
@@ -646,10 +652,11 @@ const TableRow = styled.div<{ $selected: boolean; $cols: string }>`
   align-items: center;
   border-top: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme, $selected }) => $selected ? theme.color.primary + '0A' : 'transparent'};
-  min-width: ${({ $cols }) => $cols === '28px 1.7fr 84px 128px 140px 150px 76px 132px' ? '1020px' : '860px'};
+  min-width: ${({ $minWidth }) => $minWidth};
   transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
 
   ${cellReset}
+  ${hideBelowSm}
 
   &:hover { background: ${({ theme, $selected }) => $selected ? theme.color.primary + '12' : theme.color.muted + '55'}; }
 `;
@@ -712,16 +719,7 @@ const Avatar = styled.div<{ $bg: string; $fg: string }>`
   user-select: none;
 `;
 
-const Mobile = styled.p`
-  margin: 1px 0 0;
-  font-size: 11px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-variant-numeric: tabular-nums;
-  & svg { width: 11px; height: 11px; }
-`;
+
 
 /* "Why pending" chip — now its own column, single line */
 const WhyChip = styled.span<{ $tone: ReasonTone }>`
@@ -763,7 +761,7 @@ const ActionsCell = styled.div`
   gap: 6px;
 `;
 
-const ActionBtn = styled.button<{ $tone: 'primary' | 'success' | 'warning' }>`
+const ActionBtn = styled.button<{ $tone: 'primary' | 'success' | 'warning' | 'destructive' }>`
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -778,9 +776,13 @@ const ActionBtn = styled.button<{ $tone: 'primary' | 'success' | 'warning' }>`
     primary: css`&:hover { color: ${theme.color.primary}; background: ${theme.color.primary + '15'}; }`,
     success: css`&:hover { color: ${theme.color.success}; background: ${theme.color.success + '15'}; }`,
     warning: css`&:hover { color: ${theme.color.warning}; background: ${theme.color.warning + '15'}; }`,
+    destructive: css`&:hover { color: ${theme.color.destructive}; background: ${theme.color.destructive + '15'}; }`,
   }[$tone])}
   &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
   & svg { width: 16px; height: 16px; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+  /* Comfortable touch target on phones/tablets. */
+  @media (pointer: coarse) { min-width: 40px; min-height: 40px; }
 `;
 
 const DoneIndicator = styled.span`
@@ -913,6 +915,7 @@ export function FilingHubPage() {
   const [agentOpen, setAgentOpen] = useState(false);
   const [readyOpen, setReadyOpen] = useState(false);
   const [riskOpen, setRiskOpen] = useState(false);
+  const [reconcileOpen, setReconcileOpen] = useState(false);
 
   const { data: readyData } = useQuery<{ count: number }>({
     queryKey: ['agent-filing-ready-count'],
@@ -926,6 +929,12 @@ export function FilingHubPage() {
   });
   const riskCount = riskData?.counts?.total ?? 0;
 
+  const { data: reconData } = useQuery<{ counts: { flagged_periods: number } }>({
+    queryKey: ['agent-recon-count'],
+    queryFn: () => api.get('/agents/reconciliation'),
+  });
+  const reconFlagged = reconData?.counts?.flagged_periods ?? 0;
+
   return (
     <Shell>
       <PageHeader
@@ -934,9 +943,12 @@ export function FilingHubPage() {
         title="Filing"
         subtitle="GST, TDS, ROC and ITR — every filing workflow in one place."
         actions={
-          <Stack direction="row" gap={2}>
+          <Stack direction="row" gap={2} wrap>
             <Button variant="outline" startIcon={<AlertTriangle style={{ width: 15, height: 15 }} />} onClick={() => setRiskOpen(true)}>
               Risk Watch{riskCount > 0 ? ` (${riskCount})` : ''}
+            </Button>
+            <Button variant="outline" startIcon={<GitCompare style={{ width: 15, height: 15 }} />} onClick={() => setReconcileOpen(true)}>
+              Reconcile{reconFlagged > 0 ? ` (${reconFlagged})` : ''}
             </Button>
             <Button variant="outline" startIcon={<FileCheck style={{ width: 15, height: 15 }} />} onClick={() => setReadyOpen(true)}>
               Ready to File{readyCount > 0 ? ` (${readyCount})` : ''}
@@ -950,6 +962,7 @@ export function FilingHubPage() {
       <SmartRemindersDialog open={agentOpen} onClose={() => setAgentOpen(false)} />
       <FilingReadyDialog open={readyOpen} onClose={() => setReadyOpen(false)} />
       <RiskWatchdogDialog open={riskOpen} onClose={() => setRiskOpen(false)} />
+      <ReconciliationDialog open={reconcileOpen} onClose={() => setReconcileOpen(false)} />
 
       <Tabs value={tab} onValueChange={setTab} variant="underline">
         <TabsList>
@@ -1348,6 +1361,30 @@ function GSTHub() {
     },
   });
 
+  const syncCycle = useMutation({
+    mutationFn: (cycleId: string) => api.post<GSTFilingCycle>(`/gst-filing/${cycleId}/sync`, {}),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+      if (data.last_sync_status === 'ok' && data.status === 'filed' && data.auto_invoice_number && data.auto_invoice_id) {
+        queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+        setFiledSuccess({
+          cycleId: data.id,
+          clientName: data.client_name || 'Client',
+          clientMobile: data.client_mobile,
+          period: data.period,
+          invoiceId: data.auto_invoice_id,
+          invoiceNumber: data.auto_invoice_number,
+          invoiceTotal: data.auto_invoice_total || 0,
+          existingArn: data.acknowledgement_number,
+        });
+      } else if (data.last_sync_status === 'ok') {
+        toast.success(`${data.client_name} — still ${data.status.replace('_', ' ')} on the portal.`);
+      } else {
+        toast.error(`Couldn't sync ${data.client_name}'s GST status`, { description: data.last_sync_error || undefined });
+      }
+    },
+  });
+
   const confirmEmail = useMutation({
     mutationFn: (cycleId: string) => api.post<GSTFilingCycle>(`/gst-filing/${cycleId}/confirm-email`, {
       confirmation_email_received_at: new Date().toISOString(),
@@ -1455,7 +1492,7 @@ function GSTHub() {
 
       <TableShell>
         <TableScroll>
-          <TableHeader $cols={GST_COLS}>
+          <TableHeader $cols={GST_COLS} $minWidth={GST_MIN}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
             <div>Priority</div>
@@ -1493,6 +1530,8 @@ function GSTHub() {
                   onOpenPortal={() => openPortal.mutate(cycle.id)}
                   onConfirmEmail={() => confirmEmail.mutate(cycle.id)}
                   onUploadDoc={() => setUploadCycle(cycle)}
+                  onSync={() => syncCycle.mutate(cycle.id)}
+                  syncing={syncCycle.isPending && syncCycle.variables === cycle.id}
                 />
               ))}
             </div>
@@ -1556,11 +1595,12 @@ function GSTHub() {
 /* ── GST Cycle Row ──────────────────────────────────────────────────── */
 
 function GSTCycleRow({
-  cycle, selected, onToggle, onStatusChange, onDocStatusChange, onOpenPortal, onConfirmEmail, onUploadDoc,
+  cycle, selected, onToggle, onStatusChange, onDocStatusChange, onOpenPortal, onConfirmEmail, onUploadDoc, onSync, syncing,
 }: {
   cycle: GSTFilingCycle; selected: boolean; onToggle: () => void;
   onStatusChange: (s: string) => void; onDocStatusChange: (s: string) => void;
   onOpenPortal: () => void; onConfirmEmail: () => void; onUploadDoc: () => void;
+  onSync: () => void; syncing: boolean;
 }) {
   // Filing statuses are both lower-bounded (can't run ahead of docs) and
   // upper-bounded (collection statuses disappear once docs are fully received).
@@ -1575,11 +1615,14 @@ function GSTCycleRow({
   const portalBlocked  = !isStatusReachable('filing_in_progress', cycle.doc_status);
   const confirmBlocked = !isStatusReachable('filed', cycle.doc_status);
 
+  const reason = pendingReason(cycle);
+
   return (
-    <TableRow $selected={selected} $cols={GST_COLS}>
+    <>
+    <TableRow $selected={selected} $cols={GST_COLS} $minWidth={GST_MIN}>
       <div><Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${cycle.client_name}`} /></div>
 
-      {/* Client — avatar + name + phone (compact, single column) */}
+      {/* Client — avatar + name (consistent with TDS/ROC/ITR tabs) */}
       <ClientCell>
         {(() => {
           const av = avatarFor(cycle.client_name || '?');
@@ -1587,7 +1630,6 @@ function GSTCycleRow({
         })()}
         <div style={{ minWidth: 0 }}>
           <ClientName>{cycle.client_name}</ClientName>
-          {cycle.client_mobile && <Mobile><Phone />{cycle.client_mobile}</Mobile>}
         </div>
       </ClientCell>
 
@@ -1714,9 +1756,94 @@ function GSTCycleRow({
           </Tooltip>
         )}
 
+        {/* GSP sync — check filing status on the government portal */}
+        {cycle.status !== 'filed' && (
+          <Tooltip content={
+            cycle.last_sync_status === 'error' || cycle.last_sync_status === 'not_configured'
+              ? `Sync failed: ${cycle.last_sync_error || 'unknown error'}`
+              : cycle.last_synced_at
+                ? `Last synced ${new Date(cycle.last_synced_at).toLocaleString('en-IN')} — Sync now`
+                : 'Sync filing status from the government portal'
+          }>
+            <ActionBtn
+              $tone={cycle.last_sync_status === 'error' || cycle.last_sync_status === 'not_configured' ? 'destructive' : 'primary'}
+              onClick={onSync}
+              disabled={syncing}
+              aria-label="Sync GST filing status"
+            >
+              {syncing ? <Loader2 /> : <RefreshCw />}
+            </ActionBtn>
+          </Tooltip>
+        )}
+
         {cycle.status === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
       </ActionsCell>
     </TableRow>
+
+    {/* ── Mobile card (shown < sm) — same data + controls, stacked ── */}
+    <CollapsibleMobileCard
+      leading={(() => {
+        const av = avatarFor(cycle.client_name || '?');
+        return <Avatar $bg={av.palette.bg} $fg={av.palette.fg}>{av.initials}</Avatar>;
+      })()}
+      title={cycle.client_name}
+      subtitle={`${cycle.return_type || 'GST'} · ${cycle.period}`}
+      trailing={<Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>{cycle.client_priority}</Badge>}
+    >
+      <CardField label="Doc status" grow><Select value={cycle.doc_status} onChange={onDocStatusChange} options={DOC_STATUS_OPTIONS} size="sm" fullWidth /></CardField>
+      <CardField label="Filing" grow><Select value={cycle.status} onChange={onStatusChange} options={reachableStatusOptions} size="sm" fullWidth /></CardField>
+      {reason && (
+        <CardField label="Why pending">
+          <WhyChip $tone={reason.tone}>
+            {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
+            {reason.label}
+          </WhyChip>
+        </CardField>
+      )}
+      {cycle.reminder_count > 0 && (
+        <CardField label="Reminders">{cycle.reminder_count}× sent{cycle.reminder_count >= 2 ? ' ⚠️' : ''}</CardField>
+      )}
+      <CardActions>
+        {cycle.status !== 'filed' && (
+          <ActionBtn $tone="primary" onClick={advanceBlocked ? undefined : () => onStatusChange(nextStatus)}
+            aria-label="Advance filing status" style={advanceBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
+            {advanceBlocked ? <Lock /> : <CheckCircle2 />}
+          </ActionBtn>
+        )}
+        {cycle.status === 'filing_in_progress' && (
+          <ActionBtn $tone="success" onClick={confirmBlocked ? undefined : onConfirmEmail}
+            aria-label="Confirm email received" style={confirmBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
+            <Mail />
+          </ActionBtn>
+        )}
+        {cycle.client_mobile && cycle.status !== 'filed' && (
+          <ActionBtn as="a" $tone="success"
+            href={`https://wa.me/${toWaNumber(cycle.client_mobile)}?text=${encodeURIComponent(`Dear ${cycle.client_name || 'Client'}, please share your GST documents for ${cycle.period}.`)}`}
+            target="_blank" rel="noopener noreferrer" aria-label="Send WhatsApp reminder">
+            <MessageSquare />
+          </ActionBtn>
+        )}
+        <ActionBtn $tone="primary" onClick={onUploadDoc} aria-label="Upload document"><Upload /></ActionBtn>
+        {['data_verified', 'filing_in_progress'].includes(cycle.status) && (
+          <ActionBtn $tone="warning" onClick={portalBlocked ? undefined : onOpenPortal}
+            aria-label="Open GST portal" style={portalBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
+            <ExternalLink />
+          </ActionBtn>
+        )}
+        {cycle.status !== 'filed' && (
+          <ActionBtn
+            $tone={cycle.last_sync_status === 'error' || cycle.last_sync_status === 'not_configured' ? 'destructive' : 'primary'}
+            onClick={onSync}
+            disabled={syncing}
+            aria-label="Sync GST filing status"
+          >
+            {syncing ? <Loader2 /> : <RefreshCw />}
+          </ActionBtn>
+        )}
+        {cycle.status === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
+      </CardActions>
+    </CollapsibleMobileCard>
+    </>
   );
 }
 
@@ -1809,7 +1936,7 @@ function ComplianceFilingHub({
 
       <TableShell>
         <TableScroll>
-          <TableHeader $cols={COMP_COLS}>
+          <TableHeader $cols={COMP_COLS} $minWidth={COMP_MIN}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
             <div>Filing</div>
@@ -1891,11 +2018,14 @@ function ComplianceRow({
   onStatusChange: (s: string) => void; portalUrl: string; portalLabel: string;
 }) {
   const displayStatus = normalizeStatus(event.status);
-  const isOverdue = new Date(event.due_date) < new Date() && event.status !== 'filed';
+  // Local-midnight day diff (not raw Date compare) so a deadline due *today*
+  // doesn't read as overdue all morning in IST.
+  const isOverdue = daysOverdue(event.due_date) > 0 && event.status !== 'filed';
 
   return (
-    <TableRow $selected={selected} $cols={COMP_COLS}>
-      <div><Checkbox checked={selected} onChange={onToggle} size="sm" /></div>
+    <>
+    <TableRow $selected={selected} $cols={COMP_COLS} $minWidth={COMP_MIN}>
+      <div><Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${event.client_name}`} /></div>
       <ClientCell>
         {(() => {
           const av = avatarFor(event.client_name || '?');
@@ -1910,8 +2040,11 @@ function ComplianceRow({
         {event.title}
       </div>
       <div>
-        <DueDate $overdue={isOverdue}>{event.due_date}</DueDate>
-        {isOverdue && <span style={{ marginLeft: 6, fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600 }}>OVERDUE</span>}
+        {/* single flex child so the cell aligns identically to the GST table's cells */}
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+          <DueDate $overdue={isOverdue}>{event.due_date}</DueDate>
+          {isOverdue && <span style={{ fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600 }}>OVERDUE</span>}
+        </span>
       </div>
       <div>
         <Select
@@ -1946,6 +2079,38 @@ function ComplianceRow({
         {displayStatus === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
       </ActionsCell>
     </TableRow>
+
+    {/* ── Mobile card (shown < sm) ── */}
+    <CollapsibleMobileCard
+      leading={(() => {
+        const av = avatarFor(event.client_name || '?');
+        return <Avatar $bg={av.palette.bg} $fg={av.palette.fg}>{av.initials}</Avatar>;
+      })()}
+      title={event.title}
+      subtitle={event.client_name}
+      trailing={isOverdue ? <Badge tone="destructive" size="sm">Overdue</Badge> : undefined}
+    >
+      <CardField label="Due">
+        <DueDate $overdue={isOverdue}>{event.due_date}</DueDate>
+        {isOverdue && <span style={{ fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600, marginLeft: 4 }}>ago</span>}
+      </CardField>
+      <CardField label="Status" grow><Select value={displayStatus} onChange={onStatusChange} options={STATUS_OPTIONS} size="sm" fullWidth /></CardField>
+      <CardActions>
+        {displayStatus !== 'filed' && (
+          <ActionBtn $tone="primary" onClick={() => onStatusChange(NEXT_STATUS[displayStatus])} aria-label="Advance status">
+            <CheckCircle2 />
+          </ActionBtn>
+        )}
+        {['data_verified', 'filing_in_progress'].includes(displayStatus) && (
+          <ActionBtn as="a" $tone="warning" href={portalUrl} target="_blank" rel="noopener noreferrer"
+            onClick={() => onStatusChange('filing_in_progress')} aria-label={portalLabel}>
+            <ExternalLink />
+          </ActionBtn>
+        )}
+        {displayStatus === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
+      </CardActions>
+    </CollapsibleMobileCard>
+    </>
   );
 }
 

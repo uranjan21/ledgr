@@ -9,13 +9,9 @@
 export {
   ThemeProvider,
   GlobalStyles,
-  lightTheme,
-  darkTheme,
   tokens,
-  palette,
   typography,
   spacing,
-  radii,
   shadow,
   border,
   motion,
@@ -26,6 +22,9 @@ export type {
   Theme,
   SemanticColor,
   ThemeProviderProps,
+  ColorScale,
+  PaletteShape,
+  RadiiScale,
 } from './theme';
 
 /* ── Primitives ─────────────────────────────────────────────────────── */
@@ -54,6 +53,7 @@ export * from './interactive/Select';
 /* ── Patterns ───────────────────────────────────────────────────────── */
 export * from './patterns/EmptyState';
 export * from './patterns/PageHeader';
+export * from './patterns/AreaToolbar';
 export * from './patterns/SegmentedControl';
 export * from './patterns/StatusBadge';
 export * from './patterns/MonthPicker';
@@ -75,3 +75,4 @@ export * from './data/StatCard';
 export * from './data/DataTable';
 export * from './data/KanbanBoard';
 export * from './data/ChartCard';
+export * from './patterns/KpiCard';

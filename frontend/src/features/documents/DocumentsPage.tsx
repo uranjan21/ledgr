@@ -7,7 +7,7 @@
  * Consistent with Billing → By Client and the WhatsApp Hub.
  */
 import styled from 'styled-components';
-import { PageHeader } from '@ledgr/ui';
+import { PageHeader, Separator } from '@ledgr/ui';
 import { FileText } from 'lucide-react';
 import { DocumentWorkspace } from './DocumentWorkspace';
 
@@ -32,6 +32,7 @@ export function DocumentsPage() {
         title="Documents"
         subtitle="One workspace per client — track required documents and manage the files you've collected."
       />
+      <Separator />
       <DocumentWorkspace />
     </Shell>
   );

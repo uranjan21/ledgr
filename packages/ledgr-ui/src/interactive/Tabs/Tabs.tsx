@@ -58,17 +58,34 @@ export function Tabs({
 
 /* ── TabsList ────────────────────────────────────────────────────────── */
 
+/* Mobile scroll mixin shared by all variants so tabs never overflow the
+   viewport. Invisible scrollbar preserves the clean look. */
+const mobileScroll = css`
+  @media (max-width: 639px) {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+    flex-wrap: nowrap;
+    /* Fade hint on right edge so the CA knows there's more */
+    -webkit-mask-image: linear-gradient(to right, black calc(100% - 32px), transparent 100%);
+    mask-image:         linear-gradient(to right, black calc(100% - 32px), transparent 100%);
+  }
+`;
+
 const listStyles = {
   underline: css`
     display: flex;
     align-items: center;
     gap: 0;
     border-bottom: 1px solid ${({ theme }) => theme.color.border};
+    ${mobileScroll}
   `,
   pills: css`
     display: inline-flex;
     align-items: center;
     gap: ${({ theme }) => theme.spacing[1]};
+    ${mobileScroll}
   `,
   segmented: css`
     display: inline-flex;
@@ -77,6 +94,7 @@ const listStyles = {
     padding: 4px;
     background: ${({ theme }) => theme.color.muted};
     border-radius: ${({ theme }) => theme.radii.lg};
+    ${mobileScroll}
   `,
 };
 
