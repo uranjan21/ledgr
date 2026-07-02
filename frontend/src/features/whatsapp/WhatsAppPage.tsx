@@ -14,7 +14,7 @@
  *
  * Connection + credentials live in the global Settings page (Settings → WhatsApp).
  */
-import { Fragment, useMemo, useState } from 'react';
+import { Fragment, useCallback, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
@@ -48,6 +48,7 @@ interface ReviewDoc {
   created_at: string;
 }
 interface WaConfig { enabled: boolean; provider: string; connected: boolean }
+interface ChecklistItem { id: string; doc_type: string; label: string; service_type: string | null; status: string }
 
 const STATUS_TONE: Record<string, 'warning' | 'success' | 'destructive' | 'neutral'> = {
   pending: 'warning', accepted: 'success', rejected: 'destructive',
@@ -129,7 +130,7 @@ function sizeStr(n: number | null) {
 
 function DocGroup({ group, docs, defaultOpen, onAccept, onReject }: {
   group: DocGroupCfg; docs: ReviewDoc[]; defaultOpen: boolean;
-  onAccept: (id: string) => void; onReject: (d: ReviewDoc) => void;
+  onAccept: (d: ReviewDoc) => void; onReject: (d: ReviewDoc) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
@@ -150,7 +151,7 @@ function DocGroup({ group, docs, defaultOpen, onAccept, onReject }: {
           <Button as="a" variant="ghost" size="sm" href={`${API_BASE}/documents/${d.id}/download`} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink />}>View</Button>
           {d.review_status === 'pending' && (
             <>
-              <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => onAccept(d.id)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
+              <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => onAccept(d)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
               <Button size="sm" variant="outline" startIcon={<X />} onClick={() => onReject(d)} style={{ color: 'var(--ledgr-destructive)', borderColor: 'var(--ledgr-destructive)' }}>Reject</Button>
             </>
           )}
@@ -172,6 +173,9 @@ export function WhatsAppPage() {
   const [rejectReason, setRejectReason] = useState('');
   const [showSim, setShowSim] = useState(false);
   const [simClient, setSimClient] = useState('');
+  // Accept-with-categorization state
+  const [acceptDoc, setAcceptDoc] = useState<ReviewDoc | null>(null);
+  const [selectedChecklistId, setSelectedChecklistId] = useState<string>('');
 
   const { data: allDocs = [], isLoading } = useQuery<ReviewDoc[]>({
     queryKey: ['wa-review'], queryFn: () => api.get('/whatsapp/review-queue?status_filter=all'),
@@ -181,10 +185,32 @@ export function WhatsAppPage() {
     queryKey: ['clients-simple'], queryFn: () => api.get('/clients?search='),
   });
 
-  const accept = useMutation({
-    mutationFn: (id: string) => api.post(`/whatsapp/documents/${id}/accept`, {}),
-    onSuccess: () => { qc.invalidateQueries({ queryKey: ['wa-review'] }); qc.invalidateQueries({ queryKey: ['document-checklist-all'] }); toast.success('Document accepted'); },
+  // Fetch pending checklist when a doc is selected for acceptance
+  const acceptClientId = acceptDoc?.client_id;
+  const { data: pendingChecklist = [] } = useQuery<ChecklistItem[]>({
+    queryKey: ['wa-pending-checklist', acceptClientId],
+    queryFn: () => api.get(`/whatsapp/client/${acceptClientId}/pending-checklist`),
+    enabled: !!acceptClientId,
   });
+
+  const accept = useMutation({
+    mutationFn: ({ id, checklist_item_id }: { id: string; checklist_item_id?: string }) =>
+      api.post(`/whatsapp/documents/${id}/accept`, { checklist_item_id: checklist_item_id || null }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['wa-review'] });
+      qc.invalidateQueries({ queryKey: ['document-checklist-all'] });
+      qc.invalidateQueries({ queryKey: ['gst-filing'] });
+      qc.invalidateQueries({ queryKey: ['wa-pending-checklist'] });
+      qc.invalidateQueries({ queryKey: ['documents'] });
+      toast.success('Document accepted & categorized');
+      setAcceptDoc(null); setSelectedChecklistId('');
+    },
+  });
+
+  const handleAcceptClick = useCallback((d: ReviewDoc) => {
+    setAcceptDoc(d);
+    setSelectedChecklistId('');
+  }, []);
   const reject = useMutation({
     mutationFn: ({ id, reason }: { id: string; reason: string }) => api.post(`/whatsapp/documents/${id}/reject`, { reason }),
     onSuccess: () => {
@@ -332,7 +358,7 @@ export function WhatsAppPage() {
                         return (
                           <DocGroup key={g.key} group={g} docs={docs}
                             defaultOpen={g.key === 'pending' || selDocs.every(d => d.review_status !== 'pending')}
-                            onAccept={(id) => accept.mutate(id)} onReject={(d) => { setRejectDoc(d); setRejectReason(''); }} />
+                            onAccept={(d) => handleAcceptClick(d)} onReject={(d) => { setRejectDoc(d); setRejectReason(''); }} />
                         );
                       })}
                     </MDRightBody>
@@ -377,7 +403,7 @@ export function WhatsAppPage() {
                         <Button as="a" variant="ghost" size="sm" href={`${API_BASE}/documents/${d.id}/download`} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink />}>View</Button>
                         {d.review_status === 'pending' && (
                           <>
-                            <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => accept.mutate(d.id)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
+                            <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => handleAcceptClick(d)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
                             <Button size="sm" variant="outline" startIcon={<X />} onClick={() => { setRejectDoc(d); setRejectReason(''); }} style={{ color: 'var(--ledgr-destructive)', borderColor: 'var(--ledgr-destructive)' }}>Reject</Button>
                           </>
                         )}
@@ -397,7 +423,7 @@ export function WhatsAppPage() {
                         <Button as="a" variant="outline" size="sm" href={`${API_BASE}/documents/${d.id}/download`} target="_blank" rel="noopener noreferrer" startIcon={<ExternalLink />}>View</Button>
                         {d.review_status === 'pending' && (
                           <>
-                            <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => accept.mutate(d.id)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
+                            <Button size="sm" variant="outline" startIcon={<Check />} onClick={() => handleAcceptClick(d)} style={{ color: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}>Accept</Button>
                             <Button size="sm" variant="outline" startIcon={<X />} onClick={() => { setRejectDoc(d); setRejectReason(''); }} style={{ color: 'var(--ledgr-destructive)', borderColor: 'var(--ledgr-destructive)' }}>Reject</Button>
                           </>
                         )}
@@ -411,6 +437,45 @@ export function WhatsAppPage() {
           </Stack>
         </TabsContent>
       </Tabs>
+
+      {/* Accept & Categorize dialog */}
+      <Dialog open={!!acceptDoc} onOpenChange={(o) => { if (!o) { setAcceptDoc(null); setSelectedChecklistId(''); } }} title="Accept & categorize document" size="sm">
+        <Stack gap={4}>
+          <div style={{ padding: '12px 14px', background: 'var(--ledgr-muted)', borderRadius: 'var(--ledgr-radius-md)', fontSize: 13 }}>
+            <strong>{acceptDoc?.filename}</strong>
+            <p style={{ margin: '4px 0 0', fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
+              from {acceptDoc?.client_name ?? 'Unknown'} · {acceptDoc ? new Date(acceptDoc.created_at).toLocaleString('en-IN') : ''}
+            </p>
+          </div>
+          <Stack gap={1}>
+            <Label>Which required document is this?</Label>
+            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
+              Map this file to a checklist item so all pages stay in sync. Select "Skip" if unsure.
+            </p>
+            <Select
+              value={selectedChecklistId}
+              onChange={setSelectedChecklistId}
+              placeholder={pendingChecklist.length === 0 ? 'No pending items for this client' : 'Select a required document…'}
+              options={[
+                ...pendingChecklist.map(item => ({
+                  value: item.id,
+                  label: `${item.label}${item.service_type ? ` (${item.service_type.toUpperCase()})` : ''}`,
+                })),
+                { value: 'other', label: 'Other (Accept without mapping)' }
+              ]}
+            />
+          </Stack>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" size="sm" onClick={() => { setAcceptDoc(null); setSelectedChecklistId(''); }}>Cancel</Button>
+            <Button size="sm" startIcon={<Check />}
+              loading={accept.isPending}
+              disabled={!selectedChecklistId}
+              onClick={() => acceptDoc && accept.mutate({ id: acceptDoc.id, checklist_item_id: selectedChecklistId === 'other' ? undefined : selectedChecklistId })}
+              style={{ background: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
+            >{selectedChecklistId === 'other' ? 'Accept' : 'Accept & map'}</Button>
+          </Stack>
+        </Stack>
+      </Dialog>
 
       {/* Reject dialog */}
       <Dialog open={!!rejectDoc} onOpenChange={(o) => { if (!o) setRejectDoc(null); }} title="Reject document" size="sm">

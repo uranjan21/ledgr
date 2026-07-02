@@ -86,6 +86,16 @@ const MiniBtn = styled.button<{ $tone?: 'info' | 'destructive' }>`
   &:disabled { opacity: 0.5; cursor: not-allowed; }
   & svg { width: 11px; height: 11px; }
 `;
+const ActionBtn = styled.button<{ $tone?: 'info' | 'destructive' }>`
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: ${({ theme }) => theme.radii.sm}; cursor: pointer; flex-shrink: 0;
+  border: 1px solid transparent; background: transparent;
+  color: ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive : $tone === 'info' ? theme.color.info : theme.color.mutedForeground)};
+  &:hover { background: ${({ theme }) => theme.color.muted + '20'}; border-color: ${({ theme }) => theme.color.border}; }
+  &:disabled { opacity: 0.5; cursor: not-allowed; }
+  & svg { width: 14px; height: 14px; }
+`;
+
 const ClassChip = styled.span`
   font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 9999px;
   background: ${({ theme }) => theme.color.primary + '14'}; color: ${({ theme }) => theme.color.primary};
@@ -97,27 +107,30 @@ const KVRow = styled.div`
 `;
 
 /* ── Checklist service section ───────────────────────────────────────── */
-function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId }: {
+function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId, allDocs, onOpenDoc }: {
   serviceType: string; items: DocumentChecklistItem[];
   onCycle: (id: string, next: StatusKey) => void; onRemind: (ids: string[]) => void; busyId: string | null;
+  allDocs: Doc[]; onOpenDoc: (d: Doc) => void;
 }) {
   const [open, setOpen] = useState(false);
   const meta = SERVICE_META[serviceType] ?? { label: serviceType, Icon: ClipboardList, hue: '#6b7280' };
-  const received = items.filter(i => i.status === 'received').length;
-  const pend = items.filter(i => isPending(i.status));
-  const pct = items.length ? Math.round((received / items.length) * 100) : 0;
+  const applicableItems = items.filter(i => i.status !== 'not_applicable');
+  const received = applicableItems.filter(i => i.status === 'received').length;
+  const pend = applicableItems.filter(i => isPending(i.status));
+  const unreminded = applicableItems.filter(i => i.status === 'pending');
+  const pct = applicableItems.length ? Math.round((received / applicableItems.length) * 100) : 0;
   const cycle = (s: string): StatusKey => (isPending(s) ? 'received' : s === 'received' ? 'not_applicable' : 'pending');
 
   return (
     <MDGroup>
-      <MDGroupHeader $hue={meta.hue} type="button" onClick={() => setOpen(o => !o)}>
+      <MDGroupHeader $hue={meta.hue} type="button" onClick={() => setOpen(o => !o)} style={{ borderBottom: open ? undefined : 'none' }}>
         <div className="g-icon"><meta.Icon /></div>
         <span className="g-label">{meta.label}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
           <div style={{ width: 56, height: 4, background: '#e5e7eb', borderRadius: 9999, overflow: 'hidden' }}>
             <div style={{ width: `${pct}%`, height: '100%', background: pct === 100 ? '#059669' : '#f59e0b' }} />
           </div>
-          <Badge tone={pend.length === 0 ? 'success' : 'warning'} size="sm">{received}/{items.length}</Badge>
+          <Badge tone={pend.length === 0 ? 'success' : 'warning'} size="sm">{received}/{applicableItems.length}</Badge>
         </div>
         {/* Docs complete → hand over to the Filing Hub (status is managed there). */}
         {pct === 100 && items.length > 0 && (
@@ -131,26 +144,48 @@ function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId }: {
             <FileCheck /> File now
           </MiniBtn>
         )}
-        {pend.length > 0 && open && (
-          <MiniBtn $tone="info" type="button" onClick={e => { e.stopPropagation(); onRemind(pend.map(i => i.id)); }}><Bell /> Remind ({pend.length})</MiniBtn>
+        {unreminded.length > 0 && open && (
+          <MiniBtn $tone="info" type="button" onClick={e => { e.stopPropagation(); onRemind(unreminded.map(i => i.id)); }}><Bell /> Remind ({unreminded.length})</MiniBtn>
         )}
         {open ? <ChevronDown className="chevron" /> : <ChevronRight className="chevron" />}
       </MDGroupHeader>
       {open && items.map(item => {
         const st = item.status as StatusKey;
         const Icon = STATUS[st]?.Icon ?? Clock;
+        const linkedDoc = item.document_id ? allDocs.find(d => d.id === item.document_id) : null;
         return (
-          <MDItemRow key={item.id}>
-            <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS[st]?.color, flexShrink: 0 }} />
-            <div className="grow">
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, textDecoration: st === 'not_applicable' ? 'line-through' : 'none', color: st === 'not_applicable' ? 'var(--ledgr-muted-foreground)' : undefined }}>{item.label}</p>
-              {item.received_date && <p style={{ margin: '1px 0 0', fontSize: 10, color: 'var(--ledgr-muted-foreground)' }}>Received {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>}
+          <MDItemRow key={item.id} style={{ flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', width: '100%', alignItems: 'center', gap: 12 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: STATUS[st]?.color, flexShrink: 0 }} />
+              <div style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div style={{ minWidth: 0, flexShrink: 1 }}>
+                  <p style={{ margin: 0, fontSize: 13, fontWeight: 500, textDecoration: st === 'not_applicable' ? 'line-through' : 'none', color: st === 'not_applicable' ? 'var(--ledgr-muted-foreground)' : undefined, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</p>
+                  {st !== 'not_applicable' && item.received_date && <p style={{ margin: '1px 0 0', fontSize: 10, color: 'var(--ledgr-muted-foreground)' }}>Received {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>}
+                </div>
+                <StatusToggle style={{ flexShrink: 0 }} $status={st} type="button" disabled={busyId === item.id} onClick={() => onCycle(item.id, cycle(item.status))}>
+                  <Icon /> {STATUS[st]?.label}
+                </StatusToggle>
+              </div>
+              <div style={{ display: 'flex', gap: 4, flexShrink: 0, marginLeft: 'auto' }}>
+                {item.status === 'pending' && (
+                  <ActionBtn $tone="info" title="Send Reminder" type="button" disabled={busyId === item.id} onClick={() => onRemind([item.id])}><Send /></ActionBtn>
+                )}
+                {item.status === 'reminded' && (
+                  <ActionBtn $tone="info" title="Send Reminder Again" type="button" disabled={busyId === item.id} onClick={() => onRemind([item.id])}><Send /></ActionBtn>
+                )}
+              </div>
             </div>
-            <StatusToggle $status={st} type="button" disabled={busyId === item.id} onClick={() => onCycle(item.id, cycle(item.status))}>
-              <Icon /> {STATUS[st]?.label}
-            </StatusToggle>
-            {isPending(item.status) && (
-              <MiniBtn $tone="info" type="button" disabled={busyId === item.id} onClick={() => onRemind([item.id])}><Bell /> Remind</MiniBtn>
+            {linkedDoc && (
+              <div
+                style={{ width: '100%', marginTop: 8, padding: '8px 12px', background: 'var(--ledgr-muted)', borderRadius: 6, display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}
+                onClick={() => onOpenDoc(linkedDoc)}
+              >
+                 <FileText style={{ width: 14, height: 14, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
+                 <div style={{ minWidth: 0, flexGrow: 1 }}>
+                   <p style={{ margin: 0, fontSize: 12, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{linkedDoc.filename}</p>
+                 </div>
+                 <span style={{ fontSize: 11, color: 'var(--ledgr-muted-foreground)', whiteSpace: 'nowrap', flexShrink: 0 }}>{sizeStr(linkedDoc.size)}</span>
+              </div>
             )}
           </MDItemRow>
         );
@@ -324,6 +359,8 @@ export function DocumentWorkspace() {
   const selClient = sel?.client ?? null;
   const selChecklist = sel?.cl ?? [];
   const selDocs = sel?.docs ?? [];
+  const linkedDocIds = useMemo(() => new Set(selChecklist.map(c => c.document_id).filter(Boolean)), [selChecklist]);
+  const unlinkedDocs = useMemo(() => selDocs.filter(d => !linkedDocIds.has(d.id)), [selDocs, linkedDocIds]);
 
   const itemsByService = useMemo(() => {
     const m = new Map<string, DocumentChecklistItem[]>();
@@ -412,7 +449,7 @@ export function DocumentWorkspace() {
               </HeaderActionPortal>
 
               <MDRightBody>
-                <Card size="sm" title="Required documents">
+                <Card size="sm" title="Required documents" scrollable maxHeight="45vh">
                   {orderedServices.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No checklist configured — set this client's compliance services in their profile.</p>
                   ) : (
@@ -423,24 +460,26 @@ export function DocumentWorkspace() {
                           busyId={busyChecklistId}
                           onCycle={(id, next) => updateStatus.mutate({ id, status: next })}
                           onRemind={(ids) => setRemindIds(ids)}
+                          allDocs={selDocs}
+                          onOpenDoc={setOpenDoc}
                         />
                       ))}
                     </Stack>
                   )}
                 </Card>
 
-                <Card size="sm" title="Uploaded files" subtitle={`${selDocs.length} file${selDocs.length !== 1 ? 's' : ''}`}>
-                  {selDocs.length === 0 ? (
-                    <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No files uploaded yet. Use Upload above to add one.</p>
+                <Card size="sm" title="Uploaded files" subtitle={`${unlinkedDocs.length} file${unlinkedDocs.length !== 1 ? 's' : ''}`} scrollable maxHeight="45vh">
+                  {unlinkedDocs.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>No unmapped files uploaded. Use Upload above to add one.</p>
                   ) : (
                     <MDGroup>
-                      {selDocs.map(d => (
+                      {unlinkedDocs.map(d => (
                         <MDItemRow key={d.id}>
                           <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
-                          <div className="grow" style={{ cursor: 'pointer' }} onClick={() => setOpenDoc(d)}>
-                            <Stack direction="row" align="center" gap={2}>
-                              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={d.filename}>{d.filename}</p>
-                              {d.doc_class && <ClassChip>{d.doc_class.replace(/_/g, ' ')}</ClassChip>}
+                          <div className="grow" style={{ cursor: 'pointer', minWidth: 0 }} onClick={() => setOpenDoc(d)}>
+                            <Stack direction="row" align="center" gap={2} style={{ minWidth: 0 }}>
+                              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', minWidth: 0, flexShrink: 1 }} title={d.filename}>{d.filename}</p>
+                              {d.doc_class && <ClassChip style={{ flexShrink: 0 }}>{d.doc_class.replace(/_/g, ' ')}</ClassChip>}
                             </Stack>
                             <p style={{ margin: '1px 0 0', fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>{sizeStr(d.size)} · {new Date(d.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
                           </div>

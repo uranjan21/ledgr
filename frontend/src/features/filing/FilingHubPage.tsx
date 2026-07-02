@@ -31,7 +31,7 @@ import {
 } from 'lucide-react';
 import { format as formatDate, parseISO, differenceInCalendarDays } from 'date-fns';
 import { api } from '@/api/client';
-import { openWhatsApp, toWaNumber, daysOverdue } from '@/lib/format';
+import { openWhatsApp, daysOverdue } from '@/lib/format';
 import { TemplatePicker } from '@/components/TemplatePicker';
 import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import { SmartRemindersDialog } from '@/features/agents/SmartRemindersDialog';
@@ -1436,6 +1436,10 @@ function GSTHub() {
   const [showBulkReminder, setShowBulkReminder] = useState(false);
   const [filedSuccess, setFiledSuccess] = useState<FiledSuccessData | null>(null);
   const [periodOpen, setPeriodOpen]   = useState(false);
+  // Document reminder dialog state
+  const [reminderClientId, setReminderClientId] = useState<string | null>(null);
+  const [reminderMessage, setReminderMessage] = useState('');
+  const [reminderPreviewLoading, setReminderPreviewLoading] = useState(false);
   const periodRef = useRef<HTMLDivElement>(null);
 
   // Close period dropdown on outside click
@@ -1514,6 +1518,38 @@ function GSTHub() {
           existingArn: data.acknowledgement_number,
         });
       }
+    },
+  });
+
+  // Document reminder preview + confirm
+  const handleOpenReminder = async (clientId: string) => {
+    setReminderClientId(clientId);
+    setReminderPreviewLoading(true);
+    try {
+      const res = await api.post<{ message: string }>('/document-checklist/send-reminder', { client_id: clientId });
+      setReminderMessage(res.message);
+    } catch {
+      toast.error('Failed to generate reminder');
+      setReminderClientId(null);
+    } finally {
+      setReminderPreviewLoading(false);
+    }
+  };
+
+  const confirmReminder = useMutation({
+    mutationFn: ({ clientId, message }: { clientId: string; message: string }) =>
+      api.post('/document-checklist/confirm-reminder', { client_id: clientId, message, channel: 'whatsapp' }),
+    onSuccess: (_data, vars) => {
+      queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
+      queryClient.invalidateQueries({ queryKey: ['document-checklist-all'] });
+      // Open WhatsApp with the message
+      const cycle = cycles.find(c => c.client_id === vars.clientId);
+      if (cycle?.client_mobile) {
+        openWhatsApp(cycle.client_mobile, vars.message);
+      }
+      toast.success('Reminder sent & tracked');
+      setReminderClientId(null);
+      setReminderMessage('');
     },
   });
 
@@ -1690,6 +1726,7 @@ function GSTHub() {
                   onConfirmEmail={() => confirmEmail.mutate(cycle.id)}
                   onSync={() => syncCycle.mutate(cycle.id)}
                   syncing={syncCycle.isPending && syncCycle.variables === cycle.id}
+                  onOpenReminder={handleOpenReminder}
                 />
               ))}
             </div>
@@ -1732,6 +1769,45 @@ function GSTHub() {
       />
 
       <FiledSuccessDialog data={filedSuccess} onClose={() => setFiledSuccess(null)} />
+
+      {/* Document Reminder Dialog */}
+      <Dialog
+        open={!!reminderClientId}
+        onOpenChange={(o) => { if (!o) { setReminderClientId(null); setReminderMessage(''); } }}
+        title="Send Document Reminder"
+        size="md"
+      >
+        <Stack gap={4}>
+          <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>
+            This message lists each pending document with its purpose. Review, edit if needed, then send.
+          </p>
+          {reminderPreviewLoading ? (
+            <Skeleton height={200} />
+          ) : (
+            <Textarea
+              value={reminderMessage}
+              onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setReminderMessage(e.target.value)}
+              rows={14}
+              style={{ fontFamily: 'monospace', fontSize: 12, lineHeight: 1.5 }}
+            />
+          )}
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" size="sm" onClick={() => { setReminderClientId(null); setReminderMessage(''); }}>
+              Cancel
+            </Button>
+            <Button
+              size="sm"
+              startIcon={<SendIcon />}
+              loading={confirmReminder.isPending}
+              disabled={!reminderMessage.trim() || reminderPreviewLoading}
+              onClick={() => reminderClientId && confirmReminder.mutate({ clientId: reminderClientId, message: reminderMessage })}
+              style={{ background: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
+            >
+              Send via WhatsApp
+            </Button>
+          </Stack>
+        </Stack>
+      </Dialog>
     </Stack>
   );
 }
@@ -1739,12 +1815,13 @@ function GSTHub() {
 /* ── GST Cycle Row ──────────────────────────────────────────────────── */
 
 function GSTCycleRow({
-  cycle, docState, selected, onToggle, onStatusChange, onOpenPortal, onConfirmEmail, onSync, syncing,
+  cycle, docState, selected, onToggle, onStatusChange, onOpenPortal, onConfirmEmail, onSync, syncing, onOpenReminder,
 }: {
   cycle: GSTFilingCycle; docState: DocState; selected: boolean; onToggle: () => void;
   onStatusChange: (s: string) => void;
   onOpenPortal: () => void; onConfirmEmail: () => void;
   onSync: () => void; syncing: boolean;
+  onOpenReminder: (clientId: string) => void;
 }) {
   // Two gates on the filing pipeline:
   //  1. Documents (owned by the Documents page): until the checklist is
@@ -1796,6 +1873,10 @@ function GSTCycleRow({
       <div style={{ minWidth: 0 }}>
         {(() => {
           const dc = DOC_CHIP[docState];
+          const hasChecklist = cycle.docs_required_count > 0;
+          const progressLabel = hasChecklist
+            ? `${cycle.docs_received_count}/${cycle.docs_required_count} received`
+            : dc.label;
           return (
             <Tooltip content="Document status is managed on the Documents page — click to open this client's documents.">
               <WhyChip
@@ -1804,7 +1885,7 @@ function GSTCycleRow({
                 $tone={dc.tone}
                 style={{ textDecoration: 'none', cursor: 'pointer' }}
               >
-                <dc.Icon />{dc.label}
+                <dc.Icon />{progressLabel}
               </WhyChip>
             </Tooltip>
           );
@@ -1886,14 +1967,12 @@ function GSTCycleRow({
           </Tooltip>
         )}
 
-        {/* WhatsApp reminder */}
-        {cycle.client_mobile && cycle.status !== 'filed' && (
-          <Tooltip content="Send WhatsApp reminder">
+        {/* Document reminder (smart template) */}
+        {cycle.status !== 'filed' && (
+          <Tooltip content="Send document reminder with detailed template">
             <ActionBtn
-              as="a"
               $tone="success"
-              href={`https://wa.me/${toWaNumber(cycle.client_mobile)}?text=${encodeURIComponent(`Dear ${cycle.client_name || 'Client'}, please share your GST documents for ${cycle.period}.`)}`}
-              target="_blank" rel="noopener noreferrer"
+              onClick={() => onOpenReminder(cycle.client_id)}
             >
               <MessageSquare />
             </ActionBtn>
@@ -1927,6 +2006,10 @@ function GSTCycleRow({
       <CardField label="Documents">
         {(() => {
           const dc = DOC_CHIP[docState];
+          const hasChecklist = cycle.docs_required_count > 0;
+          const progressLabel = hasChecklist
+            ? `${cycle.docs_received_count}/${cycle.docs_required_count} received`
+            : dc.label;
           return (
             <WhyChip
               as={Link}
@@ -1934,7 +2017,7 @@ function GSTCycleRow({
               $tone={dc.tone}
               style={{ textDecoration: 'none', cursor: 'pointer' }}
             >
-              <dc.Icon />{dc.label}
+              <dc.Icon />{progressLabel}
             </WhyChip>
           );
         })()}
@@ -1971,10 +2054,8 @@ function GSTCycleRow({
             <Mail />
           </ActionBtn>
         )}
-        {cycle.client_mobile && cycle.status !== 'filed' && (
-          <ActionBtn as="a" $tone="success"
-            href={`https://wa.me/${toWaNumber(cycle.client_mobile)}?text=${encodeURIComponent(`Dear ${cycle.client_name || 'Client'}, please share your GST documents for ${cycle.period}.`)}`}
-            target="_blank" rel="noopener noreferrer" aria-label="Send WhatsApp reminder">
+        {cycle.status !== 'filed' && (
+          <ActionBtn $tone="success" onClick={() => onOpenReminder(cycle.client_id)} aria-label="Send WhatsApp reminder">
             <MessageSquare />
           </ActionBtn>
         )}

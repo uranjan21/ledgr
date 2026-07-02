@@ -56,6 +56,8 @@ class InvoiceUpdate(BaseModel):
     issued_on: date | None = None
     due_on: date | None = None
     paid_on: date | None = None
+    payment_method: str | None = None  # upi | card | cash | bank_transfer | cheque
+    payment_reference: str | None = None
 
 
 class InvoiceRead(BaseModel):
@@ -75,5 +77,7 @@ class InvoiceRead(BaseModel):
     adjustment_type: str | None
     adjustment_reason: str | None
     adjustment_at: datetime | None
+    payment_method: str | None = None
+    payment_reference: str | None = None
     created_at: datetime
     client_name: str | None = None

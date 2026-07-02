@@ -280,6 +280,8 @@ class CycleRead(BaseModel):
     return_type: str | None
     status: str
     doc_status: str
+    docs_received_count: int = 0
+    docs_required_count: int = 0
     doc_notes: str | None
     reminder_count: int
     last_reminder_at: datetime | None
@@ -354,12 +356,25 @@ class LinkDocumentRequest(BaseModel):
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 async def _enrich(cycle: GSTFilingCycle, session: AsyncSession) -> CycleRead:
+    from app.models.document_checklist import DocumentChecklist
     client = await session.get(Client, cycle.client_id)
+    # Compute doc progress for this cycle's client
+    cl_items = (await session.execute(
+        select(DocumentChecklist).where(
+            DocumentChecklist.firm_id == cycle.firm_id,
+            DocumentChecklist.client_id == cycle.client_id,
+            DocumentChecklist.service_type == "gst",
+            DocumentChecklist.status != "not_applicable",
+        )
+    )).scalars().all()
+    received = sum(1 for i in cl_items if i.status == "received")
     return CycleRead(
         **cycle.model_dump(),
         client_name=client.name if client else None,
         client_mobile=client.mobile if client else None,
         client_priority=client.priority if client else "medium",
+        docs_received_count=received,
+        docs_required_count=len(cl_items),
     )
 
 
@@ -485,12 +500,32 @@ async def list_cycles(
     result = await session.execute(q)
     rows = result.all()
 
+    # Batch-fetch GST checklist counts per client to show "X/Y received"
+    from app.models.document_checklist import DocumentChecklist
+    client_ids = {cycle.client_id for cycle, *_ in rows}
+    cl_q = select(DocumentChecklist).where(
+        DocumentChecklist.firm_id == firm_id,
+        DocumentChecklist.client_id.in_(client_ids),
+        DocumentChecklist.service_type == "gst",
+        DocumentChecklist.status != "not_applicable",
+    )
+    cl_items = (await session.execute(cl_q)).scalars().all()
+    # Group by client_id: {client_id: (received, total)}
+    cl_counts: dict[str, tuple[int, int]] = {}
+    for item in cl_items:
+        key = str(item.client_id)
+        prev = cl_counts.get(key, (0, 0))
+        rcv = prev[0] + (1 if item.status == "received" else 0)
+        cl_counts[key] = (rcv, prev[1] + 1)
+
     enriched = [
         CycleRead(
             **cycle.model_dump(),
             client_name=client_name,
             client_mobile=client_mobile,
             client_priority=client_priority or "medium",
+            docs_received_count=cl_counts.get(str(cycle.client_id), (0, 0))[0],
+            docs_required_count=cl_counts.get(str(cycle.client_id), (0, 0))[1],
         )
         for cycle, client_name, client_mobile, client_priority in rows
     ]

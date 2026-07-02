@@ -30,6 +30,10 @@ export interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'>
   fadeIn?: 'none' | 'up';
   /** Animation delay in ms (used with fadeIn="up"). */
   delay?: 0 | 100 | 200 | 300;
+  /** Whether the card body should be scrollable. */
+  scrollable?: boolean;
+  /** Maximum height of the scrollable area (e.g. '400px', '50vh'). */
+  maxHeight?: string;
 }
 
 const fadeInUp = keyframes`
@@ -133,6 +137,18 @@ const StyledCard = styled.div<{
   ${({ $fadeIn, $delay }) => $fadeIn === 'up' && css`
     animation: ${fadeInUp} 0.35s cubic-bezier(0.16, 1, 0.3, 1) ${$delay}ms both;
   `}
+`;
+
+const ScrollableContent = styled.div<{ $maxHeight?: string }>`
+  flex: 1;
+  overflow-y: auto;
+  min-height: 0;
+  ${({ $maxHeight }) => $maxHeight && `max-height: ${$maxHeight};`}
+  padding-right: 4px;
+  &::-webkit-scrollbar { width: 6px; }
+  &::-webkit-scrollbar-track { background: transparent; }
+  &::-webkit-scrollbar-thumb { background: ${({ theme }) => theme.color.border}; border-radius: 4px; }
+  &::-webkit-scrollbar-thumb:hover { background: ${({ theme }) => theme.color.mutedForeground}; }
 `;
 
 export const CardHeader = styled.div<{ $inset?: boolean }>`
@@ -240,6 +256,8 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(function Card(
     noPadding = false,
     fadeIn = 'none',
     delay = 0,
+    scrollable = false,
+    maxHeight,
     children,
     ...rest
   },
@@ -271,7 +289,11 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(function Card(
           {action && <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>{action}</div>}
         </CardHeader>
       )}
-      {children}
+      {scrollable ? (
+        <ScrollableContent $maxHeight={maxHeight}>{children}</ScrollableContent>
+      ) : (
+        children
+      )}
     </StyledCard>
   );
 });

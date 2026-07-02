@@ -1,7 +1,7 @@
 /**
  * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { Fragment, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
@@ -19,12 +19,10 @@ import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
 import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
 import { CmdBar, ToolbarSpacer, FilterMenu } from '@/components/Toolbar';
-import { SourceOfTruthHint } from '@/components/SourceOfTruthHint';
-import { GovtSyncButton } from '@/components/GovtSyncButton';
 import {
   MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
   MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
-  MDStatRow, MDStatPill, MDRightBody, MDGroup, MDItemRow, MDEmptyRight,
+  MDStatRow, MDStatPill, MDEmptyRight,
 } from '@/components/MasterDetail';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
@@ -51,13 +49,6 @@ function filingTabFor(event: ComplianceEvent): string {
   return 'itr'; // itr, tax_audit, advance_tax
 }
 
-const STATUS_DISPLAY: Record<string, { label: string; tone: 'success' | 'warning' | 'destructive' | 'info' | 'neutral' }> = {
-  filed:    { label: 'Filed',    tone: 'success' },
-  na:       { label: 'N/A',      tone: 'neutral' },
-  overdue:  { label: 'Overdue',  tone: 'destructive' },
-  due:      { label: 'Due',      tone: 'warning' },
-  upcoming: { label: 'Upcoming', tone: 'info' },
-};
 
 /** Leading urgency tile icon + tone for a deadline row. */
 function rowIconFor(status: string): { tone: 'destructive' | 'warning' | 'info' | 'success' | 'muted'; Icon: typeof Clock } {
@@ -292,10 +283,7 @@ const TypeTag = styled.span`
   font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
 `;
 
-/* Due cell — date + relative hint inline. */
-const DueCell = styled.div`
-  gap: ${({ theme }) => theme.spacing[2]};
-`;
+
 
 const DueMain = styled.span`
   font-size: ${({ theme }) => theme.typography.fontSize.sm};
@@ -312,11 +300,7 @@ const DueRel = styled.span<{ $tone: 'destructive' | 'warning' | 'muted' }>`
   color: ${({ theme, $tone }) => ($tone === 'muted' ? theme.color.mutedForeground : theme.color[$tone])};
 `;
 
-/* Status cell — badge+hint (GST mirror) or Filed button + Select (editable). */
-const StatusCell = styled.div`
-  gap: ${({ theme }) => theme.spacing[2]};
-  flex-wrap: wrap;
-`;
+
 
 const Disclaimer = styled.p`
   margin: 0;
@@ -467,6 +451,108 @@ const FormFull = styled.div`
   grid-column: 1 / -1;
 `;
 
+
+/* ── Deadline table (right panel of master-detail) ─────────────────── */
+
+/* Shared column template — icon | title | type | due | rel | action */
+const DL_COLS = '28px 1fr 52px 80px 56px 36px';
+
+const DeadlineBody = styled.div`
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+`;
+
+const DeadlineTableHead = styled.div`
+  display: grid;
+  grid-template-columns: ${DL_COLS};
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `7px ${theme.spacing[4]}`};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.muted + '40'};
+  position: sticky;
+  top: 0;
+  z-index: 1;
+`;
+
+const DeadlineTH = styled.span`
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
+`;
+
+const DLSectionLabel = styled.div<{ $tone: 'destructive' | 'warning' | 'success' | 'muted' }>`
+  padding: ${({ theme }) => `4px ${theme.spacing[4]}`};
+  font-size: 10px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
+  text-transform: uppercase;
+  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border + '50'};
+  background: ${({ theme, $tone }) => {
+    const c = { destructive: theme.color.destructive, warning: theme.color.warning, success: theme.color.success, muted: theme.color.mutedForeground }[$tone];
+    return c + '0d';
+  }};
+  color: ${({ theme, $tone }) => ({
+    destructive: theme.color.destructive,
+    warning: theme.color.warning,
+    success: theme.color.success,
+    muted: theme.color.mutedForeground,
+  })[$tone]};
+  & svg { width: 11px; height: 11px; flex-shrink: 0; }
+`;
+
+const DLRow = styled.div`
+  display: grid;
+  grid-template-columns: ${DL_COLS};
+  gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `9px ${theme.spacing[4]}`};
+  align-items: center;
+  border-bottom: 1px solid ${({ theme }) => theme.color.border + '50'};
+  transition: background 120ms ease;
+  &:hover { background: ${({ theme }) => theme.color.muted + '30'}; }
+  &:last-child { border-bottom: none; }
+`;
+
+const DLLink = styled(Link)`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: ${({ theme }) => theme.radii.md};
+  color: ${({ theme }) => theme.color.mutedForeground};
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: all 120ms ease;
+  &:hover { background: ${({ theme }) => theme.color.muted}; color: ${({ theme }) => theme.color.foreground}; }
+  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: 2px; }
+`;
+
+function DeadlineRowEl({ e }: { e: ComplianceEvent }) {
+  const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
+  const due = dueParts(e.due_date, e.status);
+  return (
+    <DLRow>
+      <RowIcon $tone={iconTone}><RowI /></RowIcon>
+      <FilingTitle>{e.title}</FilingTitle>
+      <TypeTag>{typeTag(e)}</TypeTag>
+      <DueMain>{due.main}</DueMain>
+      <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+      <DLLink to={`/filing?tab=${filingTabFor(e)}`} title="Open in Filing Hub">
+        <ExternalLink size={14} />
+      </DLLink>
+    </DLRow>
+  );
+}
 
 /* ── Page ───────────────────────────────────────────────────────────── */
 
@@ -786,43 +872,42 @@ export function CompliancePage() {
                         </Stack>
                       </MDRightHeader>
 
-                      <MDRightBody>
-                        <MDGroup>
-                          {sel.events.map(e => {
-                            const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
-                            const due = dueParts(e.due_date, e.status);
-                            return (
-                              <MDItemRow key={e.id}>
-                                <RowIcon $tone={iconTone}><RowI /></RowIcon>
-                                <div className="grow">
-                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
-                                    <FilingTitle>{e.title}</FilingTitle>
-                                    <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
-                                    <TypeTag>{typeTag(e)}</TypeTag>
-                                  </div>
-                                  <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
-                                    Due {format(parseISO(e.due_date), 'd MMM yyyy')}
-                                  </p>
-                                </div>
-                                <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, flexShrink: 0 }}>
-                                  <DueMain>{due.main}</DueMain>
-                                  <DueRel $tone={due.relTone}>{due.rel}</DueRel>
-                                </span>
-                                <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
-                                  {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
-                                </Badge>
-                                {/* Read-only mirror — workflow status is edited in Filing Hub.
-                                    GovtSyncButton is a live refresh, not a status edit; GST is
-                                    excluded because Filing Hub has a richer sync for the same cycle. */}
-                                {!matchesTypeFilter(e, 'gst') && (
-                                  <GovtSyncButton event={e} queryKeysToInvalidate={[['compliance-events']]} />
-                                )}
-                                <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
-                              </MDItemRow>
-                            );
-                          })}
-                        </MDGroup>
-                      </MDRightBody>
+                      <DeadlineBody>
+                        <DeadlineTableHead>
+                          <span />
+                          <DeadlineTH>Filing</DeadlineTH>
+                          <DeadlineTH>Type</DeadlineTH>
+                          <DeadlineTH>Due</DeadlineTH>
+                          <span />
+                          <span />
+                        </DeadlineTableHead>
+                        {(() => {
+                          const overdue  = sel.events.filter(e => e.status === 'overdue');
+                          const dueToday = sel.events.filter(e => e.status === 'due');
+                          const upcoming = sel.events.filter(e => e.status !== 'overdue' && e.status !== 'due' && e.status !== 'filed' && e.status !== 'na');
+                          const closed   = sel.events.filter(e => e.status === 'filed' || e.status === 'na');
+                          return (
+                            <>
+                              {overdue.length > 0 && <>
+                                <DLSectionLabel $tone="destructive"><AlertCircle />Overdue · {overdue.length}</DLSectionLabel>
+                                {overdue.map(e => <DeadlineRowEl key={e.id} e={e} />)}
+                              </>}
+                              {dueToday.length > 0 && <>
+                                <DLSectionLabel $tone="warning"><Clock />Due Today · {dueToday.length}</DLSectionLabel>
+                                {dueToday.map(e => <DeadlineRowEl key={e.id} e={e} />)}
+                              </>}
+                              {upcoming.length > 0 && <>
+                                <DLSectionLabel $tone="muted"><Calendar />Upcoming · {upcoming.length}</DLSectionLabel>
+                                {upcoming.map(e => <DeadlineRowEl key={e.id} e={e} />)}
+                              </>}
+                              {closed.length > 0 && <>
+                                <DLSectionLabel $tone="success"><CheckCircle2 />Filed · {closed.length}</DLSectionLabel>
+                                {closed.map(e => <DeadlineRowEl key={e.id} e={e} />)}
+                              </>}
+                            </>
+                          );
+                        })()}
+                      </DeadlineBody>
                     </>
                   )}
                 </MDRight>

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timezone, date
 from uuid import UUID
 from html import escape
 
@@ -374,6 +374,58 @@ async def delete_invoice(
     await session.delete(invoice)
     await session.commit()
     return Response(status_code=204)
+
+
+PAYMENT_METHODS = ("upi", "card", "cash", "bank_transfer", "cheque")
+
+
+class MarkPaidRequest(BaseModel):
+    payment_method: str  # upi | card | cash | bank_transfer | cheque
+    payment_reference: str | None = None
+    paid_on: date | None = None  # defaults to today
+    notes: str | None = None
+
+
+@router.post("/{invoice_id}/mark-paid", response_model=InvoiceRead)
+async def mark_paid(
+    invoice_id: UUID,
+    body: MarkPaidRequest,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """Mark an invoice as paid — records payment method, date, and optional reference."""
+    if body.payment_method not in PAYMENT_METHODS:
+        raise HTTPException(status_code=422, detail=f"payment_method must be one of {PAYMENT_METHODS}")
+
+    invoice = await session.get(Invoice, invoice_id)
+    if not invoice or invoice.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Invoice not found")
+    if invoice.status == "paid":
+        raise HTTPException(status_code=422, detail="Invoice is already paid.")
+
+    from datetime import date as date_type
+    invoice.status = "paid"
+    invoice.paid_on = body.paid_on or date_type.today()
+    invoice.payment_method = body.payment_method
+    invoice.payment_reference = body.payment_reference
+    session.add(invoice)
+
+    session.add(TimelineEntry(
+        firm_id=firm_id,
+        client_id=invoice.client_id,
+        entry_type="invoice",
+        ref_id=invoice.id,
+        summary=(
+            f"Invoice #{invoice.number} marked paid — ₹{invoice.total:,.2f} via "
+            f"{body.payment_method.replace('_', ' ')}"
+            + (f" (ref: {body.payment_reference})" if body.payment_reference else "")
+        ),
+    ))
+    await session.commit()
+    await session.refresh(invoice)
+    client = await session.get(Client, invoice.client_id)
+    return InvoiceRead(**invoice.model_dump(), client_name=client.name if client else None)
 
 
 @router.get("/{invoice_id}/pdf")

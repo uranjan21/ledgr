@@ -22,6 +22,8 @@ class Invoice(SQLModel, table=True):
     issued_on: date | None = Field(default=None)
     due_on: date | None = Field(default=None)
     paid_on: date | None = Field(default=None)
+    payment_method: str | None = Field(default=None, max_length=30)  # upi | card | cash | bank_transfer | cheque
+    payment_reference: str | None = Field(default=None, max_length=200)  # UPI ref / txn ID / cheque no.
     # Billing mismatch handling (e.g. billed 5k, client relationship-discounted to 4k).
     # total = subtotal + gst_amount - adjustment_amount.
     adjustment_amount: float = Field(default=0)

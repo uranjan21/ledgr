@@ -246,6 +246,8 @@ export interface GSTFilingCycle {
   return_type: string | null;
   status: GSTFilingStatus;
   doc_status: string;
+  docs_received_count: number;
+  docs_required_count: number;
   doc_notes: string | null;
   reminder_count: number;
   last_reminder_at: string | null;

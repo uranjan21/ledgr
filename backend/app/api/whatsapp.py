@@ -23,6 +23,9 @@ from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
 from app.models.document import Document
+from app.models.document_checklist import DocumentChecklist
+from app.models.cycle_document_link import CycleDocumentLink
+from app.models.gst_filing import GSTFilingCycle
 from app.models.user import User
 from app.models.whatsapp import WhatsAppConfig, WhatsAppMessage
 from app.services.whatsapp import InboundMessage, get_provider
@@ -229,9 +232,14 @@ async def review_queue(
     ]
 
 
+class AcceptRequest(BaseModel):
+    checklist_item_id: uuid_lib.UUID | None = None
+
+
 @router.post("/documents/{document_id}/accept", response_model=ReviewDoc)
 async def accept_document(
     document_id: uuid_lib.UUID,
+    body: AcceptRequest | None = None,
     session: AsyncSession = Depends(get_session),
     firm_id: uuid_lib.UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
@@ -244,12 +252,56 @@ async def accept_document(
     doc.reviewed_by = user.id
     doc.reviewed_at = datetime.now(timezone.utc)
     session.add(doc)
-    # Keep Filing Hub period-readiness in sync with this per-file review (SSOT).
-    from app.api.gst_filing import recompute_cycles_for_document
-    await recompute_cycles_for_document(doc.id, session)
-    # Tick off the matching onboarding checklist item, if the doc is classified.
-    from app.services.checklist_sync import auto_receive_for_document
-    await auto_receive_for_document(session, doc)
+
+    checklist_item_id = body.checklist_item_id if body else None
+
+    if checklist_item_id:
+        # Explicit categorization: CA told us which checklist item this doc fulfills.
+        item = await session.get(DocumentChecklist, checklist_item_id)
+        if not item or item.firm_id != firm_id or item.client_id != doc.client_id:
+            raise HTTPException(status_code=404, detail="Checklist item not found")
+        item.status = "received"
+        item.received_date = datetime.now(timezone.utc)
+        item.document_id = doc.id
+        item.updated_at = datetime.now(timezone.utc)
+        session.add(item)
+        # Copy the checklist doc_type onto the document so future auto-matching works.
+        if not doc.doc_class:
+            doc.doc_class = item.doc_type
+            session.add(doc)
+        # Auto-link to open GST filing cycles for this client.
+        open_cycles = (await session.execute(
+            select(GSTFilingCycle).where(
+                GSTFilingCycle.firm_id == firm_id,
+                GSTFilingCycle.client_id == doc.client_id,
+                GSTFilingCycle.status != "filed",
+            )
+        )).scalars().all()
+        for cycle in open_cycles:
+            # Only link if not already linked
+            existing_link = (await session.execute(
+                select(CycleDocumentLink).where(
+                    CycleDocumentLink.cycle_id == cycle.id,
+                    CycleDocumentLink.document_id == doc.id,
+                )
+            )).scalar_one_or_none()
+            if not existing_link:
+                session.add(CycleDocumentLink(
+                    firm_id=firm_id, cycle_id=cycle.id, document_id=doc.id,
+                ))
+        # Mirror checklist changes onto filing cycles.
+        from app.services.checklist_sync import sync_gst_cycles_for_client
+        await session.flush()
+        await sync_gst_cycles_for_client(session, firm_id, doc.client_id)
+    else:
+        # Fallback: auto-match using AI classification (existing behavior).
+        # Keep Filing Hub period-readiness in sync with this per-file review (SSOT).
+        from app.api.gst_filing import recompute_cycles_for_document
+        await recompute_cycles_for_document(doc.id, session)
+        # Tick off the matching onboarding checklist item, if the doc is classified.
+        from app.services.checklist_sync import auto_receive_for_document
+        await auto_receive_for_document(session, doc)
+
     await session.commit()
     client = await session.get(Client, doc.client_id)
     return ReviewDoc(
@@ -257,6 +309,38 @@ async def accept_document(
         filename=doc.filename, mime_type=doc.mime_type, size=doc.size,
         review_status=doc.review_status, created_at=doc.created_at,
     )
+
+
+class PendingChecklistItem(BaseModel):
+    id: uuid_lib.UUID
+    doc_type: str
+    label: str
+    service_type: str | None
+    status: str
+
+
+@router.get("/client/{client_id}/pending-checklist", response_model=list[PendingChecklistItem])
+async def client_pending_checklist(
+    client_id: uuid_lib.UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: uuid_lib.UUID = Depends(get_firm_id),
+):
+    """Return pending/reminded checklist items for a client — used by the
+    accept-with-categorization dialog so the CA can map incoming documents."""
+    items = (await session.execute(
+        select(DocumentChecklist).where(
+            DocumentChecklist.firm_id == firm_id,
+            DocumentChecklist.client_id == client_id,
+            DocumentChecklist.status.in_(["pending", "reminded"]),
+        ).order_by(DocumentChecklist.service_type, DocumentChecklist.label)
+    )).scalars().all()
+    return [
+        PendingChecklistItem(
+            id=i.id, doc_type=i.doc_type, label=i.label,
+            service_type=i.service_type, status=i.status,
+        )
+        for i in items
+    ]
 
 
 class RejectRequest(BaseModel):

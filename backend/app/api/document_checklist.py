@@ -278,6 +278,228 @@ async def bulk_remind(
     }
 
 
+# ── Predefined document purpose map ──────────────────────────────────────────
+DOC_PURPOSE: dict[str, str] = {
+    "sales_register": "Required to compute outward GST liability in your return",
+    "purchase_register": "Required to claim Input Tax Credit (ITC) in your return",
+    "bank_statement": "Required for reconciliation and verifying transactions",
+    "gst_portal_data": "Required for ITC reconciliation with portal data",
+    "gstr2a": "Required for ITC reconciliation — auto-populated purchase data",
+    "gstr2b": "Required for ITC reconciliation — auto-generated ITC statement",
+    "e_way_bills": "Required for transport compliance verification",
+    "credit_debit_notes": "Required for adjustments to taxable value",
+    "debit_credit_notes": "Required for adjustments to taxable value",
+    "hsn_summary": "Required for HSN-wise summary in GSTR-1",
+    "tds_certificates": "Required for TDS credit claim",
+    "form_16": "Required for salary income declaration in ITR",
+    "form_16a": "Required for TDS certificate on non-salary income",
+    "form_26as": "Required for tax credit reconciliation",
+    "ais": "Required for annual information statement verification",
+    "investment_proof": "Required for claiming deductions under Section 80C/80D",
+    "rent_receipt": "Required for claiming HRA exemption",
+    "loan_statement": "Required for interest deduction claims",
+    "balance_sheet": "Required for financial statement preparation",
+    "profit_loss": "Required for computing business income",
+    "trial_balance": "Required for financial statement preparation",
+}
+
+
+def _doc_purpose(doc_type: str) -> str:
+    """Return the purpose/reason for a document type."""
+    key = doc_type.lower().replace(" ", "_").replace("-", "_")
+    return DOC_PURPOSE.get(key, "Required for compliance filing")
+
+
+class SendReminderRequest(BaseModel):
+    client_id: uuid.UUID
+    checklist_ids: list[uuid.UUID] | None = None  # None = all pending
+    custom_message: str | None = None
+
+
+class ConfirmReminderRequest(BaseModel):
+    client_id: uuid.UUID
+    message: str
+    channel: str = "whatsapp"
+    checklist_ids: list[uuid.UUID] | None = None
+
+
+@router.post("/send-reminder")
+async def send_reminder_preview(
+    body: SendReminderRequest,
+    session: AsyncSession = Depends(get_session),
+    firm_id: uuid.UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """Generate a detailed reminder message with pending documents and WHY each is needed.
+    Returns the message for the CA to review/edit before sending."""
+    from app.models.firm import Firm
+
+    client = await session.get(Client, body.client_id)
+    if not client or client.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Client not found")
+    firm = await session.get(Firm, firm_id)
+    firm_name = firm.name if firm else "Your CA Firm"
+
+    # Get pending checklist items
+    q = select(DocumentChecklist).where(
+        DocumentChecklist.firm_id == firm_id,
+        DocumentChecklist.client_id == body.client_id,
+        DocumentChecklist.status.in_(["pending", "reminded"]),
+    )
+    if body.checklist_ids:
+        q = q.where(DocumentChecklist.id.in_(body.checklist_ids))
+    q = q.order_by(DocumentChecklist.service_type, DocumentChecklist.label)
+    result = await session.execute(q)
+    items = result.scalars().all()
+
+    if not items:
+        raise HTTPException(status_code=422, detail="No pending documents to remind about.")
+
+    if body.custom_message:
+        message = body.custom_message
+    else:
+        # Group items by service_type for structured message
+        groups: dict[str, list] = {}
+        for item in items:
+            svc = (item.service_type or "general").upper()
+            groups.setdefault(svc, []).append(item)
+
+        doc_lines = []
+        for svc, svc_items in groups.items():
+            doc_lines.append(f"\n📋 *{svc} Documents:*")
+            for item in svc_items:
+                purpose = _doc_purpose(item.doc_type)
+                doc_lines.append(f"  • {item.label} — {purpose}")
+
+        doc_list = "\n".join(doc_lines)
+        message = (
+            f"Dear {client.name},\n\n"
+            f"We hope this message finds you well. We require the following documents "
+            f"for your compliance filing:\n"
+            f"{doc_list}\n\n"
+            f"⏰ Kindly share these documents at the earliest to ensure timely filing "
+            f"and avoid any penalties or late fees.\n\n"
+            f"You can share documents via WhatsApp reply or email. "
+            f"If you have questions about any document, please don't hesitate to reach out.\n\n"
+            f"Thank you for your cooperation.\n"
+            f"Warm regards,\n{firm_name}"
+        )
+
+    return {
+        "message": message,
+        "pending_items": [
+            {"id": str(i.id), "doc_type": i.doc_type, "label": i.label,
+             "service_type": i.service_type, "purpose": _doc_purpose(i.doc_type)}
+            for i in items
+        ],
+        "client_name": client.name,
+        "client_mobile": client.mobile or client.phone or "",
+    }
+
+
+@router.post("/confirm-reminder")
+async def confirm_reminder(
+    body: ConfirmReminderRequest,
+    session: AsyncSession = Depends(get_session),
+    firm_id: uuid.UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
+):
+    """Confirm and record a document reminder after CA review. Updates tracking on
+    both checklist items (Documents page) and filing cycles (Filing page)."""
+    from app.models.communication_log import CommunicationLog
+    from app.models.gst_filing import GSTFilingCycle
+
+    client = await session.get(Client, body.client_id)
+    if not client or client.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    now = datetime.now(timezone.utc)
+
+    # Create communication log entry
+    log = CommunicationLog(
+        firm_id=firm_id,
+        client_id=body.client_id,
+        channel=body.channel,
+        message_body=body.message,
+        sent_at=now,
+        sent_by=user.id,
+    )
+    session.add(log)
+
+    # Update checklist items — track when each was last reminded
+    q = select(DocumentChecklist).where(
+        DocumentChecklist.firm_id == firm_id,
+        DocumentChecklist.client_id == body.client_id,
+        DocumentChecklist.status.in_(["pending", "reminded"]),
+    )
+    if body.checklist_ids:
+        q = q.where(DocumentChecklist.id.in_(body.checklist_ids))
+    items = (await session.execute(q)).scalars().all()
+    for item in items:
+        item.last_reminded_at = now
+        item.status = "reminded"
+        item.updated_at = now
+        session.add(item)
+
+    # Update filing cycles — sync reminder_count and last_reminder_at
+    cycles = (await session.execute(
+        select(GSTFilingCycle).where(
+            GSTFilingCycle.firm_id == firm_id,
+            GSTFilingCycle.client_id == body.client_id,
+            GSTFilingCycle.status != "filed",
+        )
+    )).scalars().all()
+    for cycle in cycles:
+        cycle.reminder_count += 1
+        cycle.last_reminder_at = now
+        cycle.updated_at = now
+        session.add(cycle)
+
+    await session.commit()
+    await session.refresh(log)
+
+    return {
+        "id": str(log.id),
+        "channel": log.channel,
+        "sent_at": log.sent_at.isoformat(),
+        "items_reminded": len(items),
+        "cycles_updated": len(cycles),
+    }
+
+
+@router.get("/reminder-history/{client_id}")
+async def reminder_history(
+    client_id: uuid.UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: uuid.UUID = Depends(get_firm_id),
+):
+    """Return reminder history for a client — shows how many reminders, when sent."""
+    from app.models.communication_log import CommunicationLog
+
+    client = await session.get(Client, client_id)
+    if not client or client.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    logs = (await session.execute(
+        select(CommunicationLog).where(
+            CommunicationLog.firm_id == firm_id,
+            CommunicationLog.client_id == client_id,
+        ).order_by(CommunicationLog.sent_at.desc())
+    )).scalars().all()
+
+    return [
+        {
+            "id": str(log.id),
+            "channel": log.channel,
+            "message_body": log.message_body,
+            "sent_at": log.sent_at.isoformat() if log.sent_at else None,
+            "response_received": log.response_received,
+            "response_date": log.response_date.isoformat() if log.response_date else None,
+        }
+        for log in logs
+    ]
+
+
 @router.delete("/{item_id}", status_code=204)
 async def delete_checklist_item(
     item_id: uuid.UUID,

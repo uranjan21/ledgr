@@ -329,6 +329,10 @@ export function BillingPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [showCreateRecurring, setShowCreateRecurring] = useState(false);
   const [recoverOpen, setRecoverOpen] = useState(false);
+  // Mark-paid dialog state
+  const [markPaidTarget, setMarkPaidTarget] = useState<Invoice | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState('upi');
+  const [paymentRef, setPaymentRef] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [sortField, setSortField] = useState<SortField>('date');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -416,6 +420,24 @@ export function BillingPage() {
     },
     onError: (err: unknown) => toast.error('Could not delete invoice', { description: err instanceof Error ? err.message : undefined }),
   });
+
+  const markPaid = useMutation({
+    mutationFn: ({ id, payment_method, payment_reference }: { id: string; payment_method: string; payment_reference?: string }) =>
+      api.post(`/invoices/${id}/mark-paid`, { payment_method, payment_reference: payment_reference || null }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      toast.success('Invoice marked as paid');
+      setMarkPaidTarget(null); setPaymentMethod('upi'); setPaymentRef('');
+    },
+    onError: (err: unknown) => toast.error('Could not mark paid', { description: err instanceof Error ? err.message : undefined }),
+  });
+
+  const handleMarkPaidOpen = (inv: Invoice) => {
+    setMarkPaidTarget(inv);
+    setPaymentMethod('upi');
+    setPaymentRef('');
+  };
 
   const totalBilled = invoices.reduce((s, i) => s + i.total, 0);
   const totalPaid = invoices.filter(i => i.status === 'paid').reduce((s, i) => s + i.total, 0);
@@ -608,7 +630,7 @@ export function BillingPage() {
                                 </DropdownMenuItem>
                               )}
                               {(inv.status === 'sent' || inv.status === 'overdue') && (
-                                <DropdownMenuItem onSelect={() => updateStatus.mutate({ id: inv.id, status: 'paid' })}>
+                                <DropdownMenuItem onSelect={() => handleMarkPaidOpen(inv)}>
                                   <CheckCircle2 />Mark as Paid
                                 </DropdownMenuItem>
                               )}
@@ -678,7 +700,7 @@ export function BillingPage() {
                             <Button variant="outline" size="sm" startIcon={<Send />} onClick={() => updateStatus.mutate({ id: inv.id, status: 'sent' })}>Mark Sent</Button>
                           )}
                           {(inv.status === 'sent' || inv.status === 'overdue') && (
-                            <Button variant="outline" size="sm" startIcon={<CheckCircle2 />} onClick={() => updateStatus.mutate({ id: inv.id, status: 'paid' })}>Mark Paid</Button>
+                            <Button variant="outline" size="sm" startIcon={<CheckCircle2 />} onClick={() => handleMarkPaidOpen(inv)}>Mark Paid</Button>
                           )}
                           <Button variant="outline" size="sm" startIcon={<MessageSquare />} onClick={() => sendWhatsApp.mutate(inv.id)}>WhatsApp</Button>
                           <Button variant="outline" size="sm" startIcon={<IndianRupee />} onClick={() => setAdjustInvoice(inv)}>Discount</Button>
@@ -770,6 +792,41 @@ export function BillingPage() {
       </Dialog>
       <CreateRecurringDialog open={showCreateRecurring} onClose={() => setShowCreateRecurring(false)} />
       <PaymentRecoveryDialog open={recoverOpen} onClose={() => setRecoverOpen(false)} />
+
+      <Dialog
+        open={!!markPaidTarget}
+        onOpenChange={(o) => { if (!o) { setMarkPaidTarget(null); setPaymentMethod('upi'); setPaymentRef(''); } }}
+        title="Mark Invoice as Paid"
+        description={markPaidTarget ? `Record payment for ${markPaidTarget.number} (₹${markPaidTarget.total.toLocaleString('en-IN')})` : undefined}
+        size="sm"
+      >
+        <Stack gap={4}>
+          <Stack gap={1}>
+            <Label>Payment Method</Label>
+            <Select value={paymentMethod} onChange={setPaymentMethod} options={[
+              { value: 'upi', label: 'UPI' },
+              { value: 'card', label: 'Credit / Debit Card' },
+              { value: 'bank_transfer', label: 'Bank Transfer (NEFT/RTGS)' },
+              { value: 'cash', label: 'Cash' },
+              { value: 'cheque', label: 'Cheque' },
+            ]} />
+          </Stack>
+          <Stack gap={1}>
+            <Label>Payment Reference (optional)</Label>
+            <Input value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)} placeholder="e.g. UPI Transaction ID or Cheque No." />
+          </Stack>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" onClick={() => { setMarkPaidTarget(null); setPaymentMethod('upi'); setPaymentRef(''); }}>Cancel</Button>
+            <Button
+              loading={markPaid.isPending}
+              onClick={() => markPaidTarget && markPaid.mutate({ id: markPaidTarget.id, payment_method: paymentMethod, payment_reference: paymentRef })}
+              style={{ background: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
+            >
+              Record Payment
+            </Button>
+          </Stack>
+        </Stack>
+      </Dialog>
 
       <ConfirmDialog
         open={!!deleteInvoice}
@@ -1301,14 +1358,31 @@ function ByClientView({
 }) {
   const queryClient = useQueryClient();
 
-  const updateStatus = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      api.patch(`/invoices/${id}`, { status, ...(status === 'paid' ? { paid_on: new Date().toISOString().split('T')[0] } : {}) }),
+  const [search, setSearch] = useState('');
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+
+  // Mark-paid dialog state (by-client view)
+  const [markPaidTarget, setMarkPaidTarget] = useState<Invoice | null>(null);
+  const [paymentMethod, setPaymentMethod] = useState('upi');
+  const [paymentRef, setPaymentRef] = useState('');
+
+  const markPaid = useMutation({
+    mutationFn: ({ id, payment_method, payment_reference }: { id: string; payment_method: string; payment_reference?: string }) =>
+      api.post(`/invoices/${id}/mark-paid`, { payment_method, payment_reference: payment_reference || null }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      toast.success('Invoice marked as paid');
+      setMarkPaidTarget(null); setPaymentMethod('upi'); setPaymentRef('');
     },
+    onError: (err: unknown) => toast.error('Could not mark paid', { description: err instanceof Error ? err.message : undefined }),
   });
+
+  const handleMarkPaidOpen = (inv: Invoice) => {
+    setMarkPaidTarget(inv);
+    setPaymentMethod('upi');
+    setPaymentRef('');
+  };
 
   // Group invoices by client
   const byClient = useMemo(() => {
@@ -1325,9 +1399,6 @@ function ByClientView({
       return outB - outA;
     });
   }, [invoices]);
-
-  const [search, setSearch] = useState('');
-  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
 
   const filteredClients = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -1455,7 +1526,10 @@ function ByClientView({
                       items={items}
                       defaultOpen={g.key !== 'paid'}
                       onView={onViewInvoice}
-                      onMarkPaid={(id) => updateStatus.mutate({ id, status: 'paid' })}
+                      onMarkPaid={(id) => {
+                        const inv = items.find(i => i.id === id);
+                        if (inv) handleMarkPaidOpen(inv);
+                      }}
                       onEdit={onEdit}
                       onDelete={onDelete}
                     />
@@ -1466,6 +1540,42 @@ function ByClientView({
           )}
         </MDRight>
       </MDShell>
+
+      <Dialog
+        open={!!markPaidTarget}
+        onOpenChange={(o) => { if (!o) { setMarkPaidTarget(null); setPaymentMethod('upi'); setPaymentRef(''); } }}
+        title="Mark Invoice as Paid"
+        description={markPaidTarget ? `Record payment for ${markPaidTarget.number} (₹${markPaidTarget.total.toLocaleString('en-IN')})` : undefined}
+        size="sm"
+      >
+        <Stack gap={4}>
+          <Stack gap={1}>
+            <Label>Payment Method</Label>
+            <Select value={paymentMethod} onChange={setPaymentMethod} options={[
+              { value: 'upi', label: 'UPI' },
+              { value: 'card', label: 'Credit / Debit Card' },
+              { value: 'bank_transfer', label: 'Bank Transfer (NEFT/RTGS)' },
+              { value: 'cash', label: 'Cash' },
+              { value: 'cheque', label: 'Cheque' },
+            ]} />
+          </Stack>
+          <Stack gap={1}>
+            <Label>Payment Reference (optional)</Label>
+            <Input value={paymentRef} onChange={(e) => setPaymentRef(e.target.value)} placeholder="e.g. UPI Transaction ID or Cheque No." />
+          </Stack>
+          <Stack direction="row" justify="end" gap={2}>
+            <Button variant="outline" size="sm" onClick={() => setMarkPaidTarget(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              loading={markPaid.isPending}
+              onClick={() => markPaidTarget && markPaid.mutate({ id: markPaidTarget.id, payment_method: paymentMethod, payment_reference: paymentRef })}
+              style={{ background: 'var(--ledgr-success)', borderColor: 'var(--ledgr-success)' }}
+            >
+              Record Payment
+            </Button>
+          </Stack>
+        </Stack>
+      </Dialog>
     </div>
   );
 }
