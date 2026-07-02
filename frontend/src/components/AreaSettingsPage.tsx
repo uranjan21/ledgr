@@ -109,7 +109,7 @@ const NavItem = styled.button<{ $active: boolean }>`
   border: none;
   background: ${({ $active, theme }) => ($active ? `${theme.color.accent}14` : 'transparent')};
   color: ${({ $active, theme }) => ($active ? theme.color.accent : theme.color.foreground)};
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ $active, theme }) => ($active ? theme.typography.fontWeight.semibold : theme.typography.fontWeight.medium)};
   cursor: pointer;
   transition: background ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard},

@@ -10,6 +10,7 @@ import {
   Badge, StatusBadge, Button, Input, Label, Select,
   Dialog, Tooltip, EmptyState, Skeleton, Stack, HeaderActionPortal, } from '@ledgr/ui';
 import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
+import { StatStrip } from '@/components/StatStrip';
 import {
   Calendar as CalendarIcon, ListChecks, Receipt as ReceiptIcon, StickyNote, History,
   AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin,
@@ -91,72 +92,6 @@ const ThreeCol = styled.div`
 `;
 
 /* Compact 4-cell horizontal stat strip */
-const StatStrip = styled.div`
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  background: ${({ theme }) => theme.color.card};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  box-shadow: ${({ theme }) => theme.shadow.xs};
-  overflow: hidden;
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    grid-template-columns: repeat(4, 1fr);
-  }
-`;
-
-const StatCell = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  border-right: 1px solid ${({ theme }) => theme.color.border};
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    border-bottom: none;
-    &:last-child { border-right: none; }
-  }
-
-  /* On mobile 2-col: bottom row has no bottom border */
-  &:nth-child(n+3) { border-bottom: none; }
-  /* On mobile 2-col: right column cells */
-  &:nth-child(even) { border-right: none; }
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    &:nth-child(even) { border-right: 1px solid ${({ theme }) => theme.color.border}; }
-  }
-`;
-
-const StatIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'success' | 'info' }>`
-  width: 32px;
-  height: 32px;
-  border-radius: ${({ theme }) => theme.radii.md};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  & svg { width: 15px; height: 15px; }
-  ${({ theme, $tone }) => {
-    const c = theme.color[$tone];
-    return `background: ${c}18; color: ${c};`;
-  }}
-`;
-
-const StatCellValue = styled.p`
-  margin: 0;
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize.xl};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-`;
-
-const StatCellLabel = styled.p`
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  white-space: nowrap;
-`;
 
 const InfoRow = styled.div`
   display: flex;
@@ -240,10 +175,6 @@ const FactorGrid = styled.div`
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: ${({ theme }) => theme.spacing[2]};
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    grid-template-columns: repeat(4, 1fr);
-  }
 `;
 
 const FactorCell = styled.div<{ $bad: boolean }>`
@@ -384,42 +315,12 @@ export function ClientDetailPage() {
         { key: 'overview', label: 'Overview', icon: <UserIcon style={{ width: 14, height: 14 }} />, content: (
           <Stack gap={4}>
             {/* ── Compact stat strip ── */}
-            <StatStrip>
-              <StatCell>
-                <StatIcon $tone={tasks.filter(t => t.status !== 'done').length > 0 ? 'warning' : 'success'}>
-                  <ListChecks />
-                </StatIcon>
-                <div>
-                  <StatCellValue>{tasks.filter(t => t.status !== 'done').length}</StatCellValue>
-                  <StatCellLabel>Open tasks</StatCellLabel>
-                </div>
-              </StatCell>
-              <StatCell>
-                <StatIcon $tone={events.filter(e => e.status === 'overdue').length > 0 ? 'destructive' : 'success'}>
-                  <AlertTriangle />
-                </StatIcon>
-                <div>
-                  <StatCellValue>{events.filter(e => e.status === 'overdue').length}</StatCellValue>
-                  <StatCellLabel>Overdue filings</StatCellLabel>
-                </div>
-              </StatCell>
-              <StatCell>
-                <StatIcon $tone="info"><FileText /></StatIcon>
-                <div>
-                  <StatCellValue>{docs.length}</StatCellValue>
-                  <StatCellLabel>Documents</StatCellLabel>
-                </div>
-              </StatCell>
-              <StatCell>
-                <StatIcon $tone={invoices.filter(i => i.status !== 'paid').length > 0 ? 'warning' : 'success'}>
-                  <ReceiptIcon />
-                </StatIcon>
-                <div>
-                  <StatCellValue>{invoices.filter(i => i.status !== 'paid').length}</StatCellValue>
-                  <StatCellLabel>Unpaid invoices</StatCellLabel>
-                </div>
-              </StatCell>
-            </StatStrip>
+            <StatStrip items={[
+              { icon: <ListChecks />, value: tasks.filter(t => t.status !== 'done').length, label: 'Open tasks', tone: tasks.filter(t => t.status !== 'done').length > 0 ? 'warning' : 'success' },
+              { icon: <AlertTriangle />, value: events.filter(e => e.status === 'overdue').length, label: 'Overdue filings', tone: events.filter(e => e.status === 'overdue').length > 0 ? 'destructive' : 'success' },
+              { icon: <FileText />, value: docs.length, label: 'Documents', tone: 'info' },
+              { icon: <ReceiptIcon />, value: invoices.filter(i => i.status !== 'paid').length, label: 'Unpaid invoices', tone: invoices.filter(i => i.status !== 'paid').length > 0 ? 'warning' : 'success' },
+            ]} />
 
             {/* ── Three-column: Contact | Compliance | Health Score ── */}
             <ThreeCol>
@@ -544,7 +445,7 @@ export function ClientDetailPage() {
           <CredentialsTab clientId={client.id} />
         )},
         { key: 'notes', label: `Notes (${notes.length})`, icon: <StickyNote style={{ width: 14, height: 14 }} />, content: (
-          <Card>
+          <Card title="Notes">
             {notes.length === 0 ? (
               <EmptyState icon={<StickyNote />} title="No notes yet" description="Use notes to capture conversations, decisions, or internal context for this client." />
             ) : (
@@ -565,7 +466,7 @@ export function ClientDetailPage() {
       label: 'Work',
       items: [
         { key: 'compliance', label: <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}><span>Compliance</span>{events.filter(e => e.status !== 'filed').length > 0 && <Badge tone="warning" size="sm">{events.filter(e => e.status !== 'filed').length}</Badge>}</Stack>, icon: <AlertTriangle style={{ width: 14, height: 14 }} />, content: (
-          <Card>
+          <Card title="Compliance deadlines">
             {events.length === 0 ? (
               <EmptyState icon={<CalendarIcon />} title="No compliance events" description="Generate deadlines from the Compliance page to populate this client's calendar." />
             ) : (
@@ -584,7 +485,7 @@ export function ClientDetailPage() {
           </Card>
         )},
         { key: 'tasks', label: `Tasks (${tasks.filter(t => t.status !== 'done').length})`, icon: <ListChecks style={{ width: 14, height: 14 }} />, content: (
-          <Card>
+          <Card title="Tasks">
             {tasks.length === 0 ? (
               <EmptyState icon={<ListChecks />} title="No tasks linked" description="Tasks created for this client will show up here." />
             ) : (
@@ -605,7 +506,7 @@ export function ClientDetailPage() {
           </Card>
         )},
         { key: 'documents', label: `Documents (${docs.length})`, icon: <FileText style={{ width: 14, height: 14 }} />, content: (
-          <Card>
+          <Card title="Documents">
             {docs.length === 0 ? (
               <EmptyState
                 icon={<FileText />}
@@ -640,7 +541,7 @@ export function ClientDetailPage() {
           </Card>
         )},
         { key: 'billing', label: <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}><span>Billing</span>{invoices.filter(i => i.status !== 'paid').length > 0 && <Badge tone="warning" size="sm">{invoices.filter(i => i.status !== 'paid').length}</Badge>}</Stack>, icon: <ReceiptIcon style={{ width: 14, height: 14 }} />, content: (
-          <Card>
+          <Card title="Invoices">
             {invoices.length === 0 ? (
               <EmptyState icon={<ReceiptIcon />} title="No invoices yet" description="Invoices raised against this client will appear here." />
             ) : (
@@ -678,7 +579,7 @@ export function ClientDetailPage() {
       label: 'History',
       items: [
         { key: 'activity', label: 'Activity', icon: <Activity style={{ width: 14, height: 14 }} />, content: (
-          <Card>
+          <Card title="Activity timeline">
             {timeline.length === 0 ? (
               <EmptyState icon={<History />} title="No activity yet" description="Status changes, uploads, and communications will appear here as a timeline." />
             ) : (

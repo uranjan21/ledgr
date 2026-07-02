@@ -34,6 +34,7 @@ import { api } from '@/api/client';
 import { openWhatsApp, daysOverdue } from '@/lib/format';
 import { TemplatePicker } from '@/components/TemplatePicker';
 import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
+import { StatStrip } from '@/components/StatStrip';
 import { SmartRemindersDialog } from '@/features/agents/SmartRemindersDialog';
 import { FilingReadyDialog } from '@/features/agents/FilingReadyDialog';
 import { RiskWatchdogDialog } from '@/features/agents/RiskWatchdogDialog';
@@ -317,111 +318,6 @@ const Shell = styled.div`
   }
 `;
 
-/* ── KPI Cards ──────────────────────────────────────────────────────── */
-
-type KpiTone = 'success' | 'warning' | 'info' | 'primary';
-
-const KPI_TONE_COLOR: Record<KpiTone, string> = {
-  success: 'var(--ledgr-success)',
-  warning: 'var(--ledgr-warning)',
-  info:    'var(--ledgr-info)',
-  primary: 'var(--ledgr-primary)',
-};
-
-/** Joined KPI strip — single card, cells split by hairline borders (matches dashboard WorkStrip) */
-const KpiGrid = styled.div`
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  background: ${({ theme }) => theme.color.card};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  box-shadow: ${({ theme }) => theme.shadow.xs};
-  overflow: hidden;
-
-  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
-    grid-template-columns: repeat(2, 1fr);
-  }
-`;
-
-const KpiCard = styled.div`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  border-right: 1px solid ${({ theme }) => theme.color.border};
-  &:last-child { border-right: none; }
-
-  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
-    &:nth-child(2n) { border-right: none; }
-    &:nth-child(-n + 2) { border-bottom: 1px solid ${({ theme }) => theme.color.border}; }
-  }
-`;
-
-const KpiIconTile = styled.div<{ $tone: KpiTone }>`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: ${({ theme }) => theme.radii.md};
-  background: ${({ $tone }) => KPI_TONE_COLOR[$tone] + '18'};
-  color: ${({ $tone }) => KPI_TONE_COLOR[$tone]};
-  & svg { width: 18px; height: 18px; }
-`;
-
-const KpiBody = styled.div`
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
-`;
-
-const KpiValueRow = styled.div`
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-`;
-
-const KpiValue = styled.span<{ $tone: KpiTone }>`
-  font-size: ${({ theme }) => theme.typography.fontSize.xl};
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  color: ${({ $tone }) => KPI_TONE_COLOR[$tone]};
-`;
-
-const KpiTotal = styled.span`
-  font-size: ${({ theme }) => theme.typography.fontSize.sm};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  color: ${({ theme }) => theme.color.mutedForeground};
-  font-variant-numeric: tabular-nums;
-`;
-
-const KpiLabel = styled.span`
-  font-size: 11px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
-
-const KpiProgressBar = styled.div`
-  height: 4px;
-  width: 100%;
-  margin-top: 3px;
-  background: ${({ theme }) => theme.color.muted};
-  border-radius: 9999px;
-  overflow: hidden;
-`;
-
-const KpiProgressFill = styled.div<{ $pct: number }>`
-  height: 100%;
-  width: ${({ $pct }) => Math.min(Math.max($pct, 0), 100)}%;
-  background: ${({ theme }) => theme.color.success};
-  border-radius: 9999px;
-  transition: width 0.4s ${({ theme }) => theme.motion.easing.standard};
-`;
-
 /* ── Smart Command Bar ──────────────────────────────────────────────── */
 
 /** Single-row toolbar: Search │ filter pills │ [spacer] │ Period pill │ CTA */
@@ -651,16 +547,16 @@ const TableScroll = styled.div`
   -webkit-overflow-scrolling: touch;
 `;
 
-/* Sync-centric columns — checkbox | client | due | (doc) | filing status | govt portal | actions.
-   Priority + reminder count fold into a caption under the client name; the govt-portal
-   column carries the sync badge, inline error message and the sync action.
-   The flexible client column uses minmax(0, …) on BOTH tables so it collapses identically across tabs. */
-const GST_COLS  = '28px minmax(0, 1.5fr) 104px 118px 146px minmax(0, 1.35fr) 112px';
-const COMP_COLS = '28px minmax(0, 1.2fr) minmax(0, 1fr) 104px 118px 146px minmax(0, 1.2fr) 88px';
-/* Explicit min-widths (no brittle string comparison) so edits to the column
-   templates can't silently break the layout. */
-const GST_MIN  = '1040px';
-const COMP_MIN = '1090px';
+/* Sync-centric columns — checkbox | client | filing | due | doc | filing status | govt portal | actions.
+   GST and Compliance tabs share ONE identical column template + min-width so every tab's
+   table lines up exactly. Priority + reminder count fold into a caption under the client name;
+   the govt-portal column carries the sync badge, inline error message and the sync action. */
+const FILING_COLS = '28px minmax(0, 1.2fr) minmax(0, 1fr) 104px 118px 146px minmax(0, 1.2fr) 88px';
+const GST_COLS  = FILING_COLS;
+const COMP_COLS = FILING_COLS;
+const FILING_MIN = '1090px';
+const GST_MIN  = FILING_MIN;
+const COMP_MIN = FILING_MIN;
 
 /* Clean cell reset (matches Billing's airy table — hairline row separators,
    no vertical column rules). Cells centre their content vertically. */
@@ -1317,43 +1213,12 @@ function FilingKpiCards({ data }: { data: ProgressData }) {
   const ready    = data.data_verified;
 
   return (
-    <KpiGrid>
-      <KpiCard>
-        <KpiIconTile $tone="success"><ShieldCheck /></KpiIconTile>
-        <KpiBody>
-          <KpiValueRow>
-            <KpiValue $tone="success">{data.filed}</KpiValue>
-            <KpiTotal>/ {data.total}</KpiTotal>
-          </KpiValueRow>
-          <KpiLabel>Filed · {pct}%</KpiLabel>
-          <KpiProgressBar><KpiProgressFill $pct={pct} /></KpiProgressBar>
-        </KpiBody>
-      </KpiCard>
-
-      <KpiCard>
-        <KpiIconTile $tone="warning"><Clock /></KpiIconTile>
-        <KpiBody>
-          <KpiValue $tone="warning">{pending}</KpiValue>
-          <KpiLabel>Awaiting documents</KpiLabel>
-        </KpiBody>
-      </KpiCard>
-
-      <KpiCard>
-        <KpiIconTile $tone="info"><FileText /></KpiIconTile>
-        <KpiBody>
-          <KpiValue $tone="info">{inProg}</KpiValue>
-          <KpiLabel>In Progress</KpiLabel>
-        </KpiBody>
-      </KpiCard>
-
-      <KpiCard>
-        <KpiIconTile $tone="primary"><Zap /></KpiIconTile>
-        <KpiBody>
-          <KpiValue $tone="primary">{ready}</KpiValue>
-          <KpiLabel>Ready to file</KpiLabel>
-        </KpiBody>
-      </KpiCard>
-    </KpiGrid>
+    <StatStrip items={[
+      { icon: <ShieldCheck />, value: data.filed, total: `/ ${data.total}`, label: `Filed · ${pct}%`, tone: 'success', progress: pct },
+      { icon: <Clock />,       value: pending,     label: 'Awaiting documents', tone: 'warning' },
+      { icon: <FileText />,    value: inProg,      label: 'In Progress',        tone: 'info' },
+      { icon: <Zap />,         value: ready,       label: 'Ready to file',      tone: 'primary' },
+    ]} />
   );
 }
 
@@ -1698,6 +1563,7 @@ function GSTHub() {
           <TableHeader $cols={GST_COLS} $minWidth={GST_MIN}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
+            <div>Filing</div>
             <div>Due</div>
             <div>Documents</div>
             <div>Filing Status</div>
@@ -1865,6 +1731,11 @@ function GSTCycleRow({
           </ClientMetaRow>
         </div>
       </ClientCell>
+
+      {/* Filing — return type + period, own column (parallel to the Compliance tabs) */}
+      <div style={{ minWidth: 0, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        {cycle.return_type || 'GST'} · {cycle.period}
+      </div>
 
       {/* Due date — indicative, derived from period + frequency */}
       <div style={{ minWidth: 0 }}>

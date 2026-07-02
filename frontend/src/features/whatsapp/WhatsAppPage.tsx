@@ -1,7 +1,7 @@
 /**
- * WhatsApp Hub — review documents clients send on WhatsApp (glass redesign).
+ * WhatsApp Hub — review documents clients send on WhatsApp.
  *
- * Three views (glass segmented tabs):
+ * Three views (app-standard underline Tabs):
  *   • Review queue  — firm-wide, newest-first list of everything still waiting
  *                     to be reviewed. The default landing view: triage fast.
  *   • By client     — per-client master-detail; pick a client, see their docs
@@ -18,7 +18,8 @@ import { useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
-  Button, Dialog, EmptyState, Skeleton, Stack, Select, Label, Badge, Textarea, toast,
+  Button, Dialog, EmptyState, Skeleton, Stack, Select, Label, Input, Badge,
+  PageHeader, Textarea, toast, Tabs, TabsList, TabsTrigger, TabsContent,
 } from '@ledgr/ui';
 import {
   MessageSquare, Check, X, FileText, ExternalLink, Send, Settings as Cog,
@@ -28,13 +29,10 @@ import { api } from '@/api/client';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import {
-  GlassPage, GlassHero, GlassHeroIcon, GlassHeroText, GlassHeroActions,
-  GlassSegmented, GlassTab, GlassTabCount,
-  GShell, GLeft, GLeftTop, GLeftTitle, GSearchWrap, GList, GRow, GAvatar,
-  GRowInfo, GRowName, GRowMeta, GRowBadge, GRight, GRightHeader, GRightTitle,
-  GStatRow, GStatPill, GBody, GEmpty, GlassCard, GlassGroupHeader, GlassItemRow,
-  GlassTableShell, GlassTableScroll, GlassTableHeader, GlassRow,
-} from '@/components/glass';
+  MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
+  MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
+  MDStatRow, MDStatPill, MDRightBody, MDGroup, MDGroupHeader, MDItemRow, MDEmptyRight,
+} from '@/components/MasterDetail';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -67,35 +65,75 @@ const DOC_GROUPS: DocGroupCfg[] = [
   { key: 'rejected', label: 'Rejected',  hue: 'var(--ledgr-destructive)', Icon: XCircle },
 ];
 
+const Shell = styled.div`
+  display: flex; flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[5]};
+  padding: ${({ theme }) => theme.spacing[5]};
+  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
+    padding: ${({ theme }) => theme.spacing[6]};
+    gap: ${({ theme }) => theme.spacing[6]};
+  }
+`;
 const Banner = styled.div`
   display: flex; align-items: center; justify-content: space-between; gap: ${({ theme }) => theme.spacing[3]};
   flex-wrap: wrap;
-  border: 1px solid ${({ theme }) => theme.color.warning + '66'};
-  background: ${({ theme }) => theme.color.warning + '18'};
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid ${({ theme }) => theme.color.warning + '55'};
+  background: ${({ theme }) => theme.color.warning + '10'};
   border-radius: ${({ theme }) => theme.radii.lg};
   padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
 `;
-
-/* Global table (desktop) — reuses the glass table primitives. */
+/* Global flat table (shared uppercase header treatment) */
+const TableShell = styled.div`
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: clip;
+`;
+const TableScroll = styled.div`overflow-x: auto; width: 100%; -webkit-overflow-scrolling: touch;`;
 const COLS = '34px minmax(0, 1.8fr) minmax(0, 1.1fr) 104px 92px 168px';
-const DeskHeader = styled(GlassTableHeader)`${hideBelowSm}`;
-const DeskRow = styled(GlassRow)`${hideBelowSm}`;
+const TableHeader = styled.div`
+  display: grid; grid-template-columns: ${COLS}; gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: center; min-width: 720px;
+  background: ${({ theme }) => theme.color.muted + '55'};
+  border-bottom: 1px solid ${({ theme }) => theme.color.border};
+  font-size: 11px; font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
+  letter-spacing: 0.06em; text-transform: uppercase; color: ${({ theme }) => theme.color.mutedForeground};
+  position: sticky; top: 0; z-index: 1;
+
+  ${hideBelowSm}
+`;
+const TableRow = styled.div`
+  display: grid; grid-template-columns: ${COLS}; gap: ${({ theme }) => theme.spacing[3]};
+  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
+  align-items: center; min-width: 720px;
+  border-top: 1px solid ${({ theme }) => theme.color.border};
+  & > * { min-width: 0; }
+  &:hover { background: ${({ theme }) => theme.color.muted + '40'}; }
+
+  ${hideBelowSm}
+`;
 const IconBubble = styled.div`
   width: 32px; height: 32px; border-radius: ${({ theme }) => theme.radii.md};
   display: flex; align-items: center; justify-content: center;
-  background: ${({ theme }) => theme.color.success + '1f'}; color: ${({ theme }) => theme.color.success};
+  background: ${({ theme }) => theme.color.success + '15'}; color: ${({ theme }) => theme.color.success};
   & svg { width: 15px; height: 15px; }
 `;
 const CellText = styled.p`margin: 0; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;`;
 const Sub = styled.p`margin: 1px 0 0; font-size: 11px; color: ${({ theme }) => theme.color.mutedForeground};`;
 const Actions = styled.div`display: flex; gap: 6px; justify-content: flex-end;`;
+const ListShell = styled.div`
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  overflow: hidden;
+`;
+const TabCount = styled(Badge)`margin-left: 6px;`;
 
 /* Inline file preview (accept dialog) */
 const PreviewFrame = styled.div`
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  background: rgba(255, 255, 255, 0.5);
+  border: 1px solid ${({ theme }) => theme.color.border};
+  background: ${({ theme }) => theme.color.muted + '40'};
   border-radius: ${({ theme }) => theme.radii.md};
   overflow: hidden;
   height: 240px;
@@ -114,7 +152,7 @@ function ReviewRow({ d, showClient, onAccept, onReject }: {
   d: ReviewDoc; showClient?: boolean; onAccept: (d: ReviewDoc) => void; onReject: (d: ReviewDoc) => void;
 }) {
   return (
-    <GlassItemRow>
+    <MDItemRow>
       <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
       <div className="grow">
         <p style={{ margin: 0, fontSize: 13, fontWeight: 500, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={d.filename}>{d.filename}</p>
@@ -129,7 +167,7 @@ function ReviewRow({ d, showClient, onAccept, onReject }: {
           <Button size="sm" variant="outline" startIcon={<X />} onClick={() => onReject(d)} style={{ color: 'var(--ledgr-destructive)', borderColor: 'var(--ledgr-destructive)' }}>Reject</Button>
         </>
       )}
-    </GlassItemRow>
+    </MDItemRow>
   );
 }
 
@@ -139,15 +177,15 @@ function DocGroup({ group, docs, defaultOpen, onAccept, onReject }: {
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <GlassCard>
-      <GlassGroupHeader $hue={group.hue} as="button" type="button" onClick={() => setOpen(o => !o)} style={{ width: '100%', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+    <MDGroup>
+      <MDGroupHeader $hue={group.hue} type="button" onClick={() => setOpen(o => !o)}>
         <div className="g-icon"><group.Icon /></div>
         <span className="g-label">{group.label}</span>
         <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{docs.length}</span>
-        {open ? <ChevronDown style={{ width: 14, height: 14, color: 'var(--ledgr-muted-foreground)' }} /> : <ChevronRight style={{ width: 14, height: 14, color: 'var(--ledgr-muted-foreground)' }} />}
-      </GlassGroupHeader>
+        {open ? <ChevronDown className="chevron" /> : <ChevronRight className="chevron" />}
+      </MDGroupHeader>
       {open && docs.map(d => <ReviewRow key={d.id} d={d} onAccept={onAccept} onReject={onReject} />)}
-    </GlassCard>
+    </MDGroup>
   );
 }
 
@@ -263,21 +301,21 @@ export function WhatsAppPage() {
   const isPdf = acceptDoc?.mime_type === 'application/pdf';
 
   return (
-    <GlassPage>
-      <GlassHero>
-        <GlassHeroIcon><MessageSquare /></GlassHeroIcon>
-        <GlassHeroText>
-          <p className="eyebrow">Document Automation</p>
-          <h1>WhatsApp</h1>
-          <p>Review documents clients send on WhatsApp — accept &amp; map, or reject with an auto-reply.</p>
-        </GlassHeroText>
-        <GlassHeroActions>
-          {config?.provider === 'mock' && (
-            <Button variant="outline" size="sm" startIcon={<Send />} onClick={() => setShowSim(true)}>Simulate incoming</Button>
-          )}
-          <Button variant="outline" size="sm" startIcon={<Cog />} onClick={() => navigate('/settings?tab=whatsapp')}>Connection settings</Button>
-        </GlassHeroActions>
-      </GlassHero>
+    <Shell>
+      <PageHeader
+        icon={<MessageSquare />}
+        eyebrow="Document Automation"
+        title="WhatsApp"
+        subtitle="Review documents clients send on WhatsApp — accept & map, or reject with an auto-reply."
+        actions={
+          <Stack direction="row" gap={2}>
+            {config?.provider === 'mock' && (
+              <Button variant="outline" size="sm" startIcon={<Send />} onClick={() => setShowSim(true)}>Simulate incoming</Button>
+            )}
+            <Button variant="outline" size="sm" startIcon={<Cog />} onClick={() => navigate('/settings?tab=whatsapp')}>Connection settings</Button>
+          </Stack>
+        }
+      />
 
       {needsSetup && (
         <Banner>
@@ -293,127 +331,128 @@ export function WhatsAppPage() {
         </Banner>
       )}
 
-      <GlassSegmented role="tablist">
-        <GlassTab type="button" role="tab" $active={view === 'queue'} aria-selected={view === 'queue'} onClick={() => setView('queue')}>
-          <Inbox /> Review queue
-          {toReviewTotal > 0 && <GlassTabCount $tone="warning">{toReviewTotal}</GlassTabCount>}
-        </GlassTab>
-        <GlassTab type="button" role="tab" $active={view === 'by-client'} aria-selected={view === 'by-client'} onClick={() => setView('by-client')}>
-          <Users /> By client
-        </GlassTab>
-        <GlassTab type="button" role="tab" $active={view === 'all'} aria-selected={view === 'all'} onClick={() => setView('all')}>
-          <List /> All documents
-          {allDocs.length > 0 && <GlassTabCount $tone="primary">{allDocs.length}</GlassTabCount>}
-        </GlassTab>
-      </GlassSegmented>
+      <Tabs value={view} onValueChange={(v) => setView(v as View)} variant="underline">
+        <TabsList>
+          <TabsTrigger value="queue">
+            <Inbox style={{ width: 15, height: 15 }} />Review queue
+            {toReviewTotal > 0 && <TabCount tone="warning" size="sm">{toReviewTotal}</TabCount>}
+          </TabsTrigger>
+          <TabsTrigger value="by-client"><Users style={{ width: 15, height: 15 }} />By client</TabsTrigger>
+          <TabsTrigger value="all">
+            <List style={{ width: 15, height: 15 }} />All documents
+            {allDocs.length > 0 && <TabCount tone="neutral" size="sm">{allDocs.length}</TabCount>}
+          </TabsTrigger>
+        </TabsList>
 
-      {/* ── Review queue ── */}
-      {view === 'queue' && (
-        isLoading ? (
-          <GlassCard><Stack gap={2} style={{ padding: 16 }}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={52} />)}</Stack></GlassCard>
-        ) : queueRows.length === 0 ? (
-          <GlassCard style={{ padding: 8 }}>
+        {/* ── Review queue ── */}
+        <TabsContent value="queue">
+          {isLoading ? (
+            <Stack gap={2}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={56} />)}</Stack>
+          ) : queueRows.length === 0 ? (
             <EmptyState icon={<CheckCircle2 />} title="Queue's clear" description="Nothing is waiting to be reviewed. New documents from clients land here first." />
-          </GlassCard>
-        ) : (
-          <GlassCard>
-            {queueRows.map(d => (
-              <ReviewRow key={d.id} d={d} showClient onAccept={handleAcceptClick} onReject={(x) => { setRejectDoc(x); setRejectReason(''); }} />
-            ))}
-          </GlassCard>
-        )
-      )}
+          ) : (
+            <ListShell>
+              <MDGroupHeader as="div" $hue="var(--ledgr-warning)" style={{ cursor: 'default' }}>
+                <div className="g-icon"><Inbox /></div>
+                <span className="g-label">To review · newest first</span>
+                <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', marginLeft: 'auto', fontVariantNumeric: 'tabular-nums' }}>{queueRows.length}</span>
+              </MDGroupHeader>
+              {queueRows.map(d => (
+                <ReviewRow key={d.id} d={d} showClient onAccept={handleAcceptClick} onReject={(x) => { setRejectDoc(x); setRejectReason(''); }} />
+              ))}
+            </ListShell>
+          )}
+        </TabsContent>
 
-      {/* ── By client ── */}
-      {view === 'by-client' && (
-        isLoading ? (
-          <GlassCard><Stack gap={2} style={{ padding: 16 }}>{[1, 2, 3].map(i => <Skeleton key={i} height={64} />)}</Stack></GlassCard>
-        ) : byClient.length === 0 ? (
-          <GlassCard style={{ padding: 8 }}>
-            <EmptyState icon={<MessageSquare />} title="Nothing to review" description="No documents have arrived on WhatsApp yet. When a client sends one, it appears here." />
-          </GlassCard>
-        ) : (
-          <GShell>
-            <GLeft>
-              <GLeftTop>
-                <GLeftTitle>Clients · {byClient.length}</GLeftTitle>
-                <GSearchWrap>
-                  <Search className="s" />
-                  <input placeholder="Search clients…" value={search} onChange={e => setSearch(e.target.value)} />
-                </GSearchWrap>
-              </GLeftTop>
-              <GList>
-                {filtered.length === 0 ? (
-                  <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--ledgr-muted-foreground)', fontSize: 13 }}>No clients match.</div>
-                ) : filtered.map(c => {
-                  const tr = c.docs.filter(d => d.review_status === 'pending').length;
-                  return (
-                    <GRow key={c.key} $selected={c.key === effectiveKey} onClick={() => setSelectedKey(c.key)}>
-                      <GAvatar>{c.name.charAt(0).toUpperCase()}</GAvatar>
-                      <GRowInfo>
-                        <GRowName>{c.name}</GRowName>
-                        <GRowMeta>{c.docs.length} doc{c.docs.length !== 1 ? 's' : ''}</GRowMeta>
-                      </GRowInfo>
-                      <GRowBadge $tone={tr === 0 ? 'success' : 'warning'}>{tr === 0 ? '✓ Clear' : `${tr} to review`}</GRowBadge>
-                    </GRow>
-                  );
-                })}
-              </GList>
-            </GLeft>
-            <GRight>
-              {!selected ? (
-                <GEmpty><EmptyState icon={<MessageSquare />} title="Select a client" description="Choose a client to review the documents they've sent." /></GEmpty>
+        {/* ── By client ── */}
+        <TabsContent value="by-client">
+          {isLoading ? (
+            <Stack gap={2}>{[1, 2, 3].map(i => <Skeleton key={i} height={64} />)}</Stack>
+          ) : byClient.length === 0 ? (
+            <EmptyState icon={<MessageSquare />} title="Nothing to review"
+              description="No documents have arrived on WhatsApp yet. When a client sends one, it appears here." />
+          ) : (
+            <MDShell>
+              <MDLeft>
+                <MDLeftTop>
+                  <MDLeftTitle>Clients · {byClient.length}</MDLeftTitle>
+                  <MDSearchWrap>
+                    <Search className="s" />
+                    <Input placeholder="Search clients…" value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 30, fontSize: 13 }} />
+                  </MDSearchWrap>
+                </MDLeftTop>
+                <MDList>
+                  {filtered.length === 0 ? (
+                    <div style={{ padding: '28px 16px', textAlign: 'center', color: 'var(--ledgr-muted-foreground)', fontSize: 13 }}>No clients match.</div>
+                  ) : filtered.map(c => {
+                    const tr = c.docs.filter(d => d.review_status === 'pending').length;
+                    return (
+                      <MDRow key={c.key} $selected={c.key === effectiveKey} onClick={() => setSelectedKey(c.key)}>
+                        <MDAvatar>{c.name.charAt(0).toUpperCase()}</MDAvatar>
+                        <MDRowInfo>
+                          <MDRowName>{c.name}</MDRowName>
+                          <MDRowMeta>{c.docs.length} doc{c.docs.length !== 1 ? 's' : ''}</MDRowMeta>
+                        </MDRowInfo>
+                        <MDRowBadge $tone={tr === 0 ? 'success' : 'warning'}>{tr === 0 ? '✓ Clear' : `${tr} to review`}</MDRowBadge>
+                      </MDRow>
+                    );
+                  })}
+                </MDList>
+              </MDLeft>
+              <MDRight>
+                {!selected ? (
+                  <MDEmptyRight><EmptyState icon={<MessageSquare />} title="Select a client" description="Choose a client to review the documents they've sent." /></MDEmptyRight>
+                ) : (
+                  <>
+                    <MDRightHeader>
+                      <MDRightTitle>{selected.name}</MDRightTitle>
+                      <MDStatRow style={{ marginTop: 6 }}>
+                        <MDStatPill $tone="warning"><Clock /> {sCount('pending')} to review</MDStatPill>
+                        <MDStatPill $tone="success"><CheckCircle2 /> {sCount('accepted')} accepted</MDStatPill>
+                        <MDStatPill $tone="destructive"><XCircle /> {sCount('rejected')} rejected</MDStatPill>
+                        <MDStatPill $tone="muted">{selDocs.length} total</MDStatPill>
+                      </MDStatRow>
+                    </MDRightHeader>
+                    <MDRightBody>
+                      {DOC_GROUPS.map(g => {
+                        const docs = selDocs.filter(d => d.review_status === g.key).sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
+                        if (docs.length === 0) return null;
+                        return (
+                          <DocGroup key={g.key} group={g} docs={docs}
+                            defaultOpen={g.key === 'pending' || selDocs.every(d => d.review_status !== 'pending')}
+                            onAccept={handleAcceptClick} onReject={(d) => { setRejectDoc(d); setRejectReason(''); }} />
+                        );
+                      })}
+                    </MDRightBody>
+                  </>
+                )}
+              </MDRight>
+            </MDShell>
+          )}
+        </TabsContent>
+
+        {/* ── All documents (global table) ── */}
+        <TabsContent value="all">
+          <Stack gap={4}>
+            <CmdBar>
+              <SearchField value={gSearch} onChange={setGSearch} placeholder="Search documents or clients…" />
+              <FilterMenu label="Status" value={gStatus} onChange={setGStatus} options={STATUS_OPTIONS} />
+              <ToolbarSpacer />
+              <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', whiteSpace: 'nowrap' }}>{globalRows.length} doc{globalRows.length !== 1 ? 's' : ''}</span>
+            </CmdBar>
+            <TableShell>
+              {isLoading ? (
+                <Stack gap={2} style={{ padding: 16 }}>{[1, 2, 3].map(i => <Skeleton key={i} height={48} />)}</Stack>
+              ) : globalRows.length === 0 ? (
+                <EmptyState icon={<MessageSquare />} title="No documents" description="Nothing matches this view." />
               ) : (
-                <>
-                  <GRightHeader>
-                    <GRightTitle>{selected.name}</GRightTitle>
-                    <GStatRow style={{ marginTop: 8 }}>
-                      <GStatPill $tone="warning"><Clock /> {sCount('pending')} to review</GStatPill>
-                      <GStatPill $tone="success"><CheckCircle2 /> {sCount('accepted')} accepted</GStatPill>
-                      <GStatPill $tone="destructive"><XCircle /> {sCount('rejected')} rejected</GStatPill>
-                      <GStatPill $tone="muted">{selDocs.length} total</GStatPill>
-                    </GStatRow>
-                  </GRightHeader>
-                  <GBody>
-                    {DOC_GROUPS.map(g => {
-                      const docs = selDocs.filter(d => d.review_status === g.key).sort((a, b) => (b.created_at > a.created_at ? 1 : -1));
-                      if (docs.length === 0) return null;
-                      return (
-                        <DocGroup key={g.key} group={g} docs={docs}
-                          defaultOpen={g.key === 'pending' || selDocs.every(d => d.review_status !== 'pending')}
-                          onAccept={handleAcceptClick} onReject={(d) => { setRejectDoc(d); setRejectReason(''); }} />
-                      );
-                    })}
-                  </GBody>
-                </>
-              )}
-            </GRight>
-          </GShell>
-        )
-      )}
-
-      {/* ── All documents (global table) ── */}
-      {view === 'all' && (
-        <Stack gap={4}>
-          <CmdBar>
-            <SearchField value={gSearch} onChange={setGSearch} placeholder="Search documents or clients…" />
-            <FilterMenu label="Status" value={gStatus} onChange={setGStatus} options={STATUS_OPTIONS} />
-            <ToolbarSpacer />
-            <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)', whiteSpace: 'nowrap' }}>{globalRows.length} doc{globalRows.length !== 1 ? 's' : ''}</span>
-          </CmdBar>
-          <GlassTableShell>
-            {isLoading ? (
-              <Stack gap={2} style={{ padding: 16 }}>{[1, 2, 3].map(i => <Skeleton key={i} height={48} />)}</Stack>
-            ) : globalRows.length === 0 ? (
-              <EmptyState icon={<MessageSquare />} title="No documents" description="Nothing matches this view." />
-            ) : (
-              <GlassTableScroll>
-                <DeskHeader $cols={COLS} $minWidth="720px">
-                  <span /><span>Document</span><span>Client</span><span>Status</span><span>Size</span><span style={{ justifyContent: 'flex-end' }}>Actions</span>
-                </DeskHeader>
-                {globalRows.map(d => (
-                  <Fragment key={d.id}>
-                    <DeskRow $cols={COLS} $minWidth="720px">
+                <TableScroll>
+                  <TableHeader>
+                    <span /><span>Document</span><span>Client</span><span>Status</span><span>Size</span><span style={{ textAlign: 'right' }}>Actions</span>
+                  </TableHeader>
+                  {globalRows.map(d => (
+                    <Fragment key={d.id}>
+                    <TableRow>
                       <IconBubble><FileText /></IconBubble>
                       <div>
                         <CellText title={d.filename} style={{ fontWeight: 500 }}>{d.filename}</CellText>
@@ -431,7 +470,7 @@ export function WhatsAppPage() {
                           </>
                         )}
                       </Actions>
-                    </DeskRow>
+                    </TableRow>
 
                     {/* Mobile card (< sm) */}
                     <CollapsibleMobileCard
@@ -452,13 +491,14 @@ export function WhatsAppPage() {
                         )}
                       </CardActions>
                     </CollapsibleMobileCard>
-                  </Fragment>
-                ))}
-              </GlassTableScroll>
-            )}
-          </GlassTableShell>
-        </Stack>
-      )}
+                    </Fragment>
+                  ))}
+                </TableScroll>
+              )}
+            </TableShell>
+          </Stack>
+        </TabsContent>
+      </Tabs>
 
       {/* Accept & Categorize dialog (with inline preview) */}
       <Dialog open={!!acceptDoc} onOpenChange={(o) => { if (!o) { setAcceptDoc(null); setSelectedChecklistId(''); } }} title="Accept & categorize document" size="md">
@@ -549,6 +589,6 @@ export function WhatsAppPage() {
           </Stack>
         </Stack>
       </Dialog>
-    </GlassPage>
+    </Shell>
   );
 }

@@ -19,6 +19,7 @@ import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
 import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
 import { CmdBar, ToolbarSpacer, FilterMenu } from '@/components/Toolbar';
+import { StatStrip } from '@/components/StatStrip';
 import {
   MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
   MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
@@ -126,80 +127,6 @@ const Shell = styled.div`
   }
 `;
 
-/* ── Stat strip (replaces 2×2 StatCard grid) ────────────────────────── */
-
-const StatStrip = styled.div`
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  background: ${({ theme }) => theme.color.card};
-  border: 1px solid ${({ theme }) => theme.color.border};
-  border-radius: ${({ theme }) => theme.radii.lg};
-  box-shadow: ${({ theme }) => theme.shadow.xs};
-  overflow: hidden;
-
-  @media (min-width: ${({ theme }) => theme.breakpoint.sm}) {
-    grid-template-columns: repeat(4, 1fr);
-  }
-`;
-
-const StatCell = styled.button<{ $active?: boolean }>`
-  display: flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  border: none;
-  border-right: 1px solid ${({ theme }) => theme.color.border};
-  background: ${({ theme, $active }) => ($active ? theme.color.primary + '0D' : 'transparent')};
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-  box-shadow: ${({ theme, $active }) => ($active ? `inset 0 -2px 0 ${theme.color.primary}` : 'none')};
-  &:last-child { border-right: none; }
-  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
-  &:focus-visible { outline: 2px solid ${({ theme }) => theme.color.ring}; outline-offset: -2px; }
-
-  /* 2-col layout on mobile: kill right border of 2nd column */
-  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
-    &:nth-child(2) { border-right: none; }
-    &:nth-child(3) { border-top: 1px solid ${({ theme }) => theme.color.border}; }
-    &:nth-child(4) { border-top: 1px solid ${({ theme }) => theme.color.border}; }
-  }
-`;
-
-const StatIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'success' | 'muted' }>`
-  width: 32px;
-  height: 32px;
-  border-radius: ${({ theme }) => theme.radii.md};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  & svg { width: 15px; height: 15px; }
-
-  ${({ theme, $tone }) => {
-    if ($tone === 'destructive') return `background: ${theme.color.destructive}18; color: ${theme.color.destructive};`;
-    if ($tone === 'warning')     return `background: ${theme.color.warning}18;     color: ${theme.color.warning};`;
-    if ($tone === 'success')     return `background: ${theme.color.success}18;     color: ${theme.color.success};`;
-    return `background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
-  }}
-`;
-
-const StatValue = styled.p<{ $alert?: boolean }>`
-  margin: 0;
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize.xl};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  line-height: 1;
-  font-variant-numeric: tabular-nums;
-  color: ${({ theme, $alert }) => $alert ? theme.color.destructive : theme.color.foreground};
-`;
-
-const StatLabel = styled.p`
-  margin: 2px 0 0;
-  font-size: 11px;
-  color: ${({ theme }) => theme.color.mutedForeground};
-`;
 
 /* ── Toolbar (2-row layout) ──────────────────────────────────────────── */
 
@@ -462,6 +389,14 @@ const DeadlineBody = styled.div`
   flex-direction: column;
 `;
 
+const DLEmpty = styled.p`
+  margin: 0;
+  padding: ${({ theme }) => `${theme.spacing[6]} ${theme.spacing[4]}`};
+  text-align: center;
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  color: ${({ theme }) => theme.color.mutedForeground};
+`;
+
 const DeadlineTableHead = styled.div`
   display: grid;
   grid-template-columns: ${DL_COLS};
@@ -549,6 +484,65 @@ function DeadlineRowEl({ e }: { e: ComplianceEvent }) {
   );
 }
 
+/* ── Firm-wide "All" view — flat list across every client, with a Client column ── */
+const ALL_COLS = '28px minmax(0, 1fr) minmax(0, 1.4fr) 52px 80px 56px 36px';
+
+const AllShell = styled.div`
+  background: ${({ theme }) => theme.color.card};
+  border: 1px solid ${({ theme }) => theme.color.border};
+  border-radius: ${({ theme }) => theme.radii.lg};
+  box-shadow: ${({ theme }) => theme.shadow.xs};
+  overflow: clip;
+`;
+const AllHead = styled(DeadlineTableHead)`
+  grid-template-columns: ${ALL_COLS};
+  position: sticky;
+  top: 0;
+  z-index: 1;
+`;
+const AllRow = styled(DLRow)`
+  grid-template-columns: ${ALL_COLS};
+`;
+const AllClientLink = styled(Link)`
+  min-width: 0;
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  color: ${({ theme }) => theme.color.foreground};
+  text-decoration: none;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  &:hover { color: ${({ theme }) => theme.color.primary}; text-decoration: underline; }
+`;
+
+function AllDeadlineRow({ e }: { e: ComplianceEvent }) {
+  const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
+  const due = dueParts(e.due_date, e.status);
+  return (
+    <AllRow>
+      <RowIcon $tone={iconTone}><RowI /></RowIcon>
+      {e.client_id
+        ? <AllClientLink to={`/clients/${e.client_id}`} title={e.client_name ?? undefined}>{e.client_name ?? 'Unknown'}</AllClientLink>
+        : <FilingTitle>{e.client_name ?? 'Unknown'}</FilingTitle>}
+      <FilingTitle>{e.title}</FilingTitle>
+      <TypeTag>{typeTag(e)}</TypeTag>
+      <DueMain>{due.main}</DueMain>
+      <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+      <DLLink to={`/filing?tab=${filingTabFor(e)}`} title="Open in Filing Hub">
+        <ExternalLink size={14} />
+      </DLLink>
+    </AllRow>
+  );
+}
+
+/** Group a flat event list into urgency buckets for the section labels. */
+function bucketByUrgency(events: ComplianceEvent[]) {
+  return {
+    overdue:  events.filter(e => e.status === 'overdue'),
+    dueToday: events.filter(e => e.status === 'due'),
+    upcoming: events.filter(e => e.status !== 'overdue' && e.status !== 'due' && e.status !== 'filed' && e.status !== 'na'),
+    closed:   events.filter(e => e.status === 'filed' || e.status === 'na'),
+  };
+}
+
 /* ── Page ───────────────────────────────────────────────────────────── */
 
 export function CompliancePage() {
@@ -556,7 +550,8 @@ export function CompliancePage() {
   const [typeFilter, setTypeFilter] = useState('all');
   const [fyFilter, setFyFilter] = useState('all');
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [view, setView] = useState<'all' | 'list' | 'calendar'>('all');
+  const [dlView, setDlView] = useState('all');
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [triageOpen, setTriageOpen] = useState(false);
@@ -676,36 +671,12 @@ export function CompliancePage() {
         <TabsContent value="deadlines">
           <Stack gap={4}>
             {events.length > 0 && (
-              <StatStrip>
-                <StatCell type="button" $active={statusFilter === 'overdue'} onClick={() => toggleStatus('overdue')} aria-pressed={statusFilter === 'overdue'} title="Filter to overdue">
-                  <StatIcon $tone={overdue > 0 ? 'destructive' : 'muted'}><AlertCircle /></StatIcon>
-                  <div>
-                    <StatValue $alert={overdue > 0}>{overdue}</StatValue>
-                    <StatLabel>Overdue</StatLabel>
-                  </div>
-                </StatCell>
-                <StatCell type="button" $active={statusFilter === 'due'} onClick={() => toggleStatus('due')} aria-pressed={statusFilter === 'due'} title="Filter to due today">
-                  <StatIcon $tone={dueToday > 0 ? 'warning' : 'muted'}><Clock /></StatIcon>
-                  <div>
-                    <StatValue>{dueToday}</StatValue>
-                    <StatLabel>Due Today</StatLabel>
-                  </div>
-                </StatCell>
-                <StatCell type="button" $active={statusFilter === 'upcoming'} onClick={() => toggleStatus('upcoming')} aria-pressed={statusFilter === 'upcoming'} title="Filter to upcoming">
-                  <StatIcon $tone="muted"><Calendar /></StatIcon>
-                  <div>
-                    <StatValue>{upcoming}</StatValue>
-                    <StatLabel>Upcoming</StatLabel>
-                  </div>
-                </StatCell>
-                <StatCell type="button" $active={statusFilter === 'filed'} onClick={() => toggleStatus('filed')} aria-pressed={statusFilter === 'filed'} title="Filter to filed">
-                  <StatIcon $tone="success"><CheckCircle2 /></StatIcon>
-                  <div>
-                    <StatValue>{filed}</StatValue>
-                    <StatLabel>Filed</StatLabel>
-                  </div>
-                </StatCell>
-              </StatStrip>
+              <StatStrip items={[
+                { icon: <AlertCircle />, value: overdue, label: 'Overdue', tone: overdue > 0 ? 'destructive' : 'muted', onClick: () => toggleStatus('overdue'), active: statusFilter === 'overdue', title: 'Filter to overdue' },
+                { icon: <Clock />, value: dueToday, label: 'Due Today', tone: dueToday > 0 ? 'warning' : 'muted', onClick: () => toggleStatus('due'), active: statusFilter === 'due', title: 'Filter to due today' },
+                { icon: <Calendar />, value: upcoming, label: 'Upcoming', tone: 'muted', onClick: () => toggleStatus('upcoming'), active: statusFilter === 'upcoming', title: 'Filter to upcoming' },
+                { icon: <CheckCircle2 />, value: filed, label: 'Filed', tone: 'success', onClick: () => toggleStatus('filed'), active: statusFilter === 'filed', title: 'Filter to filed' },
+              ]} />
             )}
             <CmdBar>
               <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={COMPLIANCE_STATUS_FILTER_OPTIONS} />
@@ -725,7 +696,8 @@ export function CompliancePage() {
               )}
               <ResultCount>{filteredEvents.length} of {events.length}</ResultCount>
               <ViewToggle role="tablist" aria-label="View mode">
-                <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>List</ViewBtn>
+                <ViewBtn type="button" $active={view === 'all'} onClick={() => setView('all')} aria-selected={view === 'all'}>All</ViewBtn>
+                <ViewBtn type="button" $active={view === 'list'} onClick={() => setView('list')} aria-selected={view === 'list'}>By client</ViewBtn>
                 <ViewBtn type="button" $active={view === 'calendar'} onClick={() => setView('calendar')} aria-selected={view === 'calendar'}>
                   <Calendar />Calendar
                 </ViewBtn>
@@ -800,6 +772,30 @@ export function CompliancePage() {
                   ) : undefined}
                 />
               </Card>
+            ) : view === 'all' ? (
+              /* Firm-wide flat list across every client, grouped by urgency. */
+              <AllShell>
+                <AllHead>
+                  <span />
+                  <DeadlineTH>Client</DeadlineTH>
+                  <DeadlineTH>Filing</DeadlineTH>
+                  <DeadlineTH>Type</DeadlineTH>
+                  <DeadlineTH>Due</DeadlineTH>
+                  <span />
+                  <span />
+                </AllHead>
+                {(() => {
+                  const b = bucketByUrgency(sortedEvents);
+                  return (
+                    <>
+                      {b.overdue.length > 0 && <><DLSectionLabel $tone="destructive"><AlertCircle />Overdue · {b.overdue.length}</DLSectionLabel>{b.overdue.map(e => <AllDeadlineRow key={e.id} e={e} />)}</>}
+                      {b.dueToday.length > 0 && <><DLSectionLabel $tone="warning"><Clock />Due Today · {b.dueToday.length}</DLSectionLabel>{b.dueToday.map(e => <AllDeadlineRow key={e.id} e={e} />)}</>}
+                      {b.upcoming.length > 0 && <><DLSectionLabel $tone="muted"><Calendar />Upcoming · {b.upcoming.length}</DLSectionLabel>{b.upcoming.map(e => <AllDeadlineRow key={e.id} e={e} />)}</>}
+                      {b.closed.length > 0 && <><DLSectionLabel $tone="success"><CheckCircle2 />Filed · {b.closed.length}</DLSectionLabel>{b.closed.map(e => <AllDeadlineRow key={e.id} e={e} />)}</>}
+                    </>
+                  );
+                })()}
+              </AllShell>
             ) : (
               /* Master-detail: clients (sorted most-urgent first) on the left,
                  the selected client's deadlines on the right — the same layout
@@ -846,65 +842,79 @@ export function CompliancePage() {
                     <MDEmptyRight>
                       <EmptyState icon={<Calendar />} title="Select a client" description="Choose a client to see their filings and deadlines." />
                     </MDEmptyRight>
-                  ) : (
-                    <>
-                      <MDRightHeader>
-                        <Stack direction="row" align="center" justify="between" gap={3}>
-                          <div style={{ minWidth: 0 }}>
-                            <MDRightTitle>{sel.clientName}</MDRightTitle>
-                            <MDStatRow style={{ marginTop: 6 }}>
-                              {sel.overdueN > 0 && <MDStatPill $tone="destructive"><AlertCircle /> {sel.overdueN} overdue</MDStatPill>}
-                              {sel.dueN > 0 && <MDStatPill $tone="warning"><Clock /> {sel.dueN} due today</MDStatPill>}
-                              <MDStatPill $tone="muted"><Calendar /> {sel.events.length - sel.filedN - sel.overdueN - sel.dueN} upcoming</MDStatPill>
-                              <MDStatPill $tone="success"><CheckCircle2 /> {sel.filedN} filed</MDStatPill>
-                            </MDStatRow>
+                  ) : (() => {
+                    const overdue  = sel.events.filter(e => e.status === 'overdue');
+                    const dueToday = sel.events.filter(e => e.status === 'due');
+                    const upcoming = sel.events.filter(e => e.status !== 'overdue' && e.status !== 'due' && e.status !== 'filed' && e.status !== 'na');
+                    const closed   = sel.events.filter(e => e.status === 'filed' || e.status === 'na');
+                    const tableHead = (
+                      <DeadlineTableHead>
+                        <span />
+                        <DeadlineTH>Filing</DeadlineTH>
+                        <DeadlineTH>Type</DeadlineTH>
+                        <DeadlineTH>Due</DeadlineTH>
+                        <span />
+                        <span />
+                      </DeadlineTableHead>
+                    );
+                    return (
+                      <Tabs value={dlView} onValueChange={setDlView} variant="underline">
+                        <MDRightHeader>
+                          <Stack direction="row" align="center" justify="between" gap={3}>
+                            <div style={{ minWidth: 0 }}>
+                              <MDRightTitle>{sel.clientName}</MDRightTitle>
+                              <MDStatRow style={{ marginTop: 6 }}>
+                                {sel.overdueN > 0 && <MDStatPill $tone="destructive"><AlertCircle /> {sel.overdueN} overdue</MDStatPill>}
+                                {sel.dueN > 0 && <MDStatPill $tone="warning"><Clock /> {sel.dueN} due today</MDStatPill>}
+                                <MDStatPill $tone="muted"><Calendar /> {upcoming.length} upcoming</MDStatPill>
+                                <MDStatPill $tone="success"><CheckCircle2 /> {sel.filedN} filed</MDStatPill>
+                              </MDStatRow>
+                            </div>
+                            {sel.clientId && (
+                              <Button as={Link} to={`/clients/${sel.clientId}`} size="sm" variant="outline" startIcon={<ExternalLink />}>
+                                Open Client
+                              </Button>
+                            )}
+                          </Stack>
+                          <div style={{ marginTop: 12 }}>
+                            <TabsList>
+                              <TabsTrigger value="all">All <Badge tone="neutral" size="sm">{sel.events.length}</Badge></TabsTrigger>
+                              <TabsTrigger value="overdue">Overdue {overdue.length > 0 && <Badge tone="destructive" size="sm">{overdue.length}</Badge>}</TabsTrigger>
+                              <TabsTrigger value="due">Due today {dueToday.length > 0 && <Badge tone="warning" size="sm">{dueToday.length}</Badge>}</TabsTrigger>
+                              <TabsTrigger value="upcoming">Upcoming {upcoming.length > 0 && <Badge tone="neutral" size="sm">{upcoming.length}</Badge>}</TabsTrigger>
+                              <TabsTrigger value="filed">Filed {closed.length > 0 && <Badge tone="success" size="sm">{closed.length}</Badge>}</TabsTrigger>
+                            </TabsList>
                           </div>
-                          {sel.clientId && (
-                            <Button as={Link} to={`/clients/${sel.clientId}`} size="sm" variant="outline" startIcon={<ExternalLink />}>
-                              Open Client
-                            </Button>
-                          )}
-                        </Stack>
-                      </MDRightHeader>
+                        </MDRightHeader>
 
-                      <DeadlineBody>
-                        <DeadlineTableHead>
-                          <span />
-                          <DeadlineTH>Filing</DeadlineTH>
-                          <DeadlineTH>Type</DeadlineTH>
-                          <DeadlineTH>Due</DeadlineTH>
-                          <span />
-                          <span />
-                        </DeadlineTableHead>
-                        {(() => {
-                          const overdue  = sel.events.filter(e => e.status === 'overdue');
-                          const dueToday = sel.events.filter(e => e.status === 'due');
-                          const upcoming = sel.events.filter(e => e.status !== 'overdue' && e.status !== 'due' && e.status !== 'filed' && e.status !== 'na');
-                          const closed   = sel.events.filter(e => e.status === 'filed' || e.status === 'na');
-                          return (
-                            <>
-                              {overdue.length > 0 && <>
-                                <DLSectionLabel $tone="destructive"><AlertCircle />Overdue · {overdue.length}</DLSectionLabel>
-                                {overdue.map(e => <DeadlineRowEl key={e.id} e={e} />)}
-                              </>}
-                              {dueToday.length > 0 && <>
-                                <DLSectionLabel $tone="warning"><Clock />Due Today · {dueToday.length}</DLSectionLabel>
-                                {dueToday.map(e => <DeadlineRowEl key={e.id} e={e} />)}
-                              </>}
-                              {upcoming.length > 0 && <>
-                                <DLSectionLabel $tone="muted"><Calendar />Upcoming · {upcoming.length}</DLSectionLabel>
-                                {upcoming.map(e => <DeadlineRowEl key={e.id} e={e} />)}
-                              </>}
-                              {closed.length > 0 && <>
-                                <DLSectionLabel $tone="success"><CheckCircle2 />Filed · {closed.length}</DLSectionLabel>
-                                {closed.map(e => <DeadlineRowEl key={e.id} e={e} />)}
-                              </>}
-                            </>
-                          );
-                        })()}
-                      </DeadlineBody>
-                    </>
-                  )}
+                        <DeadlineBody>
+                          <TabsContent value="all">
+                            {tableHead}
+                            {overdue.length > 0 && <><DLSectionLabel $tone="destructive"><AlertCircle />Overdue · {overdue.length}</DLSectionLabel>{overdue.map(e => <DeadlineRowEl key={e.id} e={e} />)}</>}
+                            {dueToday.length > 0 && <><DLSectionLabel $tone="warning"><Clock />Due Today · {dueToday.length}</DLSectionLabel>{dueToday.map(e => <DeadlineRowEl key={e.id} e={e} />)}</>}
+                            {upcoming.length > 0 && <><DLSectionLabel $tone="muted"><Calendar />Upcoming · {upcoming.length}</DLSectionLabel>{upcoming.map(e => <DeadlineRowEl key={e.id} e={e} />)}</>}
+                            {closed.length > 0 && <><DLSectionLabel $tone="success"><CheckCircle2 />Filed · {closed.length}</DLSectionLabel>{closed.map(e => <DeadlineRowEl key={e.id} e={e} />)}</>}
+                          </TabsContent>
+                          <TabsContent value="overdue">
+                            {tableHead}
+                            {overdue.length > 0 ? overdue.map(e => <DeadlineRowEl key={e.id} e={e} />) : <DLEmpty>Nothing overdue for this client.</DLEmpty>}
+                          </TabsContent>
+                          <TabsContent value="due">
+                            {tableHead}
+                            {dueToday.length > 0 ? dueToday.map(e => <DeadlineRowEl key={e.id} e={e} />) : <DLEmpty>Nothing due today.</DLEmpty>}
+                          </TabsContent>
+                          <TabsContent value="upcoming">
+                            {tableHead}
+                            {upcoming.length > 0 ? upcoming.map(e => <DeadlineRowEl key={e.id} e={e} />) : <DLEmpty>No upcoming deadlines.</DLEmpty>}
+                          </TabsContent>
+                          <TabsContent value="filed">
+                            {tableHead}
+                            {closed.length > 0 ? closed.map(e => <DeadlineRowEl key={e.id} e={e} />) : <DLEmpty>Nothing filed yet.</DLEmpty>}
+                          </TabsContent>
+                        </DeadlineBody>
+                      </Tabs>
+                    );
+                  })()}
                 </MDRight>
               </MDShell>
             )}

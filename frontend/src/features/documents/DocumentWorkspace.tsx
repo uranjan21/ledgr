@@ -1,8 +1,8 @@
 /**
- * DocumentWorkspace — the unified per-client document hub (glass redesign).
+ * DocumentWorkspace — the unified per-client document hub.
  *
- * Master-detail: pick a client on the left, then work in three sub-tabs on the
- * right:
+ * Master-detail (shared MasterDetail primitives): pick a client on the left,
+ * then work in three sub-tabs on the right (app-standard underline Tabs):
  *   • Checklist — the collection checklist (what we still NEED), grouped by
  *     service, with status toggles + reminders.
  *   • Files     — every file we HAVE for this client, with AI analysis + detail.
@@ -16,7 +16,10 @@ import { useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
-import { Badge, Button, Dialog, EmptyState, Input, Select, Skeleton, Stack, toast } from '@ledgr/ui';
+import {
+  Badge, Button, Dialog, EmptyState, Input, Select, Skeleton, Stack,
+  Tabs, TabsList, TabsTrigger, TabsContent, toast,
+} from '@ledgr/ui';
 import {
   Search, CheckCircle2, Clock, Bell, Ban, Send, ChevronDown, ChevronRight, Info,
   BarChart2, ShieldCheck, FileText, Building2, Receipt, ClipboardList, Upload, Eye,
@@ -25,11 +28,10 @@ import {
 import { api } from '@/api/client';
 import type { DocumentChecklistItem, Client, Document as Doc } from '@/types';
 import {
-  GShell, GLeft, GLeftTop, GLeftTitle, GSearchWrap, GList, GRow, GAvatar,
-  GRowInfo, GRowName, GRowMeta, GRowBadge, GRight, GRightHeader, GRightTitle,
-  GStatRow, GStatPill, GBody, GEmpty, GlassCard, GlassGroupHeader, GlassItemRow,
-  GlassSegmented, GlassTab, GlassTabCount,
-} from '@/components/glass';
+  MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
+  MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
+  MDStatRow, MDStatPill, MDRightBody, MDGroup, MDGroupHeader, MDItemRow, MDEmptyRight,
+} from '@/components/MasterDetail';
 
 const API_BASE = import.meta.env.VITE_API_URL || '/api';
 
@@ -61,7 +63,7 @@ function sizeStr(n: number | null | undefined) {
   return n < 1024 * 1024 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
 }
 
-/* ── Local styled ─────────────────────────────────────────────────────── */
+/* ── Local styled (theme-based, consistent with Filing/Compliance) ───── */
 const SectionLabel = styled.p`
   margin: ${({ theme }) => theme.spacing[2]} 0 0;
   font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
@@ -69,7 +71,7 @@ const SectionLabel = styled.p`
 `;
 const ProgressTrack = styled.div`
   width: 60px; height: 5px; border-radius: 9999px; overflow: hidden;
-  background: rgba(8, 39, 32, 0.10);
+  background: ${({ theme }) => theme.color.muted};
 `;
 const ProgressFill = styled.div<{ $pct: number; $done: boolean }>`
   width: ${({ $pct }) => $pct}%; height: 100%;
@@ -80,8 +82,8 @@ const ProgressFill = styled.div<{ $pct: number; $done: boolean }>`
 const StatusToggle = styled.button<{ $status: StatusKey }>`
   display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
   padding: 4px 9px; border-radius: 9999px; border: 1px solid; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-  background: ${({ $status }) => STATUS[$status].color + '18'};
-  border-color: ${({ $status }) => STATUS[$status].color + '4d'};
+  background: ${({ $status }) => STATUS[$status].color + '14'};
+  border-color: ${({ $status }) => STATUS[$status].color + '55'};
   color: ${({ $status }) => STATUS[$status].color};
   &:hover { filter: brightness(0.96); }
   &:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -90,8 +92,8 @@ const StatusToggle = styled.button<{ $status: StatusKey }>`
 const MiniBtn = styled.button<{ $tone?: 'info' | 'destructive' }>`
   display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600;
   padding: 4px 9px; border-radius: ${({ theme }) => theme.radii.sm}; cursor: pointer; white-space: nowrap; flex-shrink: 0;
-  border: 1px solid ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive + '40' : $tone === 'info' ? theme.color.info + '40' : 'rgba(255,255,255,0.6)')};
-  background: ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive + '10' : $tone === 'info' ? theme.color.info + '10' : 'rgba(255,255,255,0.55)')};
+  border: 1px solid ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive + '40' : $tone === 'info' ? theme.color.info + '40' : theme.color.border)};
+  background: ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive + '0d' : $tone === 'info' ? theme.color.info + '0d' : theme.color.background)};
   color: ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive : $tone === 'info' ? theme.color.info : theme.color.foreground)};
   &:hover { filter: brightness(0.97); }
   &:disabled { opacity: 0.5; cursor: not-allowed; }
@@ -102,19 +104,20 @@ const ActionBtn = styled.button<{ $tone?: 'info' | 'destructive' }>`
   width: 28px; height: 28px; border-radius: ${({ theme }) => theme.radii.sm}; cursor: pointer; flex-shrink: 0;
   border: 1px solid transparent; background: transparent;
   color: ${({ theme, $tone }) => ($tone === 'destructive' ? theme.color.destructive : $tone === 'info' ? theme.color.info : theme.color.mutedForeground)};
-  &:hover { background: rgba(255, 255, 255, 0.5); border-color: rgba(255, 255, 255, 0.6); }
+  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; border-color: ${({ theme }) => theme.color.border}; }
   &:disabled { opacity: 0.5; cursor: not-allowed; }
   & svg { width: 15px; height: 15px; }
 `;
 const ClassChip = styled.span`
   font-size: 10px; font-weight: 600; padding: 1px 7px; border-radius: 9999px;
-  background: ${({ theme }) => theme.color.primary + '18'}; color: ${({ theme }) => theme.color.primary};
+  background: ${({ theme }) => theme.color.primary + '14'}; color: ${({ theme }) => theme.color.primary};
   text-transform: capitalize; white-space: nowrap; flex-shrink: 0;
 `;
 const KVRow = styled.div`
   display: grid; grid-template-columns: 140px 1fr; gap: ${({ theme }) => theme.spacing[2]};
   align-items: center;
 `;
+const TabCount = styled(Badge)`margin-left: 6px;`;
 
 /* Aligned checklist row — [dot] label·caption | status toggle | action */
 const CheckRow = styled.div`
@@ -123,22 +126,20 @@ const CheckRow = styled.div`
   gap: ${({ theme }) => theme.spacing[3]};
   align-items: center;
   padding: ${({ theme }) => `9px ${theme.spacing[4]}`};
-  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  border-top: 1px solid ${({ theme }) => theme.color.border};
   transition: background 120ms ease;
-  &:hover { background: rgba(255, 255, 255, 0.35); }
+  &:hover { background: ${({ theme }) => theme.color.muted + '33'}; }
 `;
 const Dot = styled.span<{ $c: string }>`
   width: 9px; height: 9px; border-radius: 50%; background: ${({ $c }) => $c}; flex-shrink: 0;
 `;
 const LinkedDoc = styled.button`
-  grid-column: 2 / -1;
-  display: flex; align-items: center; gap: 8px;
-  margin-top: 2px; padding: 7px 11px; width: 100%;
-  border: 1px solid rgba(255, 255, 255, 0.5);
-  background: rgba(255, 255, 255, 0.45);
-  border-radius: ${({ theme }) => theme.radii.sm};
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 7px 11px 7px 38px;
+  border: none; border-top: 1px solid ${({ theme }) => theme.color.border + '80'};
+  background: ${({ theme }) => theme.color.muted + '22'};
   cursor: pointer; text-align: left; font: inherit;
-  &:hover { background: rgba(255, 255, 255, 0.7); }
+  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
   & svg { width: 14px; height: 14px; color: ${({ theme }) => theme.color.mutedForeground}; flex-shrink: 0; }
 `;
 
@@ -158,46 +159,43 @@ function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId, allDo
   const cycle = (s: string): StatusKey => (isPending(s) ? 'received' : s === 'received' ? 'not_applicable' : 'pending');
 
   return (
-    <GlassCard>
-      <GlassGroupHeader $hue={meta.hue}>
-        <button
-          type="button" onClick={() => setOpen(o => !o)}
-          style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0, background: 'none', border: 'none', cursor: 'pointer', padding: 0, font: 'inherit', textAlign: 'left' }}
-        >
-          <div className="g-icon"><meta.Icon /></div>
-          <span className="g-label">{meta.label}</span>
-          {open ? <ChevronDown style={{ width: 14, height: 14, color: 'var(--ledgr-muted-foreground)' }} /> : <ChevronRight style={{ width: 14, height: 14, color: 'var(--ledgr-muted-foreground)' }} />}
-        </button>
+    <MDGroup>
+      <MDGroupHeader $hue={meta.hue} type="button" onClick={() => setOpen(o => !o)} style={{ borderBottom: open ? undefined : 'none' }}>
+        <div className="g-icon"><meta.Icon /></div>
+        <span className="g-label">{meta.label}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>
           <ProgressTrack><ProgressFill $pct={pct} $done={pct === 100} /></ProgressTrack>
           <Badge tone={pend.length === 0 ? 'success' : 'warning'} size="sm">{received}/{applicableItems.length}</Badge>
-          {unreminded.length > 0 && (
-            <MiniBtn $tone="info" type="button" onClick={() => onRemind(unreminded.map(i => i.id))}><Bell /> Remind ({unreminded.length})</MiniBtn>
+          {unreminded.length > 0 && open && (
+            <MiniBtn $tone="info" type="button" onClick={e => { e.stopPropagation(); onRemind(unreminded.map(i => i.id)); }}><Bell /> Remind ({unreminded.length})</MiniBtn>
           )}
           {pct === 100 && items.length > 0 && (
-            <MiniBtn as={Link} to={`/filing?tab=${SERVICE_FILING_TAB[serviceType] ?? 'gst'}`} $tone="info" style={{ textDecoration: 'none' }}>
+            <MiniBtn as={Link} to={`/filing?tab=${SERVICE_FILING_TAB[serviceType] ?? 'gst'}`} $tone="info" style={{ textDecoration: 'none' }} onClick={e => e.stopPropagation()}>
               <FileCheck /> File now
             </MiniBtn>
           )}
         </div>
-      </GlassGroupHeader>
+        {open ? <ChevronDown className="chevron" /> : <ChevronRight className="chevron" />}
+      </MDGroupHeader>
       {open && items.map(item => {
         const st = item.status as StatusKey;
         const Icon = STATUS[st]?.Icon ?? Clock;
         const linkedDoc = item.document_id ? allDocs.find(d => d.id === item.document_id) : null;
         return (
-          <CheckRow key={item.id}>
-            <Dot $c={STATUS[st]?.color ?? '#9ca3af'} />
-            <div style={{ minWidth: 0 }}>
-              <p style={{ margin: 0, fontSize: 13, fontWeight: 500, textDecoration: st === 'not_applicable' ? 'line-through' : 'none', color: st === 'not_applicable' ? 'var(--ledgr-muted-foreground)' : undefined, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</p>
-              {st !== 'not_applicable' && item.received_date && <p style={{ margin: '1px 0 0', fontSize: 10, color: 'var(--ledgr-muted-foreground)' }}>Received {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>}
-            </div>
-            <StatusToggle $status={st} type="button" disabled={busyId === item.id} onClick={() => onCycle(item.id, cycle(item.status))}>
-              <Icon /> {STATUS[st]?.label}
-            </StatusToggle>
-            {isPending(item.status) ? (
-              <ActionBtn $tone="info" title="Send reminder" type="button" disabled={busyId === item.id} onClick={() => onRemind([item.id])}><Send /></ActionBtn>
-            ) : <span />}
+          <div key={item.id}>
+            <CheckRow>
+              <Dot $c={STATUS[st]?.color ?? '#9ca3af'} />
+              <div style={{ minWidth: 0 }}>
+                <p style={{ margin: 0, fontSize: 13, fontWeight: 500, textDecoration: st === 'not_applicable' ? 'line-through' : 'none', color: st === 'not_applicable' ? 'var(--ledgr-muted-foreground)' : undefined, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{item.label}</p>
+                {st !== 'not_applicable' && item.received_date && <p style={{ margin: '1px 0 0', fontSize: 10, color: 'var(--ledgr-muted-foreground)' }}>Received {new Date(item.received_date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}</p>}
+              </div>
+              <StatusToggle $status={st} type="button" disabled={busyId === item.id} onClick={() => onCycle(item.id, cycle(item.status))}>
+                <Icon /> {STATUS[st]?.label}
+              </StatusToggle>
+              {isPending(item.status)
+                ? <ActionBtn $tone="info" title="Send reminder" type="button" disabled={busyId === item.id} onClick={() => onRemind([item.id])}><Send /></ActionBtn>
+                : <span />}
+            </CheckRow>
             {linkedDoc && (
               <LinkedDoc type="button" onClick={() => onOpenDoc(linkedDoc)}>
                 <FileText />
@@ -205,17 +203,17 @@ function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId, allDo
                 <span style={{ fontSize: 11, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }}>{sizeStr(linkedDoc.size)}</span>
               </LinkedDoc>
             )}
-          </CheckRow>
+          </div>
         );
       })}
-    </GlassCard>
+    </MDGroup>
   );
 }
 
 /* ── File row (Files tab + To map tab) ───────────────────────────────── */
 function FileRow({ doc, analyzing, onOpen, right }: { doc: Doc; analyzing: boolean; onOpen: () => void; right?: React.ReactNode }) {
   return (
-    <GlassItemRow>
+    <MDItemRow>
       <FileText style={{ width: 16, height: 16, color: 'var(--ledgr-muted-foreground)', flexShrink: 0 }} />
       <div className="grow" style={{ cursor: 'pointer', minWidth: 0 }} onClick={onOpen}>
         <Stack direction="row" align="center" gap={2} style={{ minWidth: 0 }}>
@@ -225,12 +223,12 @@ function FileRow({ doc, analyzing, onOpen, right }: { doc: Doc; analyzing: boole
         <p style={{ margin: '1px 0 0', fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>{sizeStr(doc.size)} · {new Date(doc.created_at).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
       </div>
       {analyzing
-        ? <GStatPill $tone="info"><Loader2 style={{ width: 12, height: 12, animation: 'spin 0.8s linear infinite' }} /> Analyzing</GStatPill>
+        ? <MDStatPill $tone="info"><Loader2 style={{ width: 12, height: 12, animation: 'spin 0.8s linear infinite' }} /> Analyzing</MDStatPill>
         : doc.ai_analyzed_at
-          ? <GStatPill $tone="success"><Sparkles /> Analyzed</GStatPill>
-          : <GStatPill $tone="muted">Not analyzed</GStatPill>}
+          ? <MDStatPill $tone="success"><Sparkles /> Analyzed</MDStatPill>
+          : <MDStatPill $tone="muted">Not analyzed</MDStatPill>}
       {right ?? <MiniBtn $tone="info" type="button" onClick={onOpen}><Info /> Details</MiniBtn>}
-    </GlassItemRow>
+    </MDItemRow>
   );
 }
 
@@ -427,16 +425,16 @@ export function DocumentWorkspace() {
 
   return (
     <>
-      <GShell>
-        <GLeft>
-          <GLeftTop>
-            <GLeftTitle>Clients · {rows.length}</GLeftTitle>
-            <GSearchWrap>
+      <MDShell>
+        <MDLeft>
+          <MDLeftTop>
+            <MDLeftTitle>Clients · {rows.length}</MDLeftTitle>
+            <MDSearchWrap>
               <Search className="s" />
-              <input placeholder="Search clients…" value={search} onChange={e => setSearch(e.target.value)} />
-            </GSearchWrap>
-          </GLeftTop>
-          <GList>
+              <Input placeholder="Search clients…" value={search} onChange={e => setSearch(e.target.value)} style={{ paddingLeft: 30, fontSize: 13 }} />
+            </MDSearchWrap>
+          </MDLeftTop>
+          <MDList>
             {isLoading ? (
               <Stack gap={2} style={{ padding: 12 }}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={52} />)}</Stack>
             ) : rows.length === 0 ? (
@@ -446,35 +444,35 @@ export function DocumentWorkspace() {
             ) : rows.map(r => {
               const p = pendingCount(r.cl);
               return (
-                <GRow key={r.id} $selected={r.id === effectiveId} onClick={() => setSelectedClientId(r.id)}>
-                  <GAvatar>{r.client!.name.charAt(0).toUpperCase()}</GAvatar>
-                  <GRowInfo>
-                    <GRowName>{r.client!.name}</GRowName>
-                    <GRowMeta>{r.docs.length} file{r.docs.length !== 1 ? 's' : ''} · {r.cl.length} tracked</GRowMeta>
-                  </GRowInfo>
-                  <GRowBadge $tone={p === 0 ? 'success' : 'warning'}>{p === 0 ? '✓ Clear' : `${p} pending`}</GRowBadge>
-                </GRow>
+                <MDRow key={r.id} $selected={r.id === effectiveId} onClick={() => setSelectedClientId(r.id)}>
+                  <MDAvatar>{r.client!.name.charAt(0).toUpperCase()}</MDAvatar>
+                  <MDRowInfo>
+                    <MDRowName>{r.client!.name}</MDRowName>
+                    <MDRowMeta>{r.docs.length} file{r.docs.length !== 1 ? 's' : ''} · {r.cl.length} tracked</MDRowMeta>
+                  </MDRowInfo>
+                  <MDRowBadge $tone={p === 0 ? 'success' : 'warning'}>{p === 0 ? '✓ Clear' : `${p} pending`}</MDRowBadge>
+                </MDRow>
               );
             })}
-          </GList>
-        </GLeft>
+          </MDList>
+        </MDLeft>
 
-        <GRight>
+        <MDRight>
           {!selClient ? (
-            <GEmpty>
+            <MDEmptyRight>
               <EmptyState icon={<ClipboardList />} title="Select a client" description="Choose a client to manage their required documents and uploaded files." />
-            </GEmpty>
+            </MDEmptyRight>
           ) : (
-            <>
-              <GRightHeader>
+            <Tabs value={view} onValueChange={(v) => setView(v as View)} variant="underline">
+              <MDRightHeader>
                 <Stack direction="row" align="center" justify="between" gap={3}>
                   <div style={{ minWidth: 0 }}>
-                    <GRightTitle>{selClient.name}</GRightTitle>
-                    <GStatRow style={{ marginTop: 8 }}>
-                      <GStatPill $tone="success"><CheckCircle2 /> {received} received</GStatPill>
-                      <GStatPill $tone="warning"><Clock /> {pend.length} pending</GStatPill>
-                      <GStatPill $tone="muted"><FileText /> {selDocs.length} file{selDocs.length !== 1 ? 's' : ''}</GStatPill>
-                    </GStatRow>
+                    <MDRightTitle>{selClient.name}</MDRightTitle>
+                    <MDStatRow style={{ marginTop: 6 }}>
+                      <MDStatPill $tone="success"><CheckCircle2 /> {received} received</MDStatPill>
+                      <MDStatPill $tone="warning"><Clock /> {pend.length} pending</MDStatPill>
+                      <MDStatPill $tone="muted"><FileText /> {selDocs.length} file{selDocs.length !== 1 ? 's' : ''}</MDStatPill>
+                    </MDStatRow>
                   </div>
                   <Stack direction="row" gap={2} wrap>
                     {selChecklist.length > 0 && pend.length === 0 && (
@@ -488,56 +486,58 @@ export function DocumentWorkspace() {
                   </Stack>
                 </Stack>
 
-                <GlassSegmented style={{ marginTop: 14 }} role="tablist">
-                  <GlassTab type="button" role="tab" $active={view === 'checklist'} aria-selected={view === 'checklist'} onClick={() => setView('checklist')}>
-                    <ListChecks /> Checklist
-                  </GlassTab>
-                  <GlassTab type="button" role="tab" $active={view === 'files'} aria-selected={view === 'files'} onClick={() => setView('files')}>
-                    <FolderOpen /> Files
-                    {selDocs.length > 0 && <GlassTabCount $tone="primary">{selDocs.length}</GlassTabCount>}
-                  </GlassTab>
-                  <GlassTab type="button" role="tab" $active={view === 'tomap'} aria-selected={view === 'tomap'} onClick={() => setView('tomap')}>
-                    <Link2 /> To map
-                    {unlinkedDocs.length > 0 && <GlassTabCount $tone="warning">{unlinkedDocs.length}</GlassTabCount>}
-                  </GlassTab>
-                </GlassSegmented>
-              </GRightHeader>
+                <div style={{ marginTop: 12 }}>
+                  <TabsList>
+                    <TabsTrigger value="checklist"><ListChecks style={{ width: 15, height: 15 }} />Checklist</TabsTrigger>
+                    <TabsTrigger value="files">
+                      <FolderOpen style={{ width: 15, height: 15 }} />Files
+                      {selDocs.length > 0 && <TabCount tone="neutral" size="sm">{selDocs.length}</TabCount>}
+                    </TabsTrigger>
+                    <TabsTrigger value="tomap">
+                      <Link2 style={{ width: 15, height: 15 }} />To map
+                      {unlinkedDocs.length > 0 && <TabCount tone="warning" size="sm">{unlinkedDocs.length}</TabCount>}
+                    </TabsTrigger>
+                  </TabsList>
+                </div>
+              </MDRightHeader>
 
-              <GBody>
-                {view === 'checklist' && (
-                  orderedServices.length === 0 ? (
+              <MDRightBody>
+                <TabsContent value="checklist">
+                  {orderedServices.length === 0 ? (
                     <EmptyState icon={<ListChecks />} title="No checklist configured" description="Set this client's compliance services in their profile to generate a document checklist." />
                   ) : (
-                    orderedServices.map(s => (
-                      <ChecklistSection
-                        key={s} serviceType={s} items={itemsByService.get(s) ?? []}
-                        busyId={busyChecklistId}
-                        onCycle={(id, next) => updateStatus.mutate({ id, status: next })}
-                        onRemind={(ids) => setRemindIds(ids)}
-                        allDocs={selDocs}
-                        onOpenDoc={setOpenDoc}
-                      />
-                    ))
-                  )
-                )}
+                    <Stack gap={3}>
+                      {orderedServices.map(s => (
+                        <ChecklistSection
+                          key={s} serviceType={s} items={itemsByService.get(s) ?? []}
+                          busyId={busyChecklistId}
+                          onCycle={(id, next) => updateStatus.mutate({ id, status: next })}
+                          onRemind={(ids) => setRemindIds(ids)}
+                          allDocs={selDocs}
+                          onOpenDoc={setOpenDoc}
+                        />
+                      ))}
+                    </Stack>
+                  )}
+                </TabsContent>
 
-                {view === 'files' && (
-                  selDocs.length === 0 ? (
+                <TabsContent value="files">
+                  {selDocs.length === 0 ? (
                     <EmptyState icon={<FolderOpen />} title="No files yet" description="Upload a file above, or accept one from WhatsApp — it'll show up here." />
                   ) : (
-                    <GlassCard>
+                    <MDGroup>
                       {selDocs.map(d => (
                         <FileRow key={d.id} doc={d} analyzing={analyzingId === d.id} onOpen={() => setOpenDoc(d)} />
                       ))}
-                    </GlassCard>
-                  )
-                )}
+                    </MDGroup>
+                  )}
+                </TabsContent>
 
-                {view === 'tomap' && (
-                  unlinkedDocs.length === 0 ? (
+                <TabsContent value="tomap">
+                  {unlinkedDocs.length === 0 ? (
                     <EmptyState icon={<CheckCircle2 />} title="Everything's mapped" description="No uploaded files are waiting to be mapped to a required document." />
                   ) : (
-                    <GlassCard>
+                    <MDGroup>
                       {unlinkedDocs.map(d => (
                         <FileRow
                           key={d.id} doc={d} analyzing={analyzingId === d.id} onOpen={() => setOpenDoc(d)}
@@ -556,14 +556,14 @@ export function DocumentWorkspace() {
                           }
                         />
                       ))}
-                    </GlassCard>
-                  )
-                )}
-              </GBody>
-            </>
+                    </MDGroup>
+                  )}
+                </TabsContent>
+              </MDRightBody>
+            </Tabs>
           )}
-        </GRight>
-      </GShell>
+        </MDRight>
+      </MDShell>
 
       {openDoc && (
         <FileDetailDialog

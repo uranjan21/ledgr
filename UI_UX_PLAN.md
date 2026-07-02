@@ -95,5 +95,19 @@ No backend changes for Option 1, *except* possibly the AI-suggestion pre-select 
 - Page-native scroll preserved (no inner scroll containers).
 - All existing endpoints/mutations and the checklist-SSOT sync kept; presentation-layer only.
 
+## 6. COURSE CORRECTION (user, 2026-07-02) — override decision #1
+The first pass built a bespoke glass kit (`components/glass.tsx`) that **replaced the app's global components** — PageHeader → GlassHero, package Tabs → GlassSegmented, plus a parallel glass master-detail. The user liked the look but flagged the real problem: it broke consistency with the global header / page shell / tabs / borders that every other page (Filing, Compliance, Billing) uses.
+
+**Revised rule:** use the **global package components only** (`PageHeader`, `Tabs variant="underline"`, standard bordered `Card`/`TableShell`, shared `MasterDetail`), matching Filing. Enhance *layout*, not the component system. Deleted `components/glass.tsx`.
+
+**What was KEPT from the redesign (layout wins, now on global components):**
+- Documents right panel = 3 underline sub-tabs **Checklist / Files / To map** (no more nested `Card scrollable` scrollbars; page-native scroll via MasterDetail).
+- "To map" queue: per-file `Select` maps an uploaded file to a required checklist item — real link (`status: received` + `document_id`), not just a status flip.
+- Aligned checklist rows (grid, themed borders); progress bar + "Remind"/"File now" per service.
+- WhatsApp = 3 underline tabs **Review queue** (default, firm-wide pending, newest-first) / **By client** / **All documents**; inline file preview (image/PDF) in the accept dialog.
+- All existing endpoints/mutations + checklist-SSOT sync unchanged.
+
+Verified: tsc clean, vite build clean. Browser click-through still blocked (Chrome extension unreachable + preview port held by the running dev server).
+
 ## Progress log
-- 2026-07-02: Plan drafted; 4 questions answered (glass / review-queue / 3-tab / manual-map). Decisions locked above. Starting implementation: glass kit → Documents → WhatsApp.
+- 2026-07-02: Plan drafted; questions answered; glass kit built (Documents + WhatsApp). User course-corrected: keep global components, enhance layout only. Reverted glass → global `PageHeader`/`Tabs`/`MasterDetail`; kept the 3-tab structure, To-map queue, Review-queue tab, and inline accept preview. tsc + build green.
