@@ -6,15 +6,22 @@ from app.services.gsp.base import GSPSyncResult
 class ManualGSPAdapter:
     """Default adapter while no GSP/tax-API partner is configured.
 
-    Never reaches out to the real GST portal. Every sync attempt reports
-    "not_configured" with a clear, actionable error so the Filing Hub can
-    tell the CA exactly why status wasn't auto-fetched — use the "Open GST
-    Portal" + "Mark as Filed" manual flow instead until a real GSP is wired
-    up here.
+    Never reaches out to any real government portal. Every sync attempt
+    deterministically reports "not_configured" with a clear, actionable
+    error — for GST, use the "Open GST Portal" + "Mark as Filed" manual flow
+    in Filing Hub; for other kinds, file manually and update status directly
+    on the relevant Filing Hub tab, until a real GSP/tax-API is wired up here.
     """
 
-    async def check_status(self, client: Client, cycle: GSTFilingCycle) -> GSPSyncResult:
+    async def check_status(
+        self,
+        client: Client,
+        *,
+        kind: str,
+        period_label: str,
+        cycle: GSTFilingCycle | None = None,
+    ) -> GSPSyncResult:
         return GSPSyncResult(
             status="not_configured",
-            error="No GSP/tax-API integration configured yet — file on the government portal and use 'Mark as Filed'.",
+            error="No GSP/tax-API integration configured yet — file manually and update status yourself.",
         )

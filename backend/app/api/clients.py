@@ -91,7 +91,7 @@ async def create_client(
     onboarding_status = "approved" if user.role == "owner" else "pending_approval"
     client = Client(
         firm_id=firm_id, onboarding_status=onboarding_status,
-        **body.model_dump(exclude={"compliance_profile"}),
+        **body.model_dump(exclude={"compliance_profile", "doc_checklist", "portal_credentials"}),
     )
     session.add(client)
     await session.flush()
@@ -134,6 +134,19 @@ async def create_client(
                 period=period,
             )
             session.add(checklist_item)
+
+    if getattr(body, "portal_credentials", None):
+        from app.models.client_credential import ClientCredential
+        from app.core.crypto import encrypt_secret
+        for cred in body.portal_credentials:
+            cc = ClientCredential(
+                client_id=client.id,
+                firm_id=firm_id,
+                label=cred.portal,
+                username=cred.username,
+                password_encrypted=encrypt_secret(cred.password_cleartext)
+            )
+            session.add(cc)
 
     await session.commit()
     await session.refresh(client)

@@ -13,8 +13,6 @@ import {
   Label,
   Textarea,
   Card,
-  CardHeader,
-  CardTitle,
   Select,
   Badge,
   StatusBadge,
@@ -353,15 +351,7 @@ export function SupportPage() {
       </ContactGrid>
 
       {showForm && (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Stack direction="row" align="center" gap={2}>
-                <MessageSquare style={{ width: 20, height: 20 }} />
-                Raise a Support Ticket
-              </Stack>
-            </CardTitle>
-          </CardHeader>
+        <Card icon={<MessageSquare style={{ width: 20, height: 20 }} />} title="Raise a Support Ticket">
           {submitted ? (
             <SuccessBox>
               <CheckCircle2 />
@@ -431,8 +421,7 @@ export function SupportPage() {
       )}
 
       {tickets.length > 0 && (
-        <Card>
-          <CardHeader><CardTitle>My Tickets ({tickets.length})</CardTitle></CardHeader>
+        <Card title={`My Tickets (${tickets.length})`}>
           {tickets.map(t => {
             const pMeta = PRIORITIES.find(p => p.value === t.priority);
             return (

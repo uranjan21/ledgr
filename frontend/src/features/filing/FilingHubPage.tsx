@@ -210,23 +210,23 @@ const PRIORITY_TONE: Record<string, 'destructive' | 'warning' | 'success'> = {
 
 /* ── Status option icons ────────────────────────────────────────────── */
 
-const SZ = { width: 12, height: 12, flexShrink: 0 } as const;
+const SZ = { width: 12, height: 12,  } as const;
 
 /** Lucide icon per filing status value */
 const STATUS_ICON: Record<string, React.ReactElement> = {
-  pending_data:       <Clock      {...SZ} style={{ color: 'var(--ledgr-muted-foreground)' }} />,
-  data_requested:     <SendIcon   {...SZ} style={{ color: 'var(--ledgr-warning)' }} />,
-  data_received:      <FileText   {...SZ} style={{ color: 'var(--ledgr-info)' }} />,
-  data_verified:      <ShieldCheck {...SZ} style={{ color: 'var(--ledgr-primary)' }} />,
-  filing_in_progress: <Loader2    {...SZ} style={{ color: 'var(--ledgr-accent)' }} />,
-  filed:              <CheckCircle2 {...SZ} style={{ color: 'var(--ledgr-success)' }} />,
+  pending_data:       <Clock      {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-muted-foreground)' }} />,
+  data_requested:     <SendIcon   {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-warning)' }} />,
+  data_received:      <FileText   {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-info)' }} />,
+  data_verified:      <ShieldCheck {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-primary)' }} />,
+  filing_in_progress: <Loader2    {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-accent)' }} />,
+  filed:              <CheckCircle2 {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-success)' }} />,
 };
 
 /** Lucide icon per doc status value */
 const DOC_STATUS_ICON: Record<string, React.ReactElement> = {
-  not_received:       <XCircle    {...SZ} style={{ color: 'var(--ledgr-destructive)' }} />,
-  partially_received: <AlertCircle {...SZ} style={{ color: 'var(--ledgr-warning)' }} />,
-  received:           <CheckCircle2 {...SZ} style={{ color: 'var(--ledgr-success)' }} />,
+  not_received:       <XCircle    {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-destructive)' }} />,
+  partially_received: <AlertCircle {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-warning)' }} />,
+  received:           <CheckCircle2 {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-success)' }} />,
 };
 
 /** Status options with leading icon — use everywhere instead of inline maps */
@@ -1242,7 +1242,7 @@ function FilterMenu({
             $selected={opt.value === value}
             onClick={() => { onChange(opt.value); setOpen(false); }}
           >
-            {opt.icon ?? <span style={{ width: 14, height: 14, flexShrink: 0 }} />}
+            {opt.icon ?? <span style={{ width: 14, height: 14,  }} />}
             {opt.label}
             {opt.value === value && <Check className="chk" />}
           </MenuOption>
@@ -1650,7 +1650,7 @@ function GSTCycleRow({
           size="sm" fullWidth={false}
         />
         <Tooltip content="Auto-updates from documents accepted on the Documents page. You can override it here if needed.">
-          <Info style={{ width: 11, height: 11, color: 'var(--ledgr-muted-foreground)', flexShrink: 0, cursor: 'help' }} />
+          <Info style={{ width: 11, height: 11, color: 'var(--ledgr-muted-foreground)', cursor: 'help' }} />
         </Tooltip>
       </div>
 
@@ -1664,7 +1664,7 @@ function GSTCycleRow({
         />
         {advanceBlocked && (
           <Tooltip content={advanceBlockReason ?? 'Update document status to advance'}>
-            <Lock style={{ width: 11, height: 11, color: 'var(--ledgr-warning)', flexShrink: 0, cursor: 'help' }} />
+            <Lock style={{ width: 11, height: 11, color: 'var(--ledgr-warning)', cursor: 'help' }} />
           </Tooltip>
         )}
       </div>
@@ -1678,7 +1678,7 @@ function GSTCycleRow({
               {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
               {reason.label}
             </WhyChip>
-          ) : <span style={{ color: 'var(--ledgr-muted-foreground)', fontSize: 12 }}>—</span>;
+          ) : <span style={{ flexShrink: 0, color: 'var(--ledgr-muted-foreground)', fontSize: 12 }}>—</span>;
         })()}
       </div>
 

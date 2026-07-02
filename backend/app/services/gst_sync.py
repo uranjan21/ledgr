@@ -15,14 +15,24 @@ from app.services.gsp import get_adapter
 
 
 async def sync_cycle(cycle: GSTFilingCycle, client: Client, firm_id: UUID, session: AsyncSession) -> None:
-    from app.api.gst_filing import _auto_invoice_and_message, _sync_compliance_event  # avoid circular import
+    # avoid circular import
+    from app.api.gst_filing import (
+        _auto_invoice_and_message,
+        _sync_compliance_event,
+        _mirror_sync_status_to_compliance_event,
+    )
 
     adapter = get_adapter()
-    result = await adapter.check_status(client, cycle)
+    kind = (cycle.return_type or "").lower().replace("-", "")
+    result = await adapter.check_status(client, kind=kind, period_label=cycle.period, cycle=cycle)
 
     cycle.last_synced_at = datetime.now(timezone.utc)
     cycle.last_sync_status = result.status
     cycle.last_sync_error = result.error
+
+    # Keep the Compliance-calendar mirror's sync info fresh on every attempt,
+    # not just on the filed transition (see _sync_compliance_event below).
+    await _mirror_sync_status_to_compliance_event(cycle, result, session)
 
     if result.status == "ok" and result.filed and cycle.status != "filed":
         cycle.status = "filed"

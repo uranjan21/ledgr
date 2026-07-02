@@ -38,6 +38,11 @@ async def _run_migrations() -> None:
             ("last_sync_status", "VARCHAR(20)"),
             ("last_sync_error", "TEXT"),
         ],
+        "compliance_events": [
+            ("govt_sync_status",  "VARCHAR(50)"),
+            ("govt_sync_message", "TEXT"),
+            ("last_synced_at",    "TIMESTAMP"),
+        ],
         "clients": [
             ("group_id", "UUID"),
             ("onboarding_status", "VARCHAR(20) NOT NULL DEFAULT 'approved'"),

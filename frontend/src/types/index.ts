@@ -94,6 +94,9 @@ export interface ComplianceEvent {
   status: string;
   filed_on: string | null;
   proof_document_id: string | null;
+  govt_sync_status: string | null;
+  govt_sync_message: string | null;
+  last_synced_at: string | null;
   created_at: string;
   client_name: string | null;
 }

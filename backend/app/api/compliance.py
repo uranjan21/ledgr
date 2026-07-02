@@ -106,6 +106,35 @@ async def update_event(
     return ComplianceEventRead(**event.model_dump(), client_name=client.name if client else None)
 
 
+@router.post("/events/{event_id}/sync", response_model=ComplianceEventRead)
+async def sync_event_status(
+    event_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+):
+    event = await session.get(ComplianceEvent, event_id)
+    if not event or event.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Event not found")
+        
+    client = await session.get(Client, event.client_id)
+    if not client:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    from app.services.gsp import get_adapter, to_govt_status
+
+    result = await get_adapter().check_status(client, kind=event.kind, period_label=event.period_label or "")
+
+    event.govt_sync_status = to_govt_status(result)
+    event.govt_sync_message = result.error
+    event.last_synced_at = datetime.now(timezone.utc)
+    
+    session.add(event)
+    await session.commit()
+    await session.refresh(event)
+    
+    return ComplianceEventRead(**event.model_dump(), client_name=client.name)
+
+
 # ── Government / statutory notices ────────────────────────────────────────────
 #
 # The Notice Inbox: log a notice → it auto-creates a deterministic deadline

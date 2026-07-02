@@ -14,7 +14,7 @@ import { Plus } from 'lucide-react';
 
 export interface SettingsItem {
   key: string;
-  label: string;
+  label: ReactNode;
   icon: ReactNode;
   content: ReactNode;
   addLabel?: string;
@@ -29,7 +29,7 @@ export interface SettingsGroup {
 interface AreaSettingsPageProps {
   icon: ReactNode;
   eyebrow?: string;
-  title: string;
+  title: ReactNode;
   subtitle: string;
   groups: SettingsGroup[];
   activeKey: string;
@@ -38,6 +38,8 @@ interface AreaSettingsPageProps {
   navHeader?: ReactNode;
   /** Extra content below the nav list (e.g. a support link). */
   navFooter?: ReactNode;
+  /** Optional banner rendered between the header and the layout shell. */
+  banner?: ReactNode;
 }
 
 const Shell = styled.div`
@@ -140,7 +142,7 @@ const ContentHeader = styled.div`
 `;
 
 export function AreaSettingsPage({
-  icon, eyebrow, title, subtitle, groups, activeKey, onActiveKeyChange, navHeader, navFooter,
+  icon, eyebrow, title, subtitle, groups, activeKey, onActiveKeyChange, navHeader, navFooter, banner,
 }: AreaSettingsPageProps) {
   const activeItem = groups.flatMap(g => g.items).find(i => i.key === activeKey);
 
@@ -148,6 +150,7 @@ export function AreaSettingsPage({
     <>
       <PageHeader icon={icon} eyebrow={eyebrow} title={title} subtitle={subtitle} />
       <Separator />
+      {banner}
       <Shell>
         <NavRail aria-label={`${title} sections`}>
           {navHeader}

@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
-  Card, CardHeader, CardTitle, Button, Badge, Input, Label, Switch, Stack, toast,
+  Card, Button, Badge, Input, Label, Switch, Stack, toast,
 } from '@ledgr/ui';
 import { ShieldCheck, Plug, Copy, ChevronDown } from 'lucide-react';
 import { api } from '@/api/client';
@@ -183,10 +183,7 @@ export function WhatsAppSettings() {
   if (!config) return null;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle><Stack direction="row" align="center" gap={2}><Plug style={{ width: 18, height: 18 }} />WhatsApp Connection</Stack></CardTitle>
-      </CardHeader>
+    <Card icon={<Plug style={{ width: 18, height: 18 }} />} title="WhatsApp Connection">
       <ConfigGrid>
         <ConnPanel $connected={config.connected}>
           <ConnHead>

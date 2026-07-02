@@ -31,4 +31,7 @@ class ComplianceEvent(SQLModel, table=True):
     status: str = Field(default="upcoming")
     filed_on: date | None = Field(default=None)
     proof_document_id: uuid.UUID | None = Field(default=None, foreign_key="documents.id")
+    govt_sync_status: str | None = Field(default=None, max_length=50)
+    govt_sync_message: str | None = Field(default=None)
+    last_synced_at: datetime | None = Field(default=None)
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))

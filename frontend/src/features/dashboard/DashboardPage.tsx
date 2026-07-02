@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import styled, { css } from 'styled-components';
 import {
-  Card, CardHeader, CardTitle,
+  Card,
   Badge, StatusBadge, StatCard,
   EmptyState, Skeleton, Stack,
 } from '@ledgr/ui';
@@ -717,19 +717,11 @@ function OwnerDashboard() {
 
       {/* ── 4. Action Required | Coming Up 7 Days | Filing Progress ── */}
       <ThreeCol>
-        <Card>
-          <CardHeader>
-            <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
-              <CardTitle>
-                <Stack direction="row" align="center" gap={2}>
-                  <AlertCircle style={{ width: 16, height: 16, color: 'var(--ledgr-destructive)' }} />
-                  Action Required
-                  {priorityItems.length > 0 && <Badge tone="destructive" size="sm">{priorityItems.length}</Badge>}
-                </Stack>
-              </CardTitle>
-              <ViewAll to="/compliance">All <ChevronRight /></ViewAll>
-            </Stack>
-          </CardHeader>
+        <Card
+          icon={<AlertCircle style={{ width: 16, height: 16, color: 'var(--ledgr-destructive)' }} />}
+          title={<Stack direction="row" align="center" gap={2}>Action Required{priorityItems.length > 0 && <Badge tone="destructive" size="sm">{priorityItems.length}</Badge>}</Stack>}
+          action={<ViewAll to="/compliance">All <ChevronRight /></ViewAll>}
+        >
           {priorityItems.length === 0 ? (
             <EmptyState icon={<CheckCircle />} title="All clear!" description="No overdue or due-today filings." />
           ) : (
@@ -757,16 +749,10 @@ function OwnerDashboard() {
           )}
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Stack direction="row" align="center" gap={2}>
-                <Calendar style={{ width: 16, height: 16 }} />
-                Coming Up — 7 Days
-                <Badge tone="info" size="sm">{upcoming_deadlines.length}</Badge>
-              </Stack>
-            </CardTitle>
-          </CardHeader>
+        <Card
+          icon={<Calendar style={{ width: 16, height: 16 }} />}
+          title={<Stack direction="row" align="center" gap={2}>Coming Up — 7 Days<Badge tone="info" size="sm">{upcoming_deadlines.length}</Badge></Stack>}
+        >
           {upcoming_deadlines.length === 0 ? (
             <EmptyState icon={<Calendar />} title="Clear week ahead" description="No filings due in the next 7 days." />
           ) : (
@@ -790,18 +776,11 @@ function OwnerDashboard() {
           )}
         </Card>
 
-        <Card>
-          <CardHeader>
-            <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
-              <CardTitle>
-                <Stack direction="row" align="center" gap={2}>
-                  <BarChart3 style={{ width: 16, height: 16 }} />
-                  Filing Progress
-                </Stack>
-              </CardTitle>
-              <ViewAll to="/filing">Hub <ChevronRight /></ViewAll>
-            </Stack>
-          </CardHeader>
+        <Card
+          icon={<BarChart3 style={{ width: 16, height: 16 }} />}
+          title="Filing Progress"
+          action={<ViewAll to="/filing">Hub <ChevronRight /></ViewAll>}
+        >
           {filingEntries.length === 0 ? (
             <EmptyState icon={<BarChart3 />} title="No compliance events" description="Generate deadlines from the Compliance page." />
           ) : (
@@ -829,19 +808,11 @@ function OwnerDashboard() {
 
       {/* ── 5. At-Risk Clients  |  Monthly Snapshot ── */}
       <TwoCol>
-        <Card>
-          <CardHeader>
-            <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
-              <CardTitle>
-                <Stack direction="row" align="center" gap={2}>
-                  <Flame style={{ width: 16, height: 16, color: 'var(--ledgr-warning)' }} />
-                  At-Risk Clients
-                  {at_risk_clients.length > 0 && <Badge tone="warning" size="sm">{at_risk_clients.length}</Badge>}
-                </Stack>
-              </CardTitle>
-              <ViewAll to="/clients">All <ChevronRight /></ViewAll>
-            </Stack>
-          </CardHeader>
+        <Card
+          icon={<Flame style={{ width: 16, height: 16, color: 'var(--ledgr-warning)' }} />}
+          title={<Stack direction="row" align="center" gap={2}>At-Risk Clients{at_risk_clients.length > 0 && <Badge tone="warning" size="sm">{at_risk_clients.length}</Badge>}</Stack>}
+          action={<ViewAll to="/clients">All <ChevronRight /></ViewAll>}
+        >
           {at_risk_clients.length === 0 ? (
             <EmptyState icon={<CheckCircle />} title="No at-risk clients" description="All clients have filings under control." />
           ) : (
@@ -871,16 +842,10 @@ function OwnerDashboard() {
           )}
         </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              <Stack direction="row" align="center" gap={2}>
-                <CheckSquare style={{ width: 16, height: 16, color: 'var(--ledgr-success)' }} />
-                Monthly Snapshot
-                <MonthPill>{new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</MonthPill>
-              </Stack>
-            </CardTitle>
-          </CardHeader>
+        <Card
+          icon={<CheckSquare style={{ width: 16, height: 16, color: 'var(--ledgr-success)' }} />}
+          title={<Stack direction="row" align="center" gap={2}>Monthly Snapshot<MonthPill>{new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}</MonthPill></Stack>}
+        >
           <SnapshotGrid>
             <SnapshotCell $full>
               <SnapshotLabel>GST Filings This Month</SnapshotLabel>
@@ -984,10 +949,7 @@ function MaintainerDashboard() {
         </BriefCard>
       )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle><Stack direction="row" align="center" gap={2}><CheckSquare style={{ width: 16, height: 16 }} />My Tasks ({pendingTasks.length})</Stack></CardTitle>
-        </CardHeader>
+      <Card icon={<CheckSquare style={{ width: 16, height: 16 }} />} title={`My Tasks (${pendingTasks.length})`}>
         {pendingTasks.length === 0 ? (
           <EmptyState icon={<CheckCircle />} title="All caught up!" description="You have no open tasks." />
         ) : (
@@ -1008,10 +970,10 @@ function MaintainerDashboard() {
         )}
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle><Stack direction="row" align="center" gap={2} style={{ color: 'var(--ledgr-destructive)' }}><AlertTriangle style={{ width: 16, height: 16 }} />Firm Overdue Filings ({deadlines.length})</Stack></CardTitle>
-        </CardHeader>
+      <Card
+        icon={<AlertTriangle style={{ width: 16, height: 16, color: 'var(--ledgr-destructive)' }} />}
+        title={<span style={{ color: 'var(--ledgr-destructive)' }}>Firm Overdue Filings ({deadlines.length})</span>}
+      >
         {deadlines.length === 0 ? (
           <EmptyState icon={<CheckCircle />} title="No overdue filings" description="Your firm is on track." />
         ) : (
@@ -1078,10 +1040,7 @@ function StaffDashboard() {
         </PriorityBorder>
       </TwoCol>
 
-      <Card>
-        <CardHeader>
-          <CardTitle><Stack direction="row" align="center" gap={2}><CheckSquare style={{ width: 16, height: 16 }} />My Tasks</Stack></CardTitle>
-        </CardHeader>
+      <Card icon={<CheckSquare style={{ width: 16, height: 16 }} />} title="My Tasks">
         {todayTasks.length === 0 ? (
           <EmptyState icon={<CheckCircle />} title="All tasks complete!" description="Take a moment to review completed work or plan ahead." />
         ) : (
@@ -1106,10 +1065,7 @@ function StaffDashboard() {
       </Card>
 
       {upcoming.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle><Stack direction="row" align="center" gap={2}><Calendar style={{ width: 16, height: 16 }} />Filing Deadlines Due Today ({upcoming.length})</Stack></CardTitle>
-          </CardHeader>
+        <Card icon={<Calendar style={{ width: 16, height: 16 }} />} title={`Filing Deadlines Due Today (${upcoming.length})`}>
           <Stack gap={0}>
             {upcoming.slice(0, 5).map(d => (
               <ListItem key={d.id}>

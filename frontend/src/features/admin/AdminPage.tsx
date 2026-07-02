@@ -877,7 +877,7 @@ function PaymentsTab() {
 function ActivityLogTab() {
   const { data: logs = [], isLoading } = useQuery<AuditLogEntry[]>({
     queryKey: ['audit-logs'],
-    queryFn: () => api.get('/timeline/summary/consolidated'),
+    queryFn: () => api.get('/settings/audit-log'),
     retry: false,
   });
 

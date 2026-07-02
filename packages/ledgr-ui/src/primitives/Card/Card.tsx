@@ -5,9 +5,12 @@ import styled, { css, keyframes } from 'styled-components';
 export type CardVariant = 'default' | 'elevated' | 'glass' | 'outline' | 'ghost';
 export type CardSize = 'sm' | 'md' | 'lg' | 'none';
 
-export interface CardProps extends HTMLAttributes<HTMLDivElement> {
-  /** Optional section heading rendered in the card header row. */
-  title?: string;
+export interface CardProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+  /** Optional section heading rendered in the card header row. Accepts a plain
+   *  string or a node (e.g. title text plus an inline count Badge). Note: this
+   *  shadows the native HTML `title` (tooltip) attribute — Card intentionally
+   *  omits that from its props since every use here means the visible heading. */
+  title?: ReactNode;
   /** Optional subtitle rendered below the title (hidden below the sm breakpoint). */
   subtitle?: string;
   /** Icon rendered left of the title. */

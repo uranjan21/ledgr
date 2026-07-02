@@ -23,6 +23,7 @@ from app.models.user import User
 from app.models.communication_log import CommunicationLog
 from app.models.reminder_template import ReminderTemplate
 from app.models.timeline import TimelineEntry
+from app.services.gsp.base import GSPSyncResult, to_govt_status
 from app.models.cycle_document_link import CycleDocumentLink
 from app.services.gsp import get_adapter
 
@@ -165,6 +166,31 @@ async def _sync_compliance_event(cycle: GSTFilingCycle, session: AsyncSession) -
             event.status = "filed"
             event.filed_on = filed_on
             session.add(event)
+
+
+async def _mirror_sync_status_to_compliance_event(
+    cycle: GSTFilingCycle, result: GSPSyncResult, session: AsyncSession
+) -> None:
+    """Mirror the GSP adapter's sync result onto the matching calendar event(s),
+    on every sync attempt (not just the filed transition — see _sync_compliance_event
+    above), so /compliance shows live, accurate govt-sync info for GST rows too.
+    The workflow status itself (filed/doc_status/etc.) is still owned by
+    GSTFilingCycle; this only mirrors sync freshness onto the read-only calendar.
+    """
+    labels = _period_to_labels(cycle.period)
+    if not labels:
+        return
+    q = select(ComplianceEvent).where(
+        ComplianceEvent.firm_id == cycle.firm_id,
+        ComplianceEvent.client_id == cycle.client_id,
+        ComplianceEvent.kind.in_(_GST_EVENT_KINDS),
+        ComplianceEvent.period_label.in_(labels),
+    )
+    for event in (await session.execute(q)).scalars().all():
+        event.govt_sync_status = to_govt_status(result)
+        event.govt_sync_message = result.error
+        event.last_synced_at = cycle.last_synced_at
+        session.add(event)
 
 
 async def recompute_doc_status(cycle: GSTFilingCycle, session: AsyncSession) -> None:

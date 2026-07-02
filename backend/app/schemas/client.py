@@ -15,6 +15,11 @@ class DocChecklistItemCreate(BaseModel):
     description: str = ""
 
 
+class ClientCredentialCreateSchema(BaseModel):
+    portal: str
+    username: str
+    password_cleartext: str
+
 ITR_TYPES = ("audited", "non_audited", "salaried")
 
 
@@ -72,6 +77,7 @@ class ClientCreate(BaseModel):
     billing_frequency: str | None = None
     compliance_profile: ComplianceProfileCreate | None = None
     doc_checklist: list[DocChecklistItemCreate] = []
+    portal_credentials: list[ClientCredentialCreateSchema] = []
 
 
 class ClientUpdate(BaseModel):

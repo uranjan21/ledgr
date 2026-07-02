@@ -21,6 +21,7 @@ import type { ComplianceEvent } from '@/types';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { SourceOfTruthHint } from '@/components/SourceOfTruthHint';
 import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
+import { GovtSyncButton } from '@/components/GovtSyncButton';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
   COMPLIANCE_TYPE_OPTIONS,
@@ -800,8 +801,13 @@ export function CompliancePage() {
                             <DueRel $tone={due.relTone}>{due.rel}</DueRel>
                           </DueCell>
                           <StatusCell>
-                            {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
+                            {/* Read-only mirror — workflow status is edited in Filing Hub.
+                                GovtSyncButton is a live-refresh action, not a status edit, so it
+                                doesn't compete with "Manage in Filing" — except for GST, where
+                                Filing Hub already has its own (richer) sync button for the same
+                                cycle, so we don't show a second, weaker one here. */}
                             {statusBadge}
+                            {!matchesTypeFilter(e, 'gst') && <GovtSyncButton event={e} />}
                             <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
                           </StatusCell>
                         </TableRow>
@@ -822,8 +828,10 @@ export function CompliancePage() {
                             <DueMain>{due.main}</DueMain>
                             <DueRel $tone={due.relTone}>{due.rel}</DueRel>
                           </CardField>
-                          {/* Read-only mirror — all filing statuses are managed in Filing Hub. */}
-                          <CardActions>
+                          {/* Read-only mirror — workflow status is edited in Filing Hub.
+                              See StatusCell above for why GovtSyncButton is GST-excluded here. */}
+                          <CardActions style={{ flexDirection: 'column', alignItems: 'flex-start' }}>
+                            {!matchesTypeFilter(e, 'gst') && <GovtSyncButton event={e} />}
                             <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
                           </CardActions>
                         </CollapsibleMobileCard>

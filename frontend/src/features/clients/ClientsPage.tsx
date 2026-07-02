@@ -56,7 +56,8 @@ const WIZARD_STEPS = [
   { id: 3, title: 'Contact',     desc: 'Email, phone, address' },
   { id: 4, title: 'Compliance',  desc: 'GST, TDS, ROC, ITR' },
   { id: 5, title: 'Documents',   desc: 'Required docs per service' },
-  { id: 6, title: 'Billing',     desc: 'Fees & review' },
+  { id: 6, title: 'Portals',     desc: 'Credentials (Optional)' },
+  { id: 7, title: 'Billing',     desc: 'Fees & review' },
 ];
 
 /* ── Document requirement templates (mirrors backend service_doc_templates.py) ── */
@@ -166,6 +167,7 @@ const EMPTY_FORM = {
   tds_applicable: false, roc_applicable: false,
   audit_applicable: false, itr_type: '',
   billing_amount: '', billing_frequency: '', service_description: '',
+  portal_credentials: [] as { portal: string; username: string; password_cleartext: string }[],
 };
 
 /* ── Layout ─────────────────────────────────────────────────────────── */
@@ -1028,6 +1030,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
         notes: form.service_description || null,
       },
       doc_checklist,
+      portal_credentials: form.portal_credentials,
     };
   };
 
@@ -1326,7 +1329,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                           <button
                             type="button"
                             onClick={() => addCustomDoc(service.serviceType, service.frequency)}
-                            style={{ fontSize: 11, background: 'var(--ledgr-primary)', color: 'white', border: 'none', borderRadius: 4, padding: '2px 8px', cursor: 'pointer' }}
+                            style={{ fontSize: 11, background: 'var(--ledgr-primary)', color: 'white', border: 'none', borderRadius: 8, padding: '2px 8px', cursor: 'pointer' }}
                           >
                             Add
                           </button>
@@ -1339,8 +1342,97 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
             </Stack>
           )}
 
-          {/* ── Step 6: Billing + Review ── */}
+          {/* ── Step 6: Portals (Credentials) ── */}
           {step === 6 && (
+            <Stack gap={4}>
+              <ClientSub>
+                Securely store client portal credentials for your team. This is completely optional and can be managed later from the client's profile.
+              </ClientSub>
+              
+              {form.portal_credentials.map((cred, idx) => (
+                <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr auto', gap: 12, alignItems: 'end' }}>
+                  <Stack gap={1}>
+                    <Label>Portal</Label>
+                    <Select
+                      value={cred.portal}
+                      onChange={v => {
+                        const newCreds = [...form.portal_credentials];
+                        newCreds[idx].portal = v;
+                        set('portal_credentials', newCreds as any);
+                      }}
+                      options={[
+                        { value: 'GST', label: 'GST Portal' },
+                        { value: 'Income Tax', label: 'Income Tax' },
+                        { value: 'MCA', label: 'MCA (ROC)' },
+                        { value: 'EPFO', label: 'EPFO' },
+                        { value: 'TRACES', label: 'TRACES' },
+                      ]}
+                      size="sm"
+                    />
+                  </Stack>
+                  <Stack gap={1}>
+                    <Label>Username / ID</Label>
+                    <Input 
+                      value={cred.username} 
+                      onChange={e => {
+                        const newCreds = [...form.portal_credentials];
+                        newCreds[idx].username = e.target.value;
+                        set('portal_credentials', newCreds as any);
+                      }} 
+                      placeholder="Username" 
+                      size="sm" 
+                    />
+                  </Stack>
+                  <Stack gap={1}>
+                    <Label>Password</Label>
+                    <Input 
+                      type="password"
+                      value={cred.password_cleartext} 
+                      onChange={e => {
+                        const newCreds = [...form.portal_credentials];
+                        newCreds[idx].password_cleartext = e.target.value;
+                        set('portal_credentials', newCreds as any);
+                      }} 
+                      placeholder="Password" 
+                      size="sm" 
+                    />
+                  </Stack>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const newCreds = [...form.portal_credentials];
+                      newCreds.splice(idx, 1);
+                      set('portal_credentials', newCreds as any);
+                    }}
+                    style={{ color: 'var(--ledgr-destructive)', padding: '0 8px' }}
+                  >
+                    <Trash2 style={{ width: 14, height: 14 }} />
+                  </Button>
+                </div>
+              ))}
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                startIcon={<Plus style={{ width: 14, height: 14 }} />}
+                onClick={() => {
+                  set('portal_credentials', [
+                    ...form.portal_credentials,
+                    { portal: 'GST', username: '', password_cleartext: '' }
+                  ] as any);
+                }}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                Add Credential
+              </Button>
+            </Stack>
+          )}
+
+          {/* ── Step 7: Billing + Review ── */}
+          {step === 7 && (
             <Stack gap={4}>
               {isOwner ? (
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>

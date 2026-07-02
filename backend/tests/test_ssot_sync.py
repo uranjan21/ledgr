@@ -55,6 +55,40 @@ async def test_filing_cycle_flips_matching_calendar_event(
         assert event.filed_on is not None
 
 
+async def test_cycle_sync_mirrors_status_onto_calendar_event(
+    auth_client, gst_client, seed, session_factory
+):
+    """POST /gst-filing/{id}/sync (manual adapter, not_configured) mirrors
+    govt_sync_status/govt_sync_message/last_synced_at onto the matching
+    calendar event — not just the terminal 'filed' flip."""
+    cycle_id, event_id = uuid.uuid4(), uuid.uuid4()
+    async with session_factory() as s:
+        s.add(GSTFilingCycle(
+            id=cycle_id, firm_id=seed["firm_id"], client_id=gst_client,
+            period="2026-04", frequency="monthly", return_type="GSTR-3B",
+            status="data_verified", doc_status="received",
+        ))
+        s.add(ComplianceEvent(
+            id=event_id, firm_id=seed["firm_id"], client_id=gst_client,
+            kind="gstr3b", title="GSTR-3B — Apr 2026", period_label="Apr 2026",
+            due_date=date(2026, 5, 20), status="upcoming",
+        ))
+        await s.commit()
+
+    res = await auth_client.post(f"/api/gst-filing/{cycle_id}/sync")
+    assert res.status_code == 200, res.text
+
+    async with session_factory() as s:
+        cycle = await s.get(GSTFilingCycle, cycle_id)
+        event = await s.get(ComplianceEvent, event_id)
+        assert cycle.last_sync_status == "not_configured"
+        assert event.govt_sync_status == "NOT_CONFIGURED"
+        assert event.govt_sync_message == cycle.last_sync_error
+        assert event.last_synced_at is not None
+        # Workflow status stays owned by the cycle — sync alone never files it.
+        assert event.status == "upcoming"
+
+
 async def test_link_accepted_doc_derives_received(
     auth_client, gst_client, seed, session_factory
 ):

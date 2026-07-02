@@ -2,14 +2,14 @@
  * ClientDetailPage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
 import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
-  Card, CardHeader, CardTitle,
+  Card,
   Badge, StatusBadge, Button, Input, Label, Select,
-  Tabs, TabsList, TabsTrigger, TabsContent,
-  Dialog, Tooltip, EmptyState, Skeleton, Stack, } from '@ledgr/ui';
+  Dialog, Tooltip, EmptyState, Skeleton, Stack, HeaderActionPortal, } from '@ledgr/ui';
+import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
 import {
   Calendar as CalendarIcon, ListChecks, Receipt as ReceiptIcon, StickyNote, History,
   AlertTriangle, Building2, Edit, User as UserIcon, Mail, Phone, MapPin,
@@ -43,68 +43,6 @@ const Shell = styled.div`
     padding: ${({ theme }) => theme.spacing[6]};
     gap: ${({ theme }) => theme.spacing[5]};
   }
-`;
-
-const Header = styled.div`
-  display: flex;
-  align-items: flex-start;
-  gap: ${({ theme }) => theme.spacing[4]};
-  flex-wrap: wrap;
-`;
-
-const HeaderIcon = styled.div`
-  width: 40px;
-  height: 40px;
-  border-radius: ${({ theme }) => theme.radii.lg};
-  background: ${({ theme }) => theme.color.primary + '15'};
-  color: ${({ theme }) => theme.color.primary};
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  & svg { width: 20px; height: 20px; }
-`;
-
-const HeaderMain = styled.div`
-  flex: 1;
-  min-width: 220px;  /* forces action buttons to wrap below on narrow screens */
-  display: flex;
-  flex-direction: column;
-  gap: ${({ theme }) => theme.spacing[1]};
-`;
-
-/* Mirrors @ledgr/ui PageHeader eyebrow — accent dash + uppercase label */
-const Eyebrow = styled.span`
-  display: inline-flex;
-  align-items: center;
-  gap: ${({ theme }) => theme.spacing[2]};
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  text-transform: uppercase;
-  letter-spacing: ${({ theme }) => theme.typography.letterSpacing.wider};
-  color: ${({ theme }) => theme.color.accent};
-
-  &::before {
-    content: '';
-    width: 14px;
-    height: 2px;
-    background: ${({ theme }) => theme.color.accent};
-    border-radius: 1px;
-  }
-`;
-
-const Title = styled.h1`
-  font-family: ${({ theme }) => theme.typography.fontFamily.serif};
-  font-size: ${({ theme }) => theme.typography.fontSize['2xl']};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  line-height: ${({ theme }) => theme.typography.lineHeight.tight};
-  margin: 0;
-`;
-
-const Subtitle = styled.p`
-  margin: 0;
-  font-size: ${({ theme }) => theme.typography.fontSize.base};
-  color: ${({ theme }) => theme.color.mutedForeground};
 `;
 
 const HealthChip = styled.span<{ $tone: 'success' | 'primary' | 'warning' | 'destructive' }>`
@@ -351,6 +289,9 @@ const FormFull = styled.div`
 export function ClientDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeKey = searchParams.get('tab') || 'overview';
+  const setActiveKey = (v: string) => setSearchParams(v === 'overview' ? {} : { tab: v }, { replace: true });
   const queryClient = useQueryClient();
   const { role } = useAuth();
   const [editOpen, setEditOpen] = useState(false);
@@ -436,70 +377,11 @@ export function ClientDetailPage() {
     });
   };
 
-  return (
-    <Shell>
-      <Header>
-        <HeaderIcon>{client.client_type === 'individual' ? <UserIcon /> : <Building2 />}</HeaderIcon>
-        <HeaderMain>
-          <Eyebrow>Client Profile</Eyebrow>
-          <Stack direction="row" align="center" gap={3} wrap>
-            <Title>{client.name}</Title>
-            <Badge tone={client.status === 'active' ? 'success' : 'neutral'}>{client.status}</Badge>
-            <HealthChip $tone={healthCfg.tone}>
-              <healthCfg.Icon />
-              Health {healthScore}<span className="denom">/ 100</span>
-            </HealthChip>
-          </Stack>
-          <Subtitle>{CLIENT_TYPES[client.client_type]}{groupName && ` · ${groupName}`}</Subtitle>
-        </HeaderMain>
-        <Stack direction="row" gap={2} wrap style={{ flexShrink: 0 }}>
-          <Tooltip content="Copy client portal link">
-            <Button variant="outline" size="sm" onClick={copyPortalLink} startIcon={portalCopied ? <CheckCircle2 /> : <LinkIcon />}>
-              {portalCopied ? 'Copied!' : 'Portal Link'}
-            </Button>
-          </Tooltip>
-          <Button variant="outline" size="sm" startIcon={<Edit />} onClick={() => setEditOpen(true)}>Edit</Button>
-          {role === 'owner' && (
-            <Button variant="destructive" size="sm" startIcon={<Trash2 />} onClick={() => setDeleteOpen(true)}>Delete</Button>
-          )}
-        </Stack>
-      </Header>
-
-      {client.onboarding_status === 'pending_approval' && (
-        <PendingApprovalBanner client={client} isOwner={role === 'owner'} />
-      )}
-      {client.onboarding_status === 'rejected' && (
-        <PendingBannerBase $tone="destructive">
-          <AlertTriangle />
-          <span>This client's onboarding was rejected and is not active.</span>
-        </PendingBannerBase>
-      )}
-
-      <Tabs defaultValue="overview" variant="underline">
-        <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="compliance">
-            Compliance
-            {events.filter(e => e.status !== 'filed').length > 0 && (
-              <Badge tone="warning" size="sm">{events.filter(e => e.status !== 'filed').length}</Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="tasks">Tasks ({tasks.filter(t => t.status !== 'done').length})</TabsTrigger>
-          <TabsTrigger value="documents">Documents ({docs.length})</TabsTrigger>
-          <TabsTrigger value="billing">
-            Billing
-            {invoices.filter(i => i.status !== 'paid').length > 0 && (
-              <Badge tone="warning" size="sm">{invoices.filter(i => i.status !== 'paid').length}</Badge>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="communication"><Mail style={{ width: 14, height: 14 }} />Messages</TabsTrigger>
-          <TabsTrigger value="credentials"><KeyRound style={{ width: 14, height: 14 }} />Credentials</TabsTrigger>
-          <TabsTrigger value="notes">Notes ({notes.length})</TabsTrigger>
-          <TabsTrigger value="activity"><Activity style={{ width: 14, height: 14 }} />Activity</TabsTrigger>
-        </TabsList>
-
-        {/* ── Overview ── */}
-        <TabsContent value="overview">
+  const layoutGroups: SettingsGroup[] = [
+    {
+      label: 'Profile',
+      items: [
+        { key: 'overview', label: 'Overview', icon: <UserIcon style={{ width: 14, height: 14 }} />, content: (
           <Stack gap={4}>
             {/* ── Compact stat strip ── */}
             <StatStrip>
@@ -542,8 +424,7 @@ export function ClientDetailPage() {
             {/* ── Three-column: Contact | Compliance | Health Score ── */}
             <ThreeCol>
               {/* Contact Info */}
-              <Card>
-                <CardHeader><CardTitle style={{ fontSize: 14 }}>Contact & Identity</CardTitle></CardHeader>
+              <Card title="Contact & Identity">
                 <Stack gap={2}>
                   {client.pan    && <InfoRow><InfoLabel>PAN</InfoLabel><Mono>{client.pan}</Mono></InfoRow>}
                   {client.gstin  && <InfoRow><InfoLabel>GSTIN</InfoLabel><Mono>{client.gstin}</Mono></InfoRow>}
@@ -574,8 +455,7 @@ export function ClientDetailPage() {
               </Card>
 
               {/* Compliance Profile */}
-              <Card>
-                <CardHeader><CardTitle style={{ fontSize: 14 }}>Compliance Profile</CardTitle></CardHeader>
+              <Card title="Compliance Profile">
                 {client.compliance_profile ? (
                   <Stack gap={3}>
                     <Stack direction="row" gap={1} wrap>
@@ -613,16 +493,15 @@ export function ClientDetailPage() {
               </Card>
 
               {/* Health Score */}
-              <Card>
-                <CardHeader>
-                  <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}>
-                    <CardTitle style={{ fontSize: 14 }}>Health Score</CardTitle>
-                    <HealthChip $tone={healthCfg.tone}>
-                      <healthCfg.Icon />
-                      {healthScore}<span className="denom">/100</span>
-                    </HealthChip>
-                  </Stack>
-                </CardHeader>
+              <Card
+                title="Health Score"
+                action={
+                  <HealthChip $tone={healthCfg.tone}>
+                    <healthCfg.Icon />
+                    {healthScore}<span className="denom">/100</span>
+                  </HealthChip>
+                }
+              >
                 <Stack gap={3}>
                   <BarTrack><BarFill $pct={healthScore} $tone={healthCfg.tone} /></BarTrack>
                   <FactorGrid>
@@ -645,8 +524,7 @@ export function ClientDetailPage() {
 
             {/* ── Recent Activity (only when populated) ── */}
             {timeline.length > 0 && (
-              <Card>
-                <CardHeader><CardTitle style={{ fontSize: 14 }}>Recent Activity</CardTitle></CardHeader>
+              <Card title="Recent Activity">
                 <TwoCol style={{ gap: 0 }}>
                   {timeline.slice(0, 6).map(t => (
                     <Stack key={t.id} direction="row" align="start" gap={3} style={{ padding: '8px 4px', borderBottom: '1px solid var(--ledgr-border)' }}>
@@ -661,9 +539,32 @@ export function ClientDetailPage() {
               </Card>
             )}
           </Stack>
-        </TabsContent>
-
-        <TabsContent value="compliance">
+        )},
+        { key: 'credentials', label: 'Credentials', icon: <KeyRound style={{ width: 14, height: 14 }} />, content: (
+          <CredentialsTab clientId={client.id} />
+        )},
+        { key: 'notes', label: `Notes (${notes.length})`, icon: <StickyNote style={{ width: 14, height: 14 }} />, content: (
+          <Card>
+            {notes.length === 0 ? (
+              <EmptyState icon={<StickyNote />} title="No notes yet" description="Use notes to capture conversations, decisions, or internal context for this client." />
+            ) : (
+              <Stack gap={3}>
+                {notes.map((n) => (
+                  <div key={n.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--ledgr-border)' }}>
+                    <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap' }}>{n.body}</p>
+                    <RowSub style={{ marginTop: 4 }}>{new Date(n.created_at).toLocaleString()}</RowSub>
+                  </div>
+                ))}
+              </Stack>
+            )}
+          </Card>
+        )},
+      ]
+    },
+    {
+      label: 'Work',
+      items: [
+        { key: 'compliance', label: <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}><span>Compliance</span>{events.filter(e => e.status !== 'filed').length > 0 && <Badge tone="warning" size="sm">{events.filter(e => e.status !== 'filed').length}</Badge>}</Stack>, icon: <AlertTriangle style={{ width: 14, height: 14 }} />, content: (
           <Card>
             {events.length === 0 ? (
               <EmptyState icon={<CalendarIcon />} title="No compliance events" description="Generate deadlines from the Compliance page to populate this client's calendar." />
@@ -681,9 +582,8 @@ export function ClientDetailPage() {
               </Stack>
             )}
           </Card>
-        </TabsContent>
-
-        <TabsContent value="tasks">
+        )},
+        { key: 'tasks', label: `Tasks (${tasks.filter(t => t.status !== 'done').length})`, icon: <ListChecks style={{ width: 14, height: 14 }} />, content: (
           <Card>
             {tasks.length === 0 ? (
               <EmptyState icon={<ListChecks />} title="No tasks linked" description="Tasks created for this client will show up here." />
@@ -703,9 +603,8 @@ export function ClientDetailPage() {
               </Stack>
             )}
           </Card>
-        </TabsContent>
-
-        <TabsContent value="documents">
+        )},
+        { key: 'documents', label: `Documents (${docs.length})`, icon: <FileText style={{ width: 14, height: 14 }} />, content: (
           <Card>
             {docs.length === 0 ? (
               <EmptyState
@@ -739,9 +638,8 @@ export function ClientDetailPage() {
               </Stack>
             )}
           </Card>
-        </TabsContent>
-
-        <TabsContent value="billing">
+        )},
+        { key: 'billing', label: <Stack direction="row" align="center" justify="between" style={{ width: '100%' }}><span>Billing</span>{invoices.filter(i => i.status !== 'paid').length > 0 && <Badge tone="warning" size="sm">{invoices.filter(i => i.status !== 'paid').length}</Badge>}</Stack>, icon: <ReceiptIcon style={{ width: 14, height: 14 }} />, content: (
           <Card>
             {invoices.length === 0 ? (
               <EmptyState icon={<ReceiptIcon />} title="No invoices yet" description="Invoices raised against this client will appear here." />
@@ -770,34 +668,16 @@ export function ClientDetailPage() {
               </Stack>
             )}
           </Card>
-        </TabsContent>
-
-        <TabsContent value="communication">
+        )},
+        { key: 'communication', label: 'Messages', icon: <Mail style={{ width: 14, height: 14 }} />, content: (
           <ClientMessaging clientId={client.id} clientName={client.name} />
-        </TabsContent>
-
-        <TabsContent value="credentials">
-          <CredentialsTab clientId={client.id} />
-        </TabsContent>
-
-        <TabsContent value="notes">
-          <Card>
-            {notes.length === 0 ? (
-              <EmptyState icon={<StickyNote />} title="No notes yet" description="Use notes to capture conversations, decisions, or internal context for this client." />
-            ) : (
-              <Stack gap={3}>
-                {notes.map((n) => (
-                  <div key={n.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--ledgr-border)' }}>
-                    <p style={{ margin: 0, fontSize: 14, whiteSpace: 'pre-wrap' }}>{n.body}</p>
-                    <RowSub style={{ marginTop: 4 }}>{new Date(n.created_at).toLocaleString()}</RowSub>
-                  </div>
-                ))}
-              </Stack>
-            )}
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="activity">
+        )},
+      ]
+    },
+    {
+      label: 'History',
+      items: [
+        { key: 'activity', label: 'Activity', icon: <Activity style={{ width: 14, height: 14 }} />, content: (
           <Card>
             {timeline.length === 0 ? (
               <EmptyState icon={<History />} title="No activity yet" description="Status changes, uploads, and communications will appear here as a timeline." />
@@ -815,8 +695,47 @@ export function ClientDetailPage() {
               </Stack>
             )}
           </Card>
-        </TabsContent>
-      </Tabs>
+        )},
+      ]
+    }
+  ];
+
+  const pendingBanner = client.onboarding_status === 'pending_approval' ? (
+    <PendingApprovalBanner client={client} isOwner={role === 'owner'} />
+  ) : client.onboarding_status === 'rejected' ? (
+    <PendingBannerBase $tone="destructive">
+      <AlertTriangle />
+      <span>This client\'s onboarding was rejected and is not active.</span>
+    </PendingBannerBase>
+  ) : undefined;
+
+  return (
+    <Shell>
+      <HeaderActionPortal>
+        <Stack direction="row" gap={2} wrap style={{ flexShrink: 0 }}>
+          <Tooltip content="Copy client portal link">
+            <Button variant="outline" size="sm" onClick={copyPortalLink} startIcon={portalCopied ? <CheckCircle2 /> : <LinkIcon />}>
+              {portalCopied ? 'Copied!' : 'Portal Link'}
+            </Button>
+          </Tooltip>
+          <Button variant="outline" size="sm" startIcon={<Edit />} onClick={() => setEditOpen(true)}>Edit</Button>
+          {role === 'owner' && (
+            <Button variant="destructive" size="sm" startIcon={<Trash2 />} onClick={() => setDeleteOpen(true)}>Delete</Button>
+          )}
+        </Stack>
+      </HeaderActionPortal>
+
+      <AreaSettingsPage
+        icon={client.client_type === 'individual' ? <UserIcon /> : <Building2 />}
+        eyebrow="Client Profile"
+        title={<Stack direction="row" align="center" gap={3} wrap>{client.name} <Badge tone={client.status === 'active' ? 'success' : 'neutral'}>{client.status}</Badge> <HealthChip $tone={healthCfg.tone}><healthCfg.Icon /> Health {healthScore}<span className="denom">/ 100</span></HealthChip></Stack>}
+        subtitle={CLIENT_TYPES[client.client_type] + (groupName ? ` · ${groupName}` : '')}
+        groups={layoutGroups}
+        activeKey={activeKey}
+        onActiveKeyChange={setActiveKey}
+        banner={pendingBanner}
+      />
+
 
       <Disclaimer>Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals.</Disclaimer>
 
@@ -1063,13 +982,10 @@ function CredentialsTab({ clientId }: { clientId: string }) {
   };
 
   return (
-    <Card>
-      <CardHeader>
-        <Stack direction="row" justify="between" align="center">
-          <CardTitle style={{ fontSize: 14 }}>Portal Credentials</CardTitle>
-          <Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Add Credential</Button>
-        </Stack>
-      </CardHeader>
+    <Card
+      title="Portal Credentials"
+      action={<Button size="sm" startIcon={<Plus />} onClick={() => setShowAdd(true)}>Add Credential</Button>}
+    >
       {isLoading ? (
         <Skeleton height={80} />
       ) : credentials.length === 0 ? (

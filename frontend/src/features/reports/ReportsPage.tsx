@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
-  Card, CardHeader, CardTitle,
+  Card,
   Select, Tabs, TabsList, TabsTrigger, TabsContent,
   Badge, StatCard, EmptyState, PageHeader, Stack,
 } from '@ledgr/ui';
@@ -245,13 +245,10 @@ function ComplianceReport() {
       </StatGrid>
 
       {Object.keys(typeGroups).length > 0 && (
-        <Card>
-          <CardHeader>
-            <Stack direction="row" align="center" justify="between" gap={3} style={{ width: '100%' }}>
-              <CardTitle style={{ fontSize: 14 }}>Compliance by Type — FY {fyFilter}</CardTitle>
-              <Muted style={{ fontSize: 12 }}>{total > 0 ? Math.round((filed / total) * 100) : 0}% filed overall</Muted>
-            </Stack>
-          </CardHeader>
+        <Card
+          title={`Compliance by Type — FY ${fyFilter}`}
+          action={<Muted style={{ fontSize: 12 }}>{total > 0 ? Math.round((filed / total) * 100) : 0}% filed overall</Muted>}
+        >
           <Stack gap={3}>
             {Object.entries(typeGroups)
               .sort((a, b) => b[1].total - a[1].total)
@@ -319,8 +316,7 @@ function ClientsReport() {
       </StatGrid>
 
       <TwoCol>
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>Client Status</CardTitle></CardHeader>
+        <Card title="Client Status">
           <Stack gap={2}>
             {[
               { label: 'Active',     value: active,     tone: 'success' as const },
@@ -335,8 +331,7 @@ function ClientsReport() {
           </Stack>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>Client Priority</CardTitle></CardHeader>
+        <Card title="Client Priority">
           <Stack gap={2}>
             {[
               { label: 'High',   value: high,   tone: 'destructive' as const },
@@ -354,8 +349,7 @@ function ClientsReport() {
           </Stack>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>Client Types</CardTitle></CardHeader>
+        <Card title="Client Types">
           <Stack gap={2}>
             {Object.entries(typeMap)
               .sort((a, b) => b[1] - a[1])
@@ -371,8 +365,7 @@ function ClientsReport() {
           </Stack>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>GST Filing Frequency</CardTitle></CardHeader>
+        <Card title="GST Filing Frequency">
           <Stack gap={2}>
             {[
               { label: 'Monthly',   value: gstMonthly },
@@ -433,8 +426,7 @@ function TasksReport() {
       </StatGrid>
 
       <TwoCol>
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>Tasks by Status</CardTitle></CardHeader>
+        <Card title="Tasks by Status">
           <Stack gap={2}>
             {statuses.map(row => (
               <Stack gap={1} key={row.label}>
@@ -445,8 +437,7 @@ function TasksReport() {
           </Stack>
         </Card>
 
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>Billing</CardTitle></CardHeader>
+        <Card title="Billing">
           <Stack gap={3}>
             <Stack gap={1}>
               <Row><Muted>Billable Tasks</Muted><strong>{billable}</strong></Row>
@@ -500,20 +491,16 @@ function BillingReport() {
         <StatCard label="Overdue"      value={fmt(totalOverdue)} tone={totalOverdue > 0 ? 'destructive' : 'default'} icon={<AlertCircle />} />
       </StatGrid>
 
-      <Card>
-        <CardHeader>
-          <Stack direction="row" align="center" justify="between" gap={3} style={{ width: '100%' }}>
-            <CardTitle style={{ fontSize: 14 }}>
-              <Stack direction="row" align="center" gap={2}>
-                <TrendingUp style={{ width: 14, height: 14 }} />Invoice Status Breakdown
-              </Stack>
-            </CardTitle>
-            <Stack direction="row" align="center" gap={2}>
-              <Muted style={{ fontSize: 12 }}>Collection rate</Muted>
-              <strong style={{ fontSize: 13 }}>{collectionRate}%</strong>
-            </Stack>
+      <Card
+        icon={<TrendingUp style={{ width: 14, height: 14 }} />}
+        title="Invoice Status Breakdown"
+        action={
+          <Stack direction="row" align="center" gap={2}>
+            <Muted style={{ fontSize: 12 }}>Collection rate</Muted>
+            <strong style={{ fontSize: 13 }}>{collectionRate}%</strong>
           </Stack>
-        </CardHeader>
+        }
+      >
         <Stack gap={2}>
           {[
             { label: 'Paid',           value: paid,         tone: 'success'     as const },
@@ -621,8 +608,7 @@ function AtRiskReport() {
       {clientRisks.length === 0 ? (
         <EmptyState icon={<Activity />} title="No active clients to analyse" description="Add active clients to see health scores." />
       ) : (
-        <Card>
-          <CardHeader><CardTitle style={{ fontSize: 14 }}>All Active Clients — Health Scores</CardTitle></CardHeader>
+        <Card title="All Active Clients — Health Scores">
           <Stack gap={0}>
             {clientRisks.map(({ client, score, label, tone, Icon, reasons }) => (
               <ScoreRow key={client.id}>

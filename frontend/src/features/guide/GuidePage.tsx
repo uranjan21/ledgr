@@ -469,7 +469,7 @@ const CheckItem = styled.div`
 
 // ── QuickStart banner ─────────────────────────────────────────────────────────
 const QuickStartBanner = styled.div`
-  border-radius: 5px;
+  border-radius: ${({ theme }) => theme.radii.sm};
   background: #0c372e;
   padding: ${({ theme }) => theme.spacing[5]};
   display: flex;

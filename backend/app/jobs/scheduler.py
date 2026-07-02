@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from sqlmodel import select
 
@@ -34,19 +36,33 @@ async def daily_whatsapp_reminders():
             logging.getLogger(__name__).warning("WhatsApp reminder job failed", exc_info=True)
 
 
-async def daily_gst_sync():
+async def daily_govt_sync():
     """
-    Checks GST filing status for every not-yet-filed cycle via the configured
-    GSP adapter (see app/services/gsp — currently a manual/no-op adapter until
-    a real GSP is wired up). Records last_sync_status/last_sync_error per
-    cycle so the Filing Hub can show why a sync failed, per client.
+    Single daily sweep across every compliance kind via the configured adapter
+    (see app/services/gsp — currently a manual/no-op adapter until a real GSP
+    is wired up):
+      1. GST filing cycles (GSTFilingCycle) — the SSOT workflow for GST returns.
+         Records last_sync_status/last_sync_error per cycle, and mirrors sync
+         freshness onto the matching read-only Compliance-calendar event.
+      2. Every other compliance kind (TDS/ITR/ROC/notices) — ComplianceEvent is
+         the sole record for these (no cycle table of their own), so sync
+         status is written directly onto it.
+    Kept as one job/one time slot deliberately — two separate jobs previously
+    raced against the same GST returns from different code paths.
     """
     import logging
+    from datetime import timedelta
+    from app.api.gst_filing import _GST_EVENT_KINDS
+    from app.models.compliance import ComplianceEvent
     from app.models.gst_filing import GSTFilingCycle
+    from app.services.gsp import get_adapter, to_govt_status
     from app.services.gst_sync import sync_cycle
 
     logger = logging.getLogger(__name__)
+    now = datetime.now(timezone.utc)
+
     async with async_session() as session:
+        # 1) GST filing cycles.
         result = await session.execute(
             select(GSTFilingCycle).where(GSTFilingCycle.status != "filed")
         )
@@ -65,13 +81,44 @@ async def daily_gst_sync():
         await session.commit()
         logger.info("Daily GST sync: %d cycles checked, %d errored", synced, failed)
 
+        # 2) Everything else — due within 7 days or overdue, not yet FILED,
+        #    throttled to once per 6h per event so a slow/real adapter isn't hammered.
+        target_date = (now.date() + timedelta(days=7))
+        q = select(ComplianceEvent).where(
+            ComplianceEvent.kind.not_in(_GST_EVENT_KINDS),
+            ComplianceEvent.due_date <= target_date,
+            (ComplianceEvent.govt_sync_status != "FILED") | (ComplianceEvent.govt_sync_status.is_(None)),
+        )
+        events = (await session.execute(q)).scalars().all()
+        adapter = get_adapter()
+        event_synced, event_failed = 0, 0
+        for event in events:
+            if event.last_synced_at and (now - event.last_synced_at).total_seconds() < 21600:
+                continue
+            client = await session.get(Client, event.client_id)
+            if not client:
+                continue
+            try:
+                sync_result = await adapter.check_status(client, kind=event.kind, period_label=event.period_label or "")
+                event.govt_sync_status = to_govt_status(sync_result)
+                event.govt_sync_message = sync_result.error
+                event.last_synced_at = now
+                session.add(event)
+                await session.commit()
+                event_synced += 1
+            except Exception:
+                event_failed += 1
+                logger.warning("Govt sync failed for compliance event %s", event.id, exc_info=True)
+        logger.info("Daily compliance-event sync: %d checked, %d errored", event_synced, event_failed)
+
 
 def start_scheduler():
     scheduler.add_job(nightly_refresh, "cron", hour=0, minute=30, id="nightly_refresh", replace_existing=True)
     # Daily document-request reminders during business hours.
     scheduler.add_job(daily_whatsapp_reminders, "cron", hour=10, minute=0, id="whatsapp_reminders", replace_existing=True)
-    # Nightly GST filing-status sync — so staff see up-to-date filed/pending counts each morning.
-    scheduler.add_job(daily_gst_sync, "cron", hour=1, minute=0, id="daily_gst_sync", replace_existing=True)
+    # Nightly govt-portal sync (GST cycles + every other compliance kind) — so
+    # staff see up-to-date filed/pending counts each morning.
+    scheduler.add_job(daily_govt_sync, "cron", hour=1, minute=0, id="daily_govt_sync", replace_existing=True)
     scheduler.start()
 
 

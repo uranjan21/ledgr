@@ -32,5 +32,8 @@ class ComplianceEventRead(BaseModel):
     status: str
     filed_on: date | None
     proof_document_id: UUID | None
+    govt_sync_status: str | None = None
+    govt_sync_message: str | None = None
+    last_synced_at: datetime | None = None
     created_at: datetime
     client_name: str | None = None

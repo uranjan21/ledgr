@@ -75,6 +75,12 @@ class Settings(BaseSettings):
     META_APP_SECRET: str = ""
     META_EMBEDDED_CONFIG_ID: str = ""      # Embedded Signup "configuration" id
 
+    # ── Government-portal sync (app/services/gsp) ─────────────────────────────
+    # If both are set, get_adapter() selects SandboxAdapter (sandbox.co.in);
+    # otherwise falls back to ManualGSPAdapter (no live portal calls).
+    SANDBOX_API_KEY: str = ""
+    SANDBOX_API_SECRET: str = ""
+
     @field_validator("DATABASE_URL")
     @classmethod
     def _normalize_db_url(cls, v: str) -> str:

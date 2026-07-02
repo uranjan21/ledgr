@@ -7,7 +7,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import {
-  Card, CardHeader, CardTitle,
+  Card,
   Button, Input, Label, Textarea, Select, Switch,
   Dialog, Badge, EmptyState, Skeleton, Avatar,
   Stack,
@@ -273,8 +273,7 @@ function FirmSettings() {
   const f = { ...firm, ...form };
 
   return (
-    <Card>
-      <CardHeader><CardTitle>Firm Profile</CardTitle></CardHeader>
+    <Card title="Firm Profile">
       <form onSubmit={(e) => { e.preventDefault(); update.mutate(form); }}>
         <Limit>
           <Stack gap={1}><Label>Firm Name</Label><Input value={f.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Stack>
@@ -335,21 +334,18 @@ function StaffSettings() {
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <Stack direction="row" justify="between" align="center">
-          <CardTitle>Team Members</CardTitle>
-          {myRole === 'owner' && (
-            <button
-              type="button"
-              onClick={() => navigate('/admin')}
-              style={{ fontSize: 12, color: 'var(--ledgr-primary)', background: 'transparent', border: 'none', cursor: 'pointer' }}
-            >
-              Manage in Admin →
-            </button>
-          )}
-        </Stack>
-      </CardHeader>
+    <Card
+      title="Team Members"
+      action={myRole === 'owner' && (
+        <button
+          type="button"
+          onClick={() => navigate('/admin')}
+          style={{ fontSize: 12, color: 'var(--ledgr-primary)', background: 'transparent', border: 'none', cursor: 'pointer' }}
+        >
+          Manage in Admin →
+        </button>
+      )}
+    >
       <Stack gap={0}>
         {staff.map((s) => (
           <ListRow
@@ -399,10 +395,7 @@ function DataManagement() {
 
   return (
     <Stack gap={4}>
-      <Card>
-        <CardHeader>
-          <CardTitle><Stack direction="row" align="center" gap={2}><Shield style={{ width: 18, height: 18 }} />Client Data Management</Stack></CardTitle>
-        </CardHeader>
+      <Card title="Client Data Management" icon={<Shield style={{ width: 18, height: 18 }} />}>
         <Stack gap={4}>
           <Stack gap={1}>
             <Label>Select Client</Label>
@@ -488,8 +481,7 @@ function AuditLogView() {
   });
 
   return (
-    <Card>
-      <CardHeader><CardTitle>Audit Log</CardTitle></CardHeader>
+    <Card title="Audit Log">
       {logs.length === 0 ? (
         <EmptyState icon={<Clock />} title="No audit entries" description="Actions taken by you and your team will appear here." />
       ) : (
@@ -779,8 +771,7 @@ function ReminderSettings() {
         <Muted>Configure when and how reminders are sent to clients for upcoming filings.</Muted>
       </SectionIntro>
 
-      <Card>
-        <CardHeader><CardTitle style={{ fontSize: 14 }}>Reminder Timing</CardTitle></CardHeader>
+      <Card title="Reminder Timing">
         <FormGrid>
           <Stack gap={1}>
             <Label>Reminder days before deadline</Label>
@@ -812,8 +803,7 @@ function ReminderSettings() {
         </FormGrid>
       </Card>
 
-      <Card>
-        <CardHeader><CardTitle style={{ fontSize: 14 }}>Channels</CardTitle></CardHeader>
+      <Card title="Channels">
         <ToggleRow>
           <div>
             <SectionTitle>Default reminder channel</SectionTitle>

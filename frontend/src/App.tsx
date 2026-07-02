@@ -30,7 +30,10 @@ const AboutPage        = lazy(() => named(import('@/features/about/AboutPage'), 
 const FilingHubPage    = lazy(() => named(import('@/features/filing/FilingHubPage'), 'FilingHubPage'));
 const LandingPage      = lazy(() => named(import('@/features/landing/LandingPage'), 'LandingPage'));
 const ClientPortalPage = lazy(() => named(import('@/features/clients/ClientPortalPage'), 'ClientPortalPage'));
-const ComingSoonPage   = lazy(() => named(import('@/features/coming-soon/ComingSoonPage'), 'ComingSoonPage'));
+const TasksPage        = lazy(() => named(import('@/features/tasks/TasksPage'), 'TasksPage'));
+const ReportsPage      = lazy(() => named(import('@/features/reports/ReportsPage'), 'ReportsPage'));
+const AdminPage        = lazy(() => named(import('@/features/admin/AdminPage'), 'AdminPage'));
+const EmployeePage     = lazy(() => named(import('@/features/admin/EmployeePage'), 'EmployeePage'));
 const NotFoundPage     = lazy(() => named(import('@/features/misc/NotFoundPage'), 'NotFoundPage'));
 
 function RouteFallback() {
@@ -122,11 +125,10 @@ export default function App() {
 
             <Route path="/billing" element={<BillingPage />} />
 
-            {/* ── Phase 2 — Coming Soon ── */}
-            <Route path="/tasks" element={<ComingSoonPage />} />
-            <Route path="/reports" element={<ComingSoonPage />} />
-            <Route path="/admin" element={<ComingSoonPage />} />
-            <Route path="/admin/staff/:id" element={<ComingSoonPage />} />
+            <Route path="/tasks" element={<TasksPage />} />
+            <Route path="/reports" element={<ReportsPage />} />
+            <Route path="/admin" element={<AdminPage />} />
+            <Route path="/admin/staff/:id" element={<EmployeePage />} />
             <Route path="/settings" element={<SettingsPage />} />
             <Route path="/support" element={<SupportPage />} />
             <Route path="/guide" element={<GuidePage />} />

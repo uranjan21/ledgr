@@ -16,9 +16,9 @@ StaffRole = Literal["owner", "maintainer", "staff"]
 from app.core.database import get_session
 from app.core.deps import get_firm_id, require_owner
 from app.core.security import hash_password
+from app.models.audit_log import AuditLog
 from app.models.invoice import Invoice
 from app.models.task import Task
-from app.models.timeline import TimelineEntry
 from app.models.user import User
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -127,12 +127,14 @@ async def get_staff_stats(
     )).scalar() or 0
 
     # Filter to this user's activity only — the firm_id filter alone would
-    # return the entire firm's timeline, leaking every client interaction to
-    # whoever is viewing one staff member's stats page.
-    timeline = await session.execute(
-        select(TimelineEntry)
-        .where(TimelineEntry.firm_id == firm_id, TimelineEntry.created_by == user_id)
-        .order_by(TimelineEntry.created_at.desc())
+    # return the entire firm's audit trail, leaking every action to whoever
+    # is viewing one staff member's stats page. TimelineEntry has no actor
+    # column (it's per-client, not per-user) — AuditLog (actor_user_id) is
+    # the one that's actually scoped to who did something.
+    audit = await session.execute(
+        select(AuditLog)
+        .where(AuditLog.firm_id == firm_id, AuditLog.actor_user_id == user_id)
+        .order_by(AuditLog.created_at.desc())
         .limit(50)
     )
 
@@ -141,8 +143,8 @@ async def get_staff_stats(
         "tasks_done": tasks_done,
         "tasks_pending": tasks_pending,
         "recent_activity": [
-            {"summary": t.summary, "type": t.entry_type, "created_at": t.created_at.isoformat()}
-            for t in timeline.scalars().all()
+            {"summary": a.action.replace("_", " ").title(), "type": a.target_type, "created_at": a.created_at.isoformat()}
+            for a in audit.scalars().all()
         ],
     }
 
