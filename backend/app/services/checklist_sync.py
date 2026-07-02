@@ -1,20 +1,70 @@
 """
-Keep the onboarding document checklist in sync with documents that actually arrive.
+Keep the onboarding document checklist in sync with documents that actually arrive,
+and keep Filing Hub cycle readiness in sync with the checklist.
 
 The checklist (DocumentChecklist) is the list of documents a client is *required*
 to provide, defined at onboarding from service templates. Its "pending" count must
 reflect reality: when a real document is received (uploaded, or accepted from
 WhatsApp) and the AI has classified it, the matching required item should flip to
 'received' automatically — so "pending" always means "still genuinely missing".
+
+The checklist is also the SINGLE owner of document status for the Filing Hub:
+GSTFilingCycle.doc_status is *derived* from the client's GST checklist (see
+checklist_doc_state / api.gst_filing.recompute_doc_status), never edited on the
+Filing page. Every code path that changes checklist state must call
+sync_gst_cycles_for_client so the two pages can never drift.
 """
 import re
+from collections.abc import Sequence
 from datetime import datetime, timezone
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.models.document import Document
 from app.models.document_checklist import DocumentChecklist
+from app.models.gst_filing import GSTFilingCycle
+
+
+def checklist_doc_state(items: Sequence[DocumentChecklist]) -> str:
+    """Collapse a client's checklist (for one service) into the Filing Hub's
+    doc-readiness vocabulary. N/A items don't count; a client with nothing
+    applicable tracked has no documents to wait for, so docs never block filing.
+
+      all applicable items received -> received
+      some received                 -> partially_received
+      none received                 -> not_received
+      nothing applicable            -> received
+    """
+    applicable = [i for i in items if i.status != "not_applicable"]
+    if not applicable:
+        return "received"
+    received = sum(1 for i in applicable if i.status == "received")
+    if received == len(applicable):
+        return "received"
+    if received > 0:
+        return "partially_received"
+    return "not_received"
+
+
+async def sync_gst_cycles_for_client(
+    session: AsyncSession, firm_id: UUID, client_id: UUID
+) -> None:
+    """Re-derive doc readiness for every open GST cycle of this client from the
+    client's GST checklist. Idempotent; caller commits."""
+    # Local import: api.gst_filing imports this module (function-level) too.
+    from app.api.gst_filing import recompute_doc_status
+
+    cycles = (await session.execute(
+        select(GSTFilingCycle).where(
+            GSTFilingCycle.firm_id == firm_id,
+            GSTFilingCycle.client_id == client_id,
+            GSTFilingCycle.status != "filed",
+        )
+    )).scalars().all()
+    for cycle in cycles:
+        await recompute_doc_status(cycle, session)
 
 
 def _norm(s: str | None) -> str:
@@ -56,4 +106,8 @@ async def auto_receive_for_document(session: AsyncSession, doc: Document) -> Doc
     item.document_id = doc.id
     item.updated_at = datetime.now(timezone.utc)
     session.add(item)
+
+    # Checklist changed → mirror readiness onto the client's open filing cycles.
+    await session.flush()
+    await sync_gst_cycles_for_client(session, doc.firm_id, doc.client_id)
     return item

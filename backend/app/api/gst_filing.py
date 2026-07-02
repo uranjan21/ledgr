@@ -194,30 +194,32 @@ async def _mirror_sync_status_to_compliance_event(
 
 
 async def recompute_doc_status(cycle: GSTFilingCycle, session: AsyncSession) -> None:
-    """Derive cycle.doc_status from the accepted documents linked to it.
+    """Derive cycle.doc_status from the client's GST document checklist.
 
-    Filing Hub period-readiness is auto-derived from the per-file review owned by
-    the Documents page — so the two layers never drift. A CA can still override via
-    PATCH (an explicit doc_status in the request wins; this only runs on link/accept).
+    Document status is OWNED by the Documents page (DocumentChecklist); the
+    Filing Hub only reads it, so the chip shown on the Filing page and the
+    checklist shown on the Documents page can never drift. Derivation rule
+    lives in services.checklist_sync.checklist_doc_state:
 
-      >=1 relevant + accepted linked doc -> received
-      links exist but none accepted/relevant -> partially_received
-      no links -> not_received
+      all applicable gst items received -> received
+      some received                     -> partially_received
+      none received                     -> not_received
+      no gst checklist configured       -> received (docs never block filing)
     """
     if cycle.status == "filed":
         return
-    q = (
-        select(CycleDocumentLink, Document.review_status)
-        .join(Document, CycleDocumentLink.document_id == Document.id)
-        .where(CycleDocumentLink.cycle_id == cycle.id)
-    )
-    rows = (await session.execute(q)).all()
-    if not rows:
-        new_status = "not_received"
-    elif any(link.is_relevant and review == "accepted" for link, review in rows):
-        new_status = "received"
-    else:
-        new_status = "partially_received"
+    # Local import: checklist_sync imports this module (function-level) too.
+    from app.models.document_checklist import DocumentChecklist
+    from app.services.checklist_sync import checklist_doc_state
+
+    items = (await session.execute(
+        select(DocumentChecklist).where(
+            DocumentChecklist.firm_id == cycle.firm_id,
+            DocumentChecklist.client_id == cycle.client_id,
+            DocumentChecklist.service_type == "gst",
+        )
+    )).scalars().all()
+    new_status = checklist_doc_state(items)
 
     if new_status != cycle.doc_status:
         prev_status = cycle.status
@@ -231,6 +233,7 @@ async def recompute_doc_status(cycle: GSTFilingCycle, session: AsyncSession) -> 
         # the assignee knows it can be filed — without anyone manually checking.
         became_ready = (
             new_status == "received"
+            and len(items) > 0  # a real checklist completed (not "none configured")
             and prev_status not in ("data_verified", "filing_in_progress", "filed")
             and cycle.status == "data_verified"
         )
@@ -544,6 +547,9 @@ async def generate_cycles(
         )
         session.add(cycle)
         await session.flush()
+        # Seed readiness from the client's checklist so a brand-new cycle is
+        # already in sync with the Documents page.
+        await recompute_doc_status(cycle, session)
         created.append(await _enrich(cycle, session))
 
     await session.commit()

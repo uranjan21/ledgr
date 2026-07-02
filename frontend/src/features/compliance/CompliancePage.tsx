@@ -1,7 +1,7 @@
 /**
  * CompliancePage — fully migrated to @ledgr/ui. No Tailwind, no shadcn.
  */
-import { Fragment, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled, { css } from 'styled-components';
@@ -13,15 +13,19 @@ import {
   PageHeader, EmptyState, Skeleton, Stack,
   Badge, DatePicker, toast,
 } from '@ledgr/ui';
-import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks, Sparkles } from 'lucide-react';
+import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks, Sparkles, ExternalLink, Search } from 'lucide-react';
 import { api } from '@/api/client';
 import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
 import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
-import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
+import { CmdBar, ToolbarSpacer, FilterMenu } from '@/components/Toolbar';
 import { SourceOfTruthHint } from '@/components/SourceOfTruthHint';
-import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import { GovtSyncButton } from '@/components/GovtSyncButton';
+import {
+  MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
+  MDRowInfo, MDRowName, MDRowMeta, MDRowBadge, MDRight, MDRightHeader, MDRightTitle,
+  MDStatRow, MDStatPill, MDRightBody, MDGroup, MDItemRow, MDEmptyRight,
+} from '@/components/MasterDetail';
 import {
   COMPLIANCE_STATUS_FILTER_OPTIONS,
   COMPLIANCE_TYPE_OPTIONS,
@@ -242,57 +246,7 @@ const ViewBtn = styled.button<{ $active: boolean }>`
   & svg { width: 15px; height: 15px; }
 `;
 
-/* ── Table (mirrors Filing Hub: scroll wrap + muted header band + grid rows) ─ */
-
-const TableWrap = styled.div`
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-`;
-
-/* cols: urgency tile | filing / return | client | type | due | status */
-const DEADLINE_COLS = '32px minmax(0, 1.7fr) minmax(0, 1.2fr) 92px 120px 196px';
-const DEADLINE_MIN = '910px';
-
-/* Clean cell reset (matches Filing Hub/Billing — vertically-centred cells). */
-const cellReset = css`
-  & > * { display: flex; align-items: center; min-width: 0; }
-`;
-
-const TableHeader = styled.div`
-  display: grid;
-  grid-template-columns: ${DEADLINE_COLS};
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  align-items: center;
-  background: ${({ theme }) => theme.color.muted + '55'};
-  border-bottom: 1px solid ${({ theme }) => theme.color.border};
-  font-size: 11px;
-  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: ${({ theme }) => theme.color.mutedForeground};
-  min-width: ${DEADLINE_MIN};
-  ${cellReset}
-  ${hideBelowSm}
-`;
-
-const TableRow = styled.div`
-  display: grid;
-  grid-template-columns: ${DEADLINE_COLS};
-  gap: ${({ theme }) => theme.spacing[3]};
-  padding: ${({ theme }) => `${theme.spacing[3]} ${theme.spacing[4]}`};
-  align-items: center;
-  border-top: 1px solid ${({ theme }) => theme.color.border};
-  min-width: ${DEADLINE_MIN};
-  transition: background-color ${({ theme }) => theme.motion.duration.fast} ${({ theme }) => theme.motion.easing.standard};
-
-  ${cellReset}
-  &:first-child { border-top: none; }
-  &:hover { background: ${({ theme }) => theme.color.muted + '55'}; }
-  ${hideBelowSm}
-`;
-
-/* Leading urgency tile — coloured anchor in the first column. */
+/* Leading urgency tile — coloured anchor at the start of each deadline row. */
 const RowIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'info' | 'success' | 'muted' }>`
   width: 28px;
   height: 28px;
@@ -306,38 +260,9 @@ const RowIcon = styled.div<{ $tone: 'destructive' | 'warning' | 'info' | 'succes
   & svg { width: 15px; height: 15px; }
 `;
 
-/* Filing / Return cell — title + FY chip inline, truncating title. */
-const FilingCell = styled.div`
-  gap: ${({ theme }) => theme.spacing[2]};
-`;
-
 const FilingTitle = styled.span`
   font-size: ${({ theme }) => theme.typography.fontSize.sm};
   font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-`;
-
-const ClientCell = styled.div`
-  min-width: 0;
-`;
-
-/* Deep-link from a deadline to that client's workspace. */
-const ClientLink = styled(Link)`
-  color: ${({ theme }) => theme.color.primary};
-  font-size: ${({ theme }) => theme.typography.fontSize.sm};
-  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
-  text-decoration: none;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: block;
-  &:hover { text-decoration: underline; }
-`;
-
-const ClientPlain = styled.span`
-  font-size: ${({ theme }) => theme.typography.fontSize.sm};
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -589,8 +514,40 @@ export function CompliancePage() {
     return true;
   });
 
-  // Flat table, earliest-due first. Segregation is done via the toolbar filters.
+  // Earliest-due first; rows are then grouped per client below.
   const sortedEvents = sortByDue(filteredEvents);
+
+  /* Group by client, expandable. Groups sort by earliest open (non-filed)
+     due date so the client needing attention first sits on top. */
+  const groups = useMemo(() => {
+    const map = new Map<string, { key: string; clientId: string | null; clientName: string; events: ComplianceEvent[] }>();
+    for (const e of sortedEvents) {
+      const key = e.client_id || e.client_name || 'unknown';
+      let g = map.get(key);
+      if (!g) {
+        g = { key, clientId: e.client_id || null, clientName: e.client_name || 'Unknown client', events: [] };
+        map.set(key, g);
+      }
+      g.events.push(e);
+    }
+    return Array.from(map.values()).map(g => {
+      const overdueN = g.events.filter(ev => ev.status === 'overdue').length;
+      const dueN     = g.events.filter(ev => ev.status === 'due').length;
+      const filedN   = g.events.filter(ev => ev.status === 'filed').length;
+      const next     = g.events.find(ev => ev.status !== 'filed' && ev.status !== 'na');
+      return { ...g, overdueN, dueN, filedN, nextDue: next?.due_date ?? null };
+    }).sort((a, b) => {
+      if (a.nextDue && b.nextDue) return a.nextDue < b.nextDue ? -1 : a.nextDue > b.nextDue ? 1 : 0;
+      if (a.nextDue) return -1;
+      if (b.nextDue) return 1;
+      return a.clientName.localeCompare(b.clientName);
+    });
+  }, [sortedEvents]);
+
+  /* Master-detail selection: default to the most urgent client (groups are
+     sorted by earliest open due date, so groups[0] is the one to act on). */
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const sel = groups.find(g => g.key === selectedKey) ?? groups[0] ?? null;
 
   const overdue  = events.filter(e => e.status === 'overdue').length;
   const dueToday = events.filter(e => e.status === 'due').length;
@@ -670,7 +627,6 @@ export function CompliancePage() {
               </StatStrip>
             )}
             <CmdBar>
-              <SearchField value={search} onChange={setSearch} placeholder="Search client or filing…" />
               <FilterMenu label="Status" value={statusFilter} onChange={setStatusFilter} options={COMPLIANCE_STATUS_FILTER_OPTIONS} />
               <FilterMenu label="Type" value={typeFilter} onChange={setTypeFilter} options={COMPLIANCE_TYPE_OPTIONS} />
               <FilterMenu
@@ -764,82 +720,113 @@ export function CompliancePage() {
                 />
               </Card>
             ) : (
-              <Card noPadding>
-                <TableWrap>
-                  <TableHeader>
-                    <span aria-hidden />
-                    <span>Filing / Return</span>
-                    <span>Client</span>
-                    <span>Type</span>
-                    <span>Due</span>
-                    <span>Status</span>
-                  </TableHeader>
-                  {sortedEvents.map((e) => {
-                    const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
-                    const due = dueParts(e.due_date, e.status);
-                    const statusBadge = (
-                      <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
-                        {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
-                      </Badge>
-                    );
-                    return (
-                      <Fragment key={e.id}>
-                        <TableRow>
-                          <span><RowIcon $tone={iconTone}><RowI /></RowIcon></span>
-                          <FilingCell>
-                            <FilingTitle>{e.title}</FilingTitle>
-                            <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
-                          </FilingCell>
-                          <ClientCell>
-                            {e.client_id
-                              ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
-                              : <ClientPlain>{e.client_name}</ClientPlain>}
-                          </ClientCell>
-                          <span><TypeTag>{typeTag(e)}</TypeTag></span>
-                          <DueCell>
-                            <DueMain>{due.main}</DueMain>
-                            <DueRel $tone={due.relTone}>{due.rel}</DueRel>
-                          </DueCell>
-                          <StatusCell>
-                            {/* Read-only mirror — workflow status is edited in Filing Hub.
-                                GovtSyncButton is a live-refresh action, not a status edit, so it
-                                doesn't compete with "Manage in Filing" — except for GST, where
-                                Filing Hub already has its own (richer) sync button for the same
-                                cycle, so we don't show a second, weaker one here. */}
-                            {statusBadge}
-                            {!matchesTypeFilter(e, 'gst') && <GovtSyncButton event={e} />}
-                            <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
-                          </StatusCell>
-                        </TableRow>
+              /* Master-detail: clients (sorted most-urgent first) on the left,
+                 the selected client's deadlines on the right — the same layout
+                 language as Documents, Billing → By Client and WhatsApp Hub. */
+              <MDShell>
+                <MDLeft>
+                  <MDLeftTop>
+                    <MDLeftTitle>Clients · {groups.length}</MDLeftTitle>
+                    <MDSearchWrap>
+                      <Search className="s" />
+                      <Input
+                        placeholder="Search client or filing…"
+                        value={search}
+                        onChange={e => setSearch(e.target.value)}
+                        style={{ paddingLeft: 30, fontSize: 13 }}
+                      />
+                    </MDSearchWrap>
+                  </MDLeftTop>
+                  <MDList>
+                    {groups.map(g => (
+                      <MDRow key={g.key} $selected={g.key === sel?.key} onClick={() => setSelectedKey(g.key)}>
+                        <MDAvatar>{g.clientName.charAt(0).toUpperCase()}</MDAvatar>
+                        <MDRowInfo>
+                          <MDRowName>{g.clientName}</MDRowName>
+                          <MDRowMeta>
+                            {g.events.length} deadline{g.events.length === 1 ? '' : 's'}
+                            {g.nextDue ? ` · next ${format(parseISO(g.nextDue), 'd MMM')}` : ' · all filed'}
+                          </MDRowMeta>
+                        </MDRowInfo>
+                        {g.overdueN > 0
+                          ? <MDRowBadge $tone="destructive">{g.overdueN} overdue</MDRowBadge>
+                          : g.dueN > 0
+                            ? <MDRowBadge $tone="warning">{g.dueN} due</MDRowBadge>
+                            : g.nextDue
+                              ? <MDRowBadge $tone="muted">{g.events.length - g.filedN} open</MDRowBadge>
+                              : <MDRowBadge $tone="success">✓ filed</MDRowBadge>}
+                      </MDRow>
+                    ))}
+                  </MDList>
+                </MDLeft>
 
-                        <CollapsibleMobileCard
-                          leading={<RowIcon $tone={iconTone}><RowI /></RowIcon>}
-                          title={e.title}
-                          subtitle={e.client_name}
-                          trailing={statusBadge}
-                        >
-                          <CardField label="Client">
-                            {e.client_id
-                              ? <ClientLink to={`/clients/${e.client_id}`}>{e.client_name}</ClientLink>
-                              : <ClientPlain>{e.client_name}</ClientPlain>}
-                          </CardField>
-                          <CardField label="Type"><TypeTag>{typeTag(e)}</TypeTag></CardField>
-                          <CardField label="Due">
-                            <DueMain>{due.main}</DueMain>
-                            <DueRel $tone={due.relTone}>{due.rel}</DueRel>
-                          </CardField>
-                          {/* Read-only mirror — workflow status is edited in Filing Hub.
-                              See StatusCell above for why GovtSyncButton is GST-excluded here. */}
-                          <CardActions style={{ flexDirection: 'column', alignItems: 'flex-start' }}>
-                            {!matchesTypeFilter(e, 'gst') && <GovtSyncButton event={e} />}
-                            <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
-                          </CardActions>
-                        </CollapsibleMobileCard>
-                      </Fragment>
-                    );
-                  })}
-                </TableWrap>
-              </Card>
+                <MDRight>
+                  {!sel ? (
+                    <MDEmptyRight>
+                      <EmptyState icon={<Calendar />} title="Select a client" description="Choose a client to see their filings and deadlines." />
+                    </MDEmptyRight>
+                  ) : (
+                    <>
+                      <MDRightHeader>
+                        <Stack direction="row" align="center" justify="between" gap={3}>
+                          <div style={{ minWidth: 0 }}>
+                            <MDRightTitle>{sel.clientName}</MDRightTitle>
+                            <MDStatRow style={{ marginTop: 6 }}>
+                              {sel.overdueN > 0 && <MDStatPill $tone="destructive"><AlertCircle /> {sel.overdueN} overdue</MDStatPill>}
+                              {sel.dueN > 0 && <MDStatPill $tone="warning"><Clock /> {sel.dueN} due today</MDStatPill>}
+                              <MDStatPill $tone="muted"><Calendar /> {sel.events.length - sel.filedN - sel.overdueN - sel.dueN} upcoming</MDStatPill>
+                              <MDStatPill $tone="success"><CheckCircle2 /> {sel.filedN} filed</MDStatPill>
+                            </MDStatRow>
+                          </div>
+                          {sel.clientId && (
+                            <Button as={Link} to={`/clients/${sel.clientId}`} size="sm" variant="outline" startIcon={<ExternalLink />}>
+                              Open Client
+                            </Button>
+                          )}
+                        </Stack>
+                      </MDRightHeader>
+
+                      <MDRightBody>
+                        <MDGroup>
+                          {sel.events.map(e => {
+                            const { tone: iconTone, Icon: RowI } = rowIconFor(e.status);
+                            const due = dueParts(e.due_date, e.status);
+                            return (
+                              <MDItemRow key={e.id}>
+                                <RowIcon $tone={iconTone}><RowI /></RowIcon>
+                                <div className="grow">
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
+                                    <FilingTitle>{e.title}</FilingTitle>
+                                    <FyChip>FY {getFinancialYear(e.due_date)}</FyChip>
+                                    <TypeTag>{typeTag(e)}</TypeTag>
+                                  </div>
+                                  <p style={{ margin: '2px 0 0', fontSize: 11, color: 'var(--ledgr-muted-foreground)' }}>
+                                    Due {format(parseISO(e.due_date), 'd MMM yyyy')}
+                                  </p>
+                                </div>
+                                <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, flexShrink: 0 }}>
+                                  <DueMain>{due.main}</DueMain>
+                                  <DueRel $tone={due.relTone}>{due.rel}</DueRel>
+                                </span>
+                                <Badge tone={(STATUS_DISPLAY[e.status] ?? STATUS_DISPLAY.upcoming).tone} size="sm">
+                                  {(STATUS_DISPLAY[e.status] ?? { label: e.status }).label}
+                                </Badge>
+                                {/* Read-only mirror — workflow status is edited in Filing Hub.
+                                    GovtSyncButton is a live refresh, not a status edit; GST is
+                                    excluded because Filing Hub has a richer sync for the same cycle. */}
+                                {!matchesTypeFilter(e, 'gst') && (
+                                  <GovtSyncButton event={e} queryKeysToInvalidate={[['compliance-events']]} />
+                                )}
+                                <SourceOfTruthHint owner="Filing" to={`/filing?tab=${filingTabFor(e)}`} />
+                              </MDItemRow>
+                            );
+                          })}
+                        </MDGroup>
+                      </MDRightBody>
+                    </>
+                  )}
+                </MDRight>
+              </MDShell>
             )}
 
             <Disclaimer>

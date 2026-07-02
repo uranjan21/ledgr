@@ -38,6 +38,19 @@ TEST_EMAIL = "owner@test.ledgr.in"
 TEST_PASSWORD = "test1234"
 
 
+@pytest.fixture(autouse=True)
+def _reset_claude_client_singleton():
+    """`app.ai.claude_client` caches its Anthropic client in a module-level
+    singleton for the life of the process. If any test ever monkeypatches
+    ANTHROPIC_API_KEY to a truthy value to exercise the "configured" path,
+    that cached client would otherwise leak into every later test in the
+    same process, including ones that expect the "no key configured" error."""
+    import app.ai.claude_client as claude_client
+    claude_client._client = None
+    yield
+    claude_client._client = None
+
+
 @pytest_asyncio.fixture
 async def engine():
     eng = create_async_engine(

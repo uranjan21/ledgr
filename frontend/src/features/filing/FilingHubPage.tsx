@@ -26,9 +26,10 @@ import {
   FileText, MessageSquare, ExternalLink, Search,
   CheckCircle2, AlertCircle, AlertTriangle, Send as SendIcon,
   ShieldCheck, Loader2, XCircle, Lock, RefreshCw,
-  Zap, BarChart3, Plus, Send, Clock, IndianRupee, Upload, Mail, CreditCard, Percent, Building2, Calculator,
+  Zap, BarChart3, Plus, Send, Clock, IndianRupee, Mail, CreditCard, Percent, Building2, Calculator,
   ChevronDown, Calendar, Check, Info, FileCheck, GitCompare,
 } from 'lucide-react';
+import { format as formatDate, parseISO, differenceInCalendarDays } from 'date-fns';
 import { api } from '@/api/client';
 import { openWhatsApp, toWaNumber, daysOverdue } from '@/lib/format';
 import { TemplatePicker } from '@/components/TemplatePicker';
@@ -37,7 +38,7 @@ import { SmartRemindersDialog } from '@/features/agents/SmartRemindersDialog';
 import { FilingReadyDialog } from '@/features/agents/FilingReadyDialog';
 import { RiskWatchdogDialog } from '@/features/agents/RiskWatchdogDialog';
 import { ReconciliationDialog } from '@/features/agents/ReconciliationDialog';
-import type { GSTFilingCycle, FilingSummary, ComplianceEvent } from '@/types';
+import type { GSTFilingCycle, FilingSummary, ComplianceEvent, DocumentChecklistItem } from '@/types';
 
 /* ── Portal URLs ────────────────────────────────────────────────────── */
 
@@ -51,6 +52,7 @@ const PORTAL_URLS: Record<string, string> = {
 const FILING_TYPE_CONFIG: Record<string, {
   label: string;
   kinds: string;
+  services: string[];   // DocumentChecklist.service_type values feeding this tab's doc chip
   portalLabel: string;
   eyebrow: string;
   description: string;
@@ -58,6 +60,7 @@ const FILING_TYPE_CONFIG: Record<string, {
   tds: {
     label: 'TDS',
     kinds: 'tds_payment,tds_return',
+    services: ['tds'],
     portalLabel: 'Open TRACES / ITD',
     eyebrow: 'TDS Compliance',
     description: 'Track TDS payments and quarterly return filing (24Q/26Q) for all clients.',
@@ -65,6 +68,7 @@ const FILING_TYPE_CONFIG: Record<string, {
   roc: {
     label: 'ROC / MCA',
     kinds: 'roc_aoc4,roc_mgt7,roc_form11,roc_form8',
+    services: ['roc'],
     portalLabel: 'Open MCA21',
     eyebrow: 'ROC / MCA Compliance',
     description: 'Track annual ROC filings — AOC-4, MGT-7 for Pvt Ltd; Form 8, Form 11 for LLPs.',
@@ -72,6 +76,7 @@ const FILING_TYPE_CONFIG: Record<string, {
   itr: {
     label: 'ITR / Tax',
     kinds: 'itr,tax_audit,advance_tax',
+    services: ['itr', 'audit'],
     portalLabel: 'Open ITD Portal',
     eyebrow: 'Income Tax Compliance',
     description: 'Track ITR filing, tax audit reports (3CA/3CB), and advance tax payments.',
@@ -82,114 +87,38 @@ const FILING_TYPE_CONFIG: Record<string, {
 
 type FilingStatusTone = 'neutral' | 'warning' | 'info' | 'primary' | 'accent' | 'success';
 
+/* ── Filing status = the FILING pipeline only ─────────────────────────
+ * Document collection is owned by the Documents page (its checklist). The
+ * Filing page therefore only manages what happens AFTER the docs are in:
+ *   Ready to File → Filing on Portal → Filed
+ * Until the client's checklist is complete, the status cell shows a derived,
+ * non-editable "Awaiting documents". Legacy collection statuses on existing
+ * rows (pending_data / data_requested / data_received) still display, but are
+ * never offered as choices.
+ */
 const STATUS_CONFIG: Record<string, { label: string; tone: FilingStatusTone }> = {
-  pending_data:       { label: 'Pending Data',  tone: 'neutral' },
-  data_requested:     { label: 'Requested',     tone: 'warning' },
-  data_received:      { label: 'Data Received', tone: 'info' },
-  data_verified:      { label: 'Ready to File', tone: 'primary' },
-  filing_in_progress: { label: 'Filing…',       tone: 'accent' },
-  filed:              { label: 'Filed',          tone: 'success' },
+  pending_data:       { label: 'Not Started',      tone: 'neutral' },
+  data_requested:     { label: 'Docs Requested',   tone: 'warning' },
+  data_received:      { label: 'Docs Received',    tone: 'info' },
+  data_verified:      { label: 'Ready to File',    tone: 'primary' },
+  filing_in_progress: { label: 'Filing on Portal', tone: 'accent' },
+  filed:              { label: 'Filed',            tone: 'success' },
 };
 
+const FILING_PIPELINE = ['data_verified', 'filing_in_progress', 'filed'];
+
+/** Next pipeline stage — anything pre-pipeline advances to Ready to File. */
 const NEXT_STATUS: Record<string, string> = {
-  pending_data:       'data_requested',
-  data_requested:     'data_received',
+  pending_data:       'data_verified',
+  data_requested:     'data_verified',
   data_received:      'data_verified',
   data_verified:      'filing_in_progress',
   filing_in_progress: 'filed',
   filed:              'filed',
 };
 
-/* ── Doc-status ↔ filing-status dependency (mirrors backend logic) ──── */
-
-const DOC_STATUS_RANK: Record<string, number> = {
-  not_received:       0,
-  partially_received: 1,
-  received:           2,
-};
-
-/** Minimum doc_status rank required before each filing status can be set */
-const FILING_STATUS_MIN_DOC_RANK: Record<string, number> = {
-  pending_data:       0,
-  data_requested:     0,
-  data_received:      1,   // need at least partially_received
-  data_verified:      2,   // need fully received
-  filing_in_progress: 2,
-  filed:              2,
-};
-
-function isStatusReachable(filingStatus: string, docStatus: string): boolean {
-  const minRank  = FILING_STATUS_MIN_DOC_RANK[filingStatus] ?? 0;
-  const haveRank = DOC_STATUS_RANK[docStatus] ?? 0;
-  return haveRank >= minRank;
-}
-
-function docGateReason(filingStatus: string, docStatus: string): string | null {
-  if (isStatusReachable(filingStatus, docStatus)) return null;
-  const minRank = FILING_STATUS_MIN_DOC_RANK[filingStatus] ?? 0;
-  return minRank === 1
-    ? 'Documents must be at least partially received'
-    : 'Documents must be fully received';
-}
-
-/* ── Phase-aware filing-status sets ──────────────────────────────────────
- * The min-rank gate above stops a filing from running *ahead* of the docs.
- * This set stops the reverse nonsense: offering document-collection statuses
- * (Pending Data / Requested / Data Received) once the documents are fully in.
- * Once docs are received, the only sensible path is Ready to File → Filing →
- * Filed — the collection statuses are hidden because they contradict reality.
- */
-const ALLOWED_FILING_BY_DOC: Record<string, string[]> = {
-  not_received:       ['pending_data', 'data_requested'],
-  partially_received: ['pending_data', 'data_requested', 'data_received'],
-  received:           ['data_verified', 'filing_in_progress', 'filed'],
-};
-
-/** Filing statuses selectable for a given doc status (always keeps the current
- *  value so an existing cycle is never stranded with a blank select). */
-function allowedFilingStatuses(docStatus: string, currentStatus: string): string[] {
-  const base = ALLOWED_FILING_BY_DOC[docStatus] ?? ['pending_data', 'data_requested'];
-  return base.includes(currentStatus) ? base : [currentStatus, ...base];
-}
-
-/** When doc status changes, snap filing status to a consistent value:
- *   → received           : jump to Ready to File (docs in, ready to verify+file)
- *   → partially_received : Data Received (something arrived)
- *   → not_received       : back to Requested (awaiting docs again)
- *  'filed' is terminal and never auto-changed. */
-function reconcileFilingStatus(newDoc: string, currentStatus: string): string {
-  if (currentStatus === 'filed') return 'filed';
-  const allowed = ALLOWED_FILING_BY_DOC[newDoc] ?? [];
-  if (allowed.includes(currentStatus)) return currentStatus;
-  if (newDoc === 'received') return 'data_verified';
-  if (newDoc === 'partially_received') return 'data_received';
-  return 'data_requested';
-}
-
-/**
- * Synthesizes the single most useful "why is this pending / what's next" label
- * for a GST cycle — answers the CA's at-a-glance question without reading three
- * separate columns. Returns null when the filing is complete.
- */
+/** Chip tone vocabulary shared by the govt-portal sync chip. */
 type ReasonTone = 'neutral' | 'warning' | 'destructive' | 'info' | 'success';
-function pendingReason(cycle: { status: string; doc_status: string; reminder_count: number }): { label: string; tone: ReasonTone } | null {
-  if (cycle.status === 'filed') return null;
-  if (cycle.status === 'filing_in_progress') return { label: 'Filing on portal', tone: 'info' };
-  if (cycle.status === 'data_verified') return { label: 'Ready to file', tone: 'success' };
-
-  if (cycle.doc_status === 'not_received') {
-    if (cycle.reminder_count >= 2) return { label: `Reminded ${cycle.reminder_count}× — escalate`, tone: 'destructive' };
-    if (cycle.reminder_count >= 1) return { label: 'Reminder sent — awaiting docs', tone: 'warning' };
-    return { label: 'Awaiting documents', tone: 'warning' };
-  }
-  if (cycle.doc_status === 'partially_received') return { label: 'Docs partial — chase remaining', tone: 'warning' };
-  if (cycle.doc_status === 'received') {
-    return cycle.status === 'data_received'
-      ? { label: 'Docs in — verify next', tone: 'info' }
-      : { label: 'Docs received', tone: 'info' };
-  }
-  return null;
-}
 
 /** Normalize ComplianceEvent statuses to our 6-state workflow */
 function normalizeStatus(s: string): string {
@@ -198,11 +127,51 @@ function normalizeStatus(s: string): string {
   return s; // already a workflow status
 }
 
-const DOC_STATUS_CONFIG: Record<string, { label: string }> = {
-  not_received:       { label: 'Not Received' },
-  partially_received: { label: 'Partial' },
-  received:           { label: 'Received' },
+/* Read-only doc-state chip — document status is OWNED by the Documents page
+   checklist; the Filing Hub only reads it as the gate for the filing pipeline
+   and links across for any change. */
+const DOC_CHIP: Record<string, { label: string; tone: ReasonTone; Icon: typeof Clock }> = {
+  not_received:       { label: 'Not received', tone: 'warning', Icon: XCircle },
+  partially_received: { label: 'Partial',      tone: 'info',    Icon: AlertCircle },
+  received:           { label: 'Received',     tone: 'success', Icon: CheckCircle2 },
+  none:               { label: 'No checklist', tone: 'neutral', Icon: FileText },
 };
+
+type DocState = keyof typeof DOC_CHIP;
+
+/** Same rule as backend `checklist_doc_state`, applied to the same
+ *  `/document-checklist` rows the Documents page renders — so the chip here
+ *  and the checklist there can never disagree. */
+function checklistDocState(items: DocumentChecklistItem[]): DocState {
+  if (items.length === 0) return 'none';
+  const applicable = items.filter(i => i.status !== 'not_applicable');
+  if (applicable.length === 0) return 'received';
+  const received = applicable.filter(i => i.status === 'received').length;
+  if (received === applicable.length) return 'received';
+  if (received > 0) return 'partially_received';
+  return 'not_received';
+}
+
+/** Per-client doc state for one Filing tab's document services. */
+function docStatesByClient(checklist: DocumentChecklistItem[], services: string[]): Map<string, DocState> {
+  const byClient = new Map<string, DocumentChecklistItem[]>();
+  for (const it of checklist) {
+    if (!services.includes(it.service_type || '')) continue;
+    const arr = byClient.get(it.client_id) ?? [];
+    arr.push(it);
+    byClient.set(it.client_id, arr);
+  }
+  const out = new Map<string, DocState>();
+  byClient.forEach((items, cid) => out.set(cid, checklistDocState(items)));
+  return out;
+}
+
+/** Docs never block filing when complete — or when nothing is tracked. */
+function docsReady(state: DocState): boolean {
+  return state === 'received' || state === 'none';
+}
+
+const AWAITING_DOCS_HINT = 'Filing starts once this client’s documents are received — document status is managed on the Documents page.';
 
 const PRIORITY_TONE: Record<string, 'destructive' | 'warning' | 'success'> = {
   high: 'destructive', medium: 'warning', low: 'success',
@@ -222,13 +191,6 @@ const STATUS_ICON: Record<string, React.ReactElement> = {
   filed:              <CheckCircle2 {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-success)' }} />,
 };
 
-/** Lucide icon per doc status value */
-const DOC_STATUS_ICON: Record<string, React.ReactElement> = {
-  not_received:       <XCircle    {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-destructive)' }} />,
-  partially_received: <AlertCircle {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-warning)' }} />,
-  received:           <CheckCircle2 {...SZ} style={{ flexShrink: 0, color: 'var(--ledgr-success)' }} />,
-};
-
 /** Status options with leading icon — use everywhere instead of inline maps */
 const STATUS_OPTIONS = Object.entries(STATUS_CONFIG).map(([k, v]) => ({
   value: k,
@@ -236,13 +198,13 @@ const STATUS_OPTIONS = Object.entries(STATUS_CONFIG).map(([k, v]) => ({
   icon: STATUS_ICON[k],
 }));
 
-
-/** Doc status options with leading icon */
-const DOC_STATUS_OPTIONS = Object.entries(DOC_STATUS_CONFIG).map(([k, v]) => ({
-  value: k,
-  label: v.label,
-  icon: DOC_STATUS_ICON[k],
-}));
+/** Selectable filing statuses: the pipeline + the row's current value, with
+ *  "Filed" reserved for the portal sync unless the sync has failed. */
+function pipelineOptions(current: string, manualAllowed: boolean) {
+  return STATUS_OPTIONS.filter(o =>
+    (FILING_PIPELINE.includes(o.value) || o.value === current) &&
+    (manualAllowed || o.value === current || o.value !== 'filed'));
+}
 
 /* ── Period helpers ─────────────────────────────────────────────────── */
 
@@ -259,6 +221,87 @@ function currentFYPeriod() {
   const m = new Date().getMonth();
   return m >= 3 ? `${y}-${(y + 1) % 100}` : `${y - 1}-${y % 100}`;
 }
+
+/* ── Due-date helpers ───────────────────────────────────────────────── */
+
+/**
+ * Indicative GST due date derived from period + frequency, mirroring the
+ * backend deadline engine's rules (GSTR-1 → 11th and GSTR-3B → 20th of the
+ * following month; QRMP quarterly → 22nd after quarter end; GSTR-9 → 31 Dec
+ * after FY end). Indicative only — the government revises/extends dates.
+ */
+function gstDueDate(cycle: { period: string; frequency: string; return_type: string | null }): Date | null {
+  if (cycle.frequency === 'monthly') {
+    const m = cycle.period.match(/^(\d{4})-(\d{1,2})$/);
+    if (!m) return null;
+    const y = +m[1]; const mo = +m[2];
+    if (mo < 1 || mo > 12) return null;
+    const day = (cycle.return_type || '').toUpperCase().includes('GSTR-1') ? 11 : 20;
+    return new Date(mo === 12 ? y + 1 : y, mo % 12, day);
+  }
+  if (cycle.frequency === 'quarterly') {
+    const m = cycle.period.match(/^(\d{4})-Q([1-4])$/i);
+    if (!m) return null;
+    const y = +m[1]; const endMonth = +m[2] * 3;
+    return new Date(endMonth === 12 ? y + 1 : y, endMonth % 12, 22);
+  }
+  // annually — FY period like '2025-26' → GSTR-9 due 31 Dec of FY-end year
+  const m = cycle.period.match(/^(\d{4})-(\d{2})$/);
+  if (!m) return null;
+  return new Date(+m[1] + 1, 11, 31);
+}
+
+/** Compact due-date label + relative hint (same treatment as the Deadlines page). */
+function duePartsFromDate(due: Date, done: boolean): { main: string; rel: string; relTone: 'destructive' | 'warning' | 'muted' } {
+  const main = formatDate(due, 'd MMM');
+  if (done) return { main, rel: 'Filed', relTone: 'muted' };
+  const days = differenceInCalendarDays(due, new Date());
+  if (days < 0)  return { main, rel: `${Math.abs(days)}d ago`, relTone: 'destructive' };
+  if (days === 0) return { main, rel: 'Today', relTone: 'warning' };
+  return { main, rel: `in ${days}d`, relTone: days <= 7 ? 'warning' : 'muted' };
+}
+
+/* ── Govt-portal sync state (shared by GST + TDS/ROC/ITR tabs) ──────────
+ * The portal is authoritative about *filed*: while auto-sync is healthy,
+ * "Filed" can only arrive via sync, and manual status edits are limited to
+ * the internal doc-collection workflow. Only when sync fails (error / not
+ * configured / never ran) does the CA get full manual control, with the
+ * sync error surfaced inline on the row.
+ */
+
+type PortalState = 'filed' | 'pending' | 'error' | 'not_configured' | 'never';
+
+const PORTAL_STATE_CONFIG: Record<PortalState, { label: string; tone: ReasonTone; Icon: typeof Clock }> = {
+  filed:          { label: 'Filed on portal', tone: 'success',     Icon: CheckCircle2 },
+  pending:        { label: 'Portal: pending', tone: 'info',        Icon: Clock },
+  error:          { label: 'Sync failed',     tone: 'destructive', Icon: AlertCircle },
+  not_configured: { label: 'Not connected',   tone: 'warning',     Icon: AlertTriangle },
+  never:          { label: 'Never synced',    tone: 'neutral',     Icon: RefreshCw },
+};
+
+function gstPortalState(c: { status: string; last_sync_status: string | null }): PortalState {
+  if (c.last_sync_status === 'ok') return c.status === 'filed' ? 'filed' : 'pending';
+  if (c.last_sync_status === 'error') return 'error';
+  if (c.last_sync_status === 'not_configured') return 'not_configured';
+  return 'never';
+}
+
+function eventPortalState(e: { govt_sync_status: string | null }): PortalState {
+  switch ((e.govt_sync_status || '').toUpperCase()) {
+    case 'FILED':          return 'filed';
+    case 'PENDING':        return 'pending';
+    case 'ERROR':          return 'error';
+    case 'NOT_CONFIGURED': return 'not_configured';
+    default:               return 'never';
+  }
+}
+
+/** Manual "Filed" is allowed only when auto-sync isn't authoritative. */
+function portalManualAllowed(state: PortalState): boolean {
+  return state === 'error' || state === 'not_configured' || state === 'never';
+}
+
+const MANUAL_LOCK_HINT = '"Filed" is set automatically by the government-portal sync. Manual filing is enabled only if the sync fails.';
 
 /* ── Styled atoms ───────────────────────────────────────────────────── */
 
@@ -608,14 +651,16 @@ const TableScroll = styled.div`
   -webkit-overflow-scrolling: touch;
 `;
 
-/* Flattened columns — priority + "why pending" pulled out of the client cell into their own columns.
+/* Sync-centric columns — checkbox | client | due | (doc) | filing status | govt portal | actions.
+   Priority + reminder count fold into a caption under the client name; the govt-portal
+   column carries the sync badge, inline error message and the sync action.
    The flexible client column uses minmax(0, …) on BOTH tables so it collapses identically across tabs. */
-const GST_COLS  = '28px minmax(0, 1.7fr) 84px 128px 140px 150px 76px 132px';
-const COMP_COLS = '28px minmax(0, 1.7fr) 150px 120px 150px 150px';
+const GST_COLS  = '28px minmax(0, 1.5fr) 104px 118px 146px minmax(0, 1.35fr) 112px';
+const COMP_COLS = '28px minmax(0, 1.2fr) minmax(0, 1fr) 104px 118px 146px minmax(0, 1.2fr) 88px';
 /* Explicit min-widths (no brittle string comparison) so edits to the column
    templates can't silently break the layout. */
-const GST_MIN  = '1020px';
-const COMP_MIN = '860px';
+const GST_MIN  = '1040px';
+const COMP_MIN = '1090px';
 
 /* Clean cell reset (matches Billing's airy table — hairline row separators,
    no vertical column rules). Cells centre their content vertically. */
@@ -721,7 +766,7 @@ const Avatar = styled.div<{ $bg: string; $fg: string }>`
 
 
 
-/* "Why pending" chip — now its own column, single line */
+/* Tonal status chip — used by the govt-portal sync cell, single line */
 const WhyChip = styled.span<{ $tone: ReasonTone }>`
   display: inline-flex;
   align-items: center;
@@ -748,11 +793,54 @@ const WhyChip = styled.span<{ $tone: ReasonTone }>`
   & svg { width: 11px; height: 11px; flex-shrink: 0; }
 `;
 
-const DueDate = styled.span<{ $overdue: boolean }>`
-  font-size: ${({ theme }) => theme.typography.fontSize.xs};
+/* Due cell — date + relative hint (mirrors the Deadlines page treatment). */
+const DueMainText = styled.span`
+  font-size: ${({ theme }) => theme.typography.fontSize.sm};
+  font-weight: ${({ theme }) => theme.typography.fontWeight.semibold};
   font-variant-numeric: tabular-nums;
-  color: ${({ theme, $overdue }) => $overdue ? theme.color.destructive : theme.color.mutedForeground};
-  font-weight: ${({ $overdue }) => $overdue ? 600 : 400};
+  color: ${({ theme }) => theme.color.foreground};
+  white-space: nowrap;
+`;
+
+const DueRelText = styled.span<{ $tone: 'destructive' | 'warning' | 'muted' }>`
+  font-size: 11px;
+  font-weight: ${({ theme }) => theme.typography.fontWeight.medium};
+  white-space: nowrap;
+  color: ${({ theme, $tone }) => ($tone === 'muted' ? theme.color.mutedForeground : theme.color[$tone])};
+`;
+
+/** Renders "20 Jul · in 3d" for a due date, or an em-dash when unknown. */
+function DueCellContent({ due, done }: { due: Date | null; done: boolean }) {
+  if (!due) return <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>—</span>;
+  const p = duePartsFromDate(due, done);
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'baseline', gap: 6, minWidth: 0 }}>
+      <DueMainText>{p.main}</DueMainText>
+      <DueRelText $tone={p.relTone}>{p.rel}</DueRelText>
+    </span>
+  );
+}
+
+/* Caption line under the client name — priority dot + reminder count. */
+const ClientMetaRow = styled.p`
+  margin: 2px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: ${({ theme }) => theme.color.mutedForeground};
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+`;
+
+const PriorityDot = styled.span<{ $tone: 'destructive' | 'warning' | 'success' }>`
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: ${({ theme, $tone }) => theme.color[$tone]};
 `;
 
 const ActionsCell = styled.div`
@@ -903,6 +991,75 @@ const Spinner = styled.span`
   border: 2px solid currentColor; border-right-color: transparent;
   border-radius: 50%; animation: ${spin} 0.6s linear infinite;
 `;
+
+/* ── Govt Portal cell ───────────────────────────────────────────────── */
+
+const SyncCellRow = styled.div`
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+`;
+
+const SpinningLoader = styled(Loader2)`
+  animation: ${spin} 0.9s linear infinite;
+`;
+
+/**
+ * One compact cell answering "what does the government portal say?" —
+ * sync badge + the sync-now action. The error/details message is never
+ * printed in the table; it sits behind an info icon (hover/focus to read),
+ * so the row stays calm unless the user asks for the message.
+ */
+function PortalSyncCell({
+  state, message, lastSyncedAt, onSync, syncing,
+}: {
+  state: PortalState;
+  message?: string | null;
+  lastSyncedAt?: string | null;
+  onSync?: () => void;
+  syncing?: boolean;
+}) {
+  const cfg = PORTAL_STATE_CONFIG[state];
+  const failed = state === 'error' || state === 'not_configured';
+  const Icon = cfg.Icon;
+  const chip = <WhyChip $tone={cfg.tone}><Icon />{cfg.label}</WhyChip>;
+  return (
+    <SyncCellRow>
+      {lastSyncedAt
+        ? <Tooltip content={`Last synced ${new Date(lastSyncedAt).toLocaleString('en-IN')}`}>{chip}</Tooltip>
+        : chip}
+      {failed && message && (
+        <Tooltip content={message}>
+          <ActionBtn
+            $tone="destructive"
+            type="button"
+            aria-label="Show sync message"
+            style={{ padding: 3, color: 'var(--ledgr-destructive)' }}
+          >
+            <Info style={{ width: 13, height: 13 }} />
+          </ActionBtn>
+        </Tooltip>
+      )}
+      {onSync && (
+        <Tooltip content={lastSyncedAt
+          ? `Last synced ${new Date(lastSyncedAt).toLocaleString('en-IN')} — sync now`
+          : 'Check filing status on the government portal'}>
+          <ActionBtn
+            $tone={failed ? 'destructive' : 'primary'}
+            onClick={onSync}
+            disabled={syncing}
+            aria-label="Sync with government portal"
+            style={{ padding: 4 }}
+          >
+            {syncing ? <SpinningLoader /> : <RefreshCw />}
+          </ActionBtn>
+        </Tooltip>
+      )}
+    </SyncCellRow>
+  );
+}
 
 /* ── Main Page ──────────────────────────────────────────────────────── */
 
@@ -1174,7 +1331,7 @@ function FilingKpiCards({ data }: { data: ProgressData }) {
         <KpiIconTile $tone="warning"><Clock /></KpiIconTile>
         <KpiBody>
           <KpiValue $tone="warning">{pending}</KpiValue>
-          <KpiLabel>Pending — awaiting data</KpiLabel>
+          <KpiLabel>Awaiting documents</KpiLabel>
         </KpiBody>
       </KpiCard>
 
@@ -1278,7 +1435,6 @@ function GSTHub() {
   const [showGenerate, setShowGenerate] = useState(false);
   const [showBulkReminder, setShowBulkReminder] = useState(false);
   const [filedSuccess, setFiledSuccess] = useState<FiledSuccessData | null>(null);
-  const [uploadCycle, setUploadCycle] = useState<GSTFilingCycle | null>(null);
   const [periodOpen, setPeriodOpen]   = useState(false);
   const periodRef = useRef<HTMLDivElement>(null);
 
@@ -1323,6 +1479,14 @@ function GSTHub() {
     queryFn: () => api.get(`/gst-filing/summary?period=${period}`),
   });
 
+  // Same query (and cache entry) the Documents page uses — the doc chip is
+  // computed from the identical rows, so the two pages cannot disagree.
+  const { data: checklist = [] } = useQuery<DocumentChecklistItem[]>({
+    queryKey: ['document-checklist-all'],
+    queryFn: () => api.get('/document-checklist'),
+  });
+  const docStates = useMemo(() => docStatesByClient(checklist, ['gst']), [checklist]);
+
   const filtered = useMemo(() => cycles.filter(c => {
     if (search && !c.client_name?.toLowerCase().includes(search.toLowerCase())) return false;
     if (statusFilter !== 'all' && c.status !== statusFilter) return false;
@@ -1331,8 +1495,8 @@ function GSTHub() {
   }), [cycles, search, statusFilter, priorityFilter]);
 
   const updateCycle = useMutation({
-    mutationFn: ({ id, status, doc_status }: { id: string; status?: string; doc_status?: string }) =>
-      api.patch<GSTFilingCycle>(`/gst-filing/${id}`, { status, doc_status }),
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api.patch<GSTFilingCycle>(`/gst-filing/${id}`, { status }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
       queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
@@ -1495,11 +1659,10 @@ function GSTHub() {
           <TableHeader $cols={GST_COLS} $minWidth={GST_MIN}>
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
-            <div>Priority</div>
-            <div>Doc Status</div>
+            <div>Due</div>
+            <div>Documents</div>
             <div>Filing Status</div>
-            <div>Why Pending</div>
-            <div>Reminders</div>
+            <div>Govt Portal</div>
             <div>Actions</div>
           </TableHeader>
           {isLoading ? (
@@ -1519,17 +1682,12 @@ function GSTHub() {
                 <GSTCycleRow
                   key={cycle.id}
                   cycle={cycle}
+                  docState={docStates.get(cycle.client_id) ?? 'none'}
                   selected={selected.has(cycle.id)}
                   onToggle={() => toggleOne(cycle.id)}
                   onStatusChange={status => updateCycle.mutate({ id: cycle.id, status })}
-                  onDocStatusChange={doc_status => {
-                    // Keep filing status consistent with the new doc status.
-                    const status = reconcileFilingStatus(doc_status, cycle.status);
-                    updateCycle.mutate({ id: cycle.id, doc_status, ...(status !== cycle.status ? { status } : {}) });
-                  }}
                   onOpenPortal={() => openPortal.mutate(cycle.id)}
                   onConfirmEmail={() => confirmEmail.mutate(cycle.id)}
-                  onUploadDoc={() => setUploadCycle(cycle)}
                   onSync={() => syncCycle.mutate(cycle.id)}
                   syncing={syncCycle.isPending && syncCycle.variables === cycle.id}
                 />
@@ -1573,20 +1731,6 @@ function GSTHub() {
         defaultTemplate={GST_DEFAULT_TEMPLATE}
       />
 
-      <DocUploadDialog
-        cycle={uploadCycle}
-        onClose={() => setUploadCycle(null)}
-        onUploaded={() => {
-          // Invalidate both the filing cycle list and the global documents list
-          // so ClientDetail's "Documents" tab reflects the new upload immediately.
-          // Do NOT close the dialog here — the dialog shows a success state with
-          // "Upload Another" / "Close" buttons; onClose() is called when user dismisses.
-          queryClient.invalidateQueries({ queryKey: ['gst-filing'] });
-          queryClient.invalidateQueries({ queryKey: ['gst-filing-summary'] });
-          queryClient.invalidateQueries({ queryKey: ['documents'] });
-        }}
-      />
-
       <FiledSuccessDialog data={filedSuccess} onClose={() => setFiledSuccess(null)} />
     </Stack>
   );
@@ -1595,34 +1739,34 @@ function GSTHub() {
 /* ── GST Cycle Row ──────────────────────────────────────────────────── */
 
 function GSTCycleRow({
-  cycle, selected, onToggle, onStatusChange, onDocStatusChange, onOpenPortal, onConfirmEmail, onUploadDoc, onSync, syncing,
+  cycle, docState, selected, onToggle, onStatusChange, onOpenPortal, onConfirmEmail, onSync, syncing,
 }: {
-  cycle: GSTFilingCycle; selected: boolean; onToggle: () => void;
-  onStatusChange: (s: string) => void; onDocStatusChange: (s: string) => void;
-  onOpenPortal: () => void; onConfirmEmail: () => void; onUploadDoc: () => void;
+  cycle: GSTFilingCycle; docState: DocState; selected: boolean; onToggle: () => void;
+  onStatusChange: (s: string) => void;
+  onOpenPortal: () => void; onConfirmEmail: () => void;
   onSync: () => void; syncing: boolean;
 }) {
-  // Filing statuses are both lower-bounded (can't run ahead of docs) and
-  // upper-bounded (collection statuses disappear once docs are fully received).
-  const allowed = allowedFilingStatuses(cycle.doc_status, cycle.status);
-  const reachableStatusOptions = STATUS_OPTIONS.filter(opt => allowed.includes(opt.value));
+  // Two gates on the filing pipeline:
+  //  1. Documents (owned by the Documents page): until the checklist is
+  //     complete, the status cell is a derived "Awaiting documents".
+  //  2. Govt portal: while sync is healthy the portal owns "filed".
+  const ready = docsReady(docState);
+  const portalState = gstPortalState(cycle);
+  const manualAllowed = portalManualAllowed(portalState);
+  const selectOptions = pipelineOptions(cycle.status, manualAllowed);
 
   const nextStatus = NEXT_STATUS[cycle.status];
-  const advanceBlocked = cycle.status !== 'filed' && !isStatusReachable(nextStatus, cycle.doc_status);
-  const advanceBlockReason = advanceBlocked ? docGateReason(nextStatus, cycle.doc_status) : null;
+  const advanceBlocked = cycle.status !== 'filed' && !manualAllowed && nextStatus === 'filed';
+  const confirmBlocked = !manualAllowed;
 
-  // Portal/confirm-email also gated
-  const portalBlocked  = !isStatusReachable('filing_in_progress', cycle.doc_status);
-  const confirmBlocked = !isStatusReachable('filed', cycle.doc_status);
-
-  const reason = pendingReason(cycle);
+  const dueDate = gstDueDate(cycle);
 
   return (
     <>
     <TableRow $selected={selected} $cols={GST_COLS} $minWidth={GST_MIN}>
       <div><Checkbox checked={selected} onChange={onToggle} size="sm" aria-label={`Select ${cycle.client_name}`} /></div>
 
-      {/* Client — avatar + name (consistent with TDS/ROC/ITR tabs) */}
+      {/* Client — avatar + name, with priority + reminder caption underneath */}
       <ClientCell>
         {(() => {
           const av = avatarFor(cycle.client_name || '?');
@@ -1630,77 +1774,93 @@ function GSTCycleRow({
         })()}
         <div style={{ minWidth: 0 }}>
           <ClientName>{cycle.client_name}</ClientName>
+          <ClientMetaRow>
+            <PriorityDot $tone={PRIORITY_TONE[cycle.client_priority] ?? 'success'} />
+            {cycle.client_priority}
+            {cycle.reminder_count > 0 && (
+              <span style={cycle.reminder_count >= 2 ? { color: 'var(--ledgr-destructive)' } : undefined}>
+                · {cycle.reminder_count}× reminded
+              </span>
+            )}
+          </ClientMetaRow>
         </div>
       </ClientCell>
 
-      {/* Priority — own column */}
-      <div>
-        <Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>
-          {cycle.client_priority}
-        </Badge>
+      {/* Due date — indicative, derived from period + frequency */}
+      <div style={{ minWidth: 0 }}>
+        <DueCellContent due={dueDate} done={cycle.status === 'filed'} />
       </div>
 
-      {/* Doc status — the gate controller. Auto-derived from accepted documents
-          (Documents page is the source of truth for per-file review); CA can override. */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <Select
-          value={cycle.doc_status}
-          onChange={onDocStatusChange}
-          options={DOC_STATUS_OPTIONS}
-          size="sm" fullWidth={false}
-        />
-        <Tooltip content="Auto-updates from documents accepted on the Documents page. You can override it here if needed.">
-          <Info style={{ width: 11, height: 11, color: 'var(--ledgr-muted-foreground)', cursor: 'help' }} />
-        </Tooltip>
+      {/* Documents — read-only, computed from the SAME checklist rows the
+          Documents page renders. The chip deep-links to that workspace. */}
+      <div style={{ minWidth: 0 }}>
+        {(() => {
+          const dc = DOC_CHIP[docState];
+          return (
+            <Tooltip content="Document status is managed on the Documents page — click to open this client's documents.">
+              <WhyChip
+                as={Link}
+                to={`/documents?client=${cycle.client_id}`}
+                $tone={dc.tone}
+                style={{ textDecoration: 'none', cursor: 'pointer' }}
+              >
+                <dc.Icon />{dc.label}
+              </WhyChip>
+            </Tooltip>
+          );
+        })()}
       </div>
 
-      {/* Filing status — gated by doc_status */}
+      {/* Filing pipeline — derived "Awaiting documents" until the checklist is
+          complete; then Ready to File → Filing on Portal → Filed ("Filed" is
+          the portal sync's unless the sync has failed). */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-        <Select
-          value={cycle.status}
-          onChange={onStatusChange}
-          options={reachableStatusOptions}
-          size="sm" fullWidth={false}
-        />
-        {advanceBlocked && (
-          <Tooltip content={advanceBlockReason ?? 'Update document status to advance'}>
-            <Lock style={{ width: 11, height: 11, color: 'var(--ledgr-warning)', cursor: 'help' }} />
+        {cycle.status === 'filed' || ready ? (
+          <>
+            <Select
+              value={cycle.status}
+              onChange={onStatusChange}
+              options={selectOptions}
+              size="sm" fullWidth={false}
+              disabled={cycle.status === 'filed'}
+            />
+            {advanceBlocked && (
+              <Tooltip content={MANUAL_LOCK_HINT}>
+                <Lock style={{ width: 11, height: 11, color: 'var(--ledgr-warning)', cursor: 'help' }} />
+              </Tooltip>
+            )}
+          </>
+        ) : (
+          <Tooltip content={AWAITING_DOCS_HINT}>
+            <WhyChip $tone="warning"><Clock />Awaiting documents</WhyChip>
           </Tooltip>
         )}
       </div>
 
-      {/* Why pending — own column, single line */}
+      {/* Govt portal — sync badge + inline error + sync-now */}
       <div style={{ minWidth: 0 }}>
-        {(() => {
-          const reason = pendingReason(cycle);
-          return reason ? (
-            <WhyChip $tone={reason.tone}>
-              {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
-              {reason.label}
-            </WhyChip>
-          ) : <span style={{ flexShrink: 0, color: 'var(--ledgr-muted-foreground)', fontSize: 12 }}>—</span>;
-        })()}
-      </div>
-
-      {/* Reminders */}
-      <div style={{ fontSize: 12, color: cycle.reminder_count >= 2 ? 'var(--ledgr-destructive)' : 'var(--ledgr-muted-foreground)', display: 'flex', alignItems: 'center', gap: 4 }}>
-        {cycle.reminder_count > 0
-          ? <><MessageSquare style={{ width: 12, height: 12 }} />{cycle.reminder_count}×{cycle.reminder_count >= 2 && <AlertCircle style={{ width: 12, height: 12 }} />}</>
-          : '—'}
+        <PortalSyncCell
+          state={portalState}
+          message={cycle.last_sync_error}
+          lastSyncedAt={cycle.last_synced_at}
+          onSync={cycle.status !== 'filed' ? onSync : undefined}
+          syncing={syncing}
+        />
       </div>
 
       <ActionsCell>
-        {/* Advance-status button — locked when doc gate blocks next step */}
-        {cycle.status !== 'filed' && (
+        {/* Advance-status button — only once docs are in (the filing pipeline);
+            locked when the portal sync owns the next step ("filed"). */}
+        {ready && cycle.status !== 'filed' && (
           <Tooltip content={
             advanceBlocked
-              ? `🔒 ${advanceBlockReason}`
+              ? `🔒 ${MANUAL_LOCK_HINT}`
               : `→ ${STATUS_CONFIG[nextStatus]?.label}`
           }>
             <ActionBtn
               $tone="primary"
               onClick={advanceBlocked ? undefined : () => onStatusChange(nextStatus)}
-              aria-label={advanceBlocked ? 'Advance blocked — update document status first' : 'Advance filing status'}
+              aria-label={advanceBlocked ? 'Advance blocked — portal sync owns "filed"' : 'Advance filing status'}
               style={advanceBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
             >
               {advanceBlocked ? <Lock /> : <CheckCircle2 />}
@@ -1708,9 +1868,13 @@ function GSTCycleRow({
           </Tooltip>
         )}
 
-        {/* Confirm portal email → filed */}
+        {/* Confirm portal email → filed (manual path — locked while auto-sync owns "filed") */}
         {cycle.status === 'filing_in_progress' && (
-          <Tooltip content={confirmBlocked ? '🔒 Documents must be received to mark filed' : 'Confirm portal email received → mark filed'}>
+          <Tooltip content={
+            confirmBlocked
+              ? `🔒 ${MANUAL_LOCK_HINT}`
+              : 'Confirm portal email received → mark filed'
+          }>
             <ActionBtn
               $tone="success"
               onClick={confirmBlocked ? undefined : onConfirmEmail}
@@ -1736,42 +1900,11 @@ function GSTCycleRow({
           </Tooltip>
         )}
 
-        {/* Upload document */}
-        <Tooltip content="Upload document for this cycle">
-          <ActionBtn $tone="primary" onClick={onUploadDoc} aria-label="Upload document">
-            <Upload />
-          </ActionBtn>
-        </Tooltip>
-
-        {/* Open GST portal — gated */}
+        {/* Open GST portal — only meaningful in the filing pipeline stages */}
         {['data_verified', 'filing_in_progress'].includes(cycle.status) && (
-          <Tooltip content={portalBlocked ? '🔒 Documents must be received before filing on portal' : 'Open GST Portal'}>
-            <ActionBtn
-              $tone="warning"
-              onClick={portalBlocked ? undefined : onOpenPortal}
-              style={portalBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
-            >
+          <Tooltip content="Open GST Portal">
+            <ActionBtn $tone="warning" onClick={onOpenPortal}>
               <ExternalLink />
-            </ActionBtn>
-          </Tooltip>
-        )}
-
-        {/* GSP sync — check filing status on the government portal */}
-        {cycle.status !== 'filed' && (
-          <Tooltip content={
-            cycle.last_sync_status === 'error' || cycle.last_sync_status === 'not_configured'
-              ? `Sync failed: ${cycle.last_sync_error || 'unknown error'}`
-              : cycle.last_synced_at
-                ? `Last synced ${new Date(cycle.last_synced_at).toLocaleString('en-IN')} — Sync now`
-                : 'Sync filing status from the government portal'
-          }>
-            <ActionBtn
-              $tone={cycle.last_sync_status === 'error' || cycle.last_sync_status === 'not_configured' ? 'destructive' : 'primary'}
-              onClick={onSync}
-              disabled={syncing}
-              aria-label="Sync GST filing status"
-            >
-              {syncing ? <Loader2 /> : <RefreshCw />}
             </ActionBtn>
           </Tooltip>
         )}
@@ -1790,21 +1923,43 @@ function GSTCycleRow({
       subtitle={`${cycle.return_type || 'GST'} · ${cycle.period}`}
       trailing={<Badge tone={PRIORITY_TONE[cycle.client_priority] ?? 'neutral'} size="sm" dot>{cycle.client_priority}</Badge>}
     >
-      <CardField label="Doc status" grow><Select value={cycle.doc_status} onChange={onDocStatusChange} options={DOC_STATUS_OPTIONS} size="sm" fullWidth /></CardField>
-      <CardField label="Filing" grow><Select value={cycle.status} onChange={onStatusChange} options={reachableStatusOptions} size="sm" fullWidth /></CardField>
-      {reason && (
-        <CardField label="Why pending">
-          <WhyChip $tone={reason.tone}>
-            {reason.tone === 'destructive' ? <AlertCircle /> : reason.tone === 'success' ? <CheckCircle2 /> : <Clock />}
-            {reason.label}
-          </WhyChip>
-        </CardField>
-      )}
+      <CardField label="Due"><DueCellContent due={dueDate} done={cycle.status === 'filed'} /></CardField>
+      <CardField label="Documents">
+        {(() => {
+          const dc = DOC_CHIP[docState];
+          return (
+            <WhyChip
+              as={Link}
+              to={`/documents?client=${cycle.client_id}`}
+              $tone={dc.tone}
+              style={{ textDecoration: 'none', cursor: 'pointer' }}
+            >
+              <dc.Icon />{dc.label}
+            </WhyChip>
+          );
+        })()}
+      </CardField>
+      <CardField label="Filing" grow>
+        {cycle.status === 'filed' || ready ? (
+          <Select value={cycle.status} onChange={onStatusChange} options={selectOptions} size="sm" fullWidth disabled={cycle.status === 'filed'} />
+        ) : (
+          <WhyChip $tone="warning"><Clock />Awaiting documents</WhyChip>
+        )}
+      </CardField>
+      <CardField label="Govt portal">
+        <PortalSyncCell
+          state={portalState}
+          message={cycle.last_sync_error}
+          lastSyncedAt={cycle.last_synced_at}
+          onSync={cycle.status !== 'filed' ? onSync : undefined}
+          syncing={syncing}
+        />
+      </CardField>
       {cycle.reminder_count > 0 && (
         <CardField label="Reminders">{cycle.reminder_count}× sent{cycle.reminder_count >= 2 ? ' ⚠️' : ''}</CardField>
       )}
       <CardActions>
-        {cycle.status !== 'filed' && (
+        {ready && cycle.status !== 'filed' && (
           <ActionBtn $tone="primary" onClick={advanceBlocked ? undefined : () => onStatusChange(nextStatus)}
             aria-label="Advance filing status" style={advanceBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
             {advanceBlocked ? <Lock /> : <CheckCircle2 />}
@@ -1823,21 +1978,9 @@ function GSTCycleRow({
             <MessageSquare />
           </ActionBtn>
         )}
-        <ActionBtn $tone="primary" onClick={onUploadDoc} aria-label="Upload document"><Upload /></ActionBtn>
         {['data_verified', 'filing_in_progress'].includes(cycle.status) && (
-          <ActionBtn $tone="warning" onClick={portalBlocked ? undefined : onOpenPortal}
-            aria-label="Open GST portal" style={portalBlocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}>
+          <ActionBtn $tone="warning" onClick={onOpenPortal} aria-label="Open GST portal">
             <ExternalLink />
-          </ActionBtn>
-        )}
-        {cycle.status !== 'filed' && (
-          <ActionBtn
-            $tone={cycle.last_sync_status === 'error' || cycle.last_sync_status === 'not_configured' ? 'destructive' : 'primary'}
-            onClick={onSync}
-            disabled={syncing}
-            aria-label="Sync GST filing status"
-          >
-            {syncing ? <Loader2 /> : <RefreshCw />}
           </ActionBtn>
         )}
         {cycle.status === 'filed' && <DoneIndicator><CheckCircle2 />Done</DoneIndicator>}
@@ -1867,6 +2010,14 @@ function ComplianceFilingHub({
     queryFn: () => api.get(`/compliance/events?kinds=${config.kinds}`),
   });
 
+  // Same query (and cache entry) the Documents page uses — the doc chip is
+  // computed from the identical rows, so the two pages cannot disagree.
+  const { data: checklist = [] } = useQuery<DocumentChecklistItem[]>({
+    queryKey: ['document-checklist-all'],
+    queryFn: () => api.get('/document-checklist'),
+  });
+  const docStates = useMemo(() => docStatesByClient(checklist, config.services), [checklist, config.services]);
+
   const filtered = useMemo(() => events.filter(e => {
     if (search && !e.client_name?.toLowerCase().includes(search.toLowerCase()) && !e.title.toLowerCase().includes(search.toLowerCase())) return false;
     if (statusFilter !== 'all' && normalizeStatus(e.status) !== statusFilter) return false;
@@ -1879,6 +2030,20 @@ function ComplianceFilingHub({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['compliance-events-filing', filingType] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+    },
+  });
+
+  const syncEvent = useMutation({
+    mutationFn: (id: string) => api.post<ComplianceEvent>(`/compliance/events/${id}/sync`),
+    onSuccess: (data) => {
+      queryClient.invalidateQueries({ queryKey: ['compliance-events-filing', filingType] });
+      queryClient.invalidateQueries({ queryKey: ['compliance-events'] });
+      const s = (data.govt_sync_status || '').toUpperCase();
+      if (s === 'ERROR' || s === 'NOT_CONFIGURED') {
+        toast.error(`Couldn't sync ${data.client_name || 'client'} with the portal`, { description: data.govt_sync_message || undefined });
+      } else {
+        toast.success(`${data.client_name || 'Client'} — portal says ${s === 'FILED' ? 'filed' : 'pending'}.`);
+      }
     },
   });
 
@@ -1940,8 +2105,10 @@ function ComplianceFilingHub({
             <Checkbox checked={allSelected} onChange={toggleAll} size="sm" aria-label="Select all" />
             <div>Client</div>
             <div>Filing</div>
-            <div>Due Date</div>
+            <div>Due</div>
+            <div>Documents</div>
             <div>Filing Status</div>
+            <div>Govt Portal</div>
             <div>Actions</div>
           </TableHeader>
           {isLoading ? (
@@ -1965,9 +2132,12 @@ function ComplianceFilingHub({
                 <ComplianceRow
                   key={event.id}
                   event={event}
+                  docState={docStates.get(event.client_id) ?? 'none'}
                   selected={selected.has(event.id)}
                   onToggle={() => toggleOne(event.id)}
                   onStatusChange={status => updateEvent.mutate({ id: event.id, status })}
+                  onSync={() => syncEvent.mutate(event.id)}
+                  syncing={syncEvent.isPending && syncEvent.variables === event.id}
                   portalUrl={portalUrl}
                   portalLabel={config.portalLabel}
                 />
@@ -2012,15 +2182,60 @@ function ComplianceFilingHub({
 /* ── Compliance Row ─────────────────────────────────────────────────── */
 
 function ComplianceRow({
-  event, selected, onToggle, onStatusChange, portalUrl, portalLabel,
+  event, docState, selected, onToggle, onStatusChange, onSync, syncing, portalUrl, portalLabel,
 }: {
-  event: ComplianceEvent; selected: boolean; onToggle: () => void;
-  onStatusChange: (s: string) => void; portalUrl: string; portalLabel: string;
+  event: ComplianceEvent; docState: DocState; selected: boolean; onToggle: () => void;
+  onStatusChange: (s: string) => void; onSync: () => void; syncing: boolean;
+  portalUrl: string; portalLabel: string;
 }) {
   const displayStatus = normalizeStatus(event.status);
-  // Local-midnight day diff (not raw Date compare) so a deadline due *today*
-  // doesn't read as overdue all morning in IST.
-  const isOverdue = daysOverdue(event.due_date) > 0 && event.status !== 'filed';
+
+  // Same two gates as GST: documents (owned by the Documents page) open the
+  // filing pipeline; the govt portal owns "filed" unless its sync failed.
+  const ready = docsReady(docState);
+  const portalState = eventPortalState(event);
+  const manualAllowed = portalManualAllowed(portalState);
+  const statusOptions = pipelineOptions(displayStatus, manualAllowed);
+  const advanceLocked = !manualAllowed && NEXT_STATUS[displayStatus] === 'filed';
+
+  const statusCell = (fullWidth: boolean) =>
+    displayStatus === 'filed' || ready ? (
+      <Select
+        value={displayStatus}
+        onChange={onStatusChange}
+        options={statusOptions}
+        size="sm" fullWidth={fullWidth}
+        disabled={displayStatus === 'filed'}
+      />
+    ) : (
+      <Tooltip content={AWAITING_DOCS_HINT}>
+        <WhyChip $tone="warning"><Clock />Awaiting documents</WhyChip>
+      </Tooltip>
+    );
+
+  const docChip = (
+    <Tooltip content="Document status is managed on the Documents page — click to open this client's documents.">
+      <WhyChip
+        as={Link}
+        to={`/documents?client=${event.client_id}`}
+        $tone={DOC_CHIP[docState].tone}
+        style={{ textDecoration: 'none', cursor: 'pointer' }}
+      >
+        {(() => { const I = DOC_CHIP[docState].Icon; return <I />; })()}
+        {DOC_CHIP[docState].label}
+      </WhyChip>
+    </Tooltip>
+  );
+
+  const portalCell = (
+    <PortalSyncCell
+      state={portalState}
+      message={event.govt_sync_message}
+      lastSyncedAt={event.last_synced_at}
+      onSync={displayStatus !== 'filed' ? onSync : undefined}
+      syncing={syncing}
+    />
+  );
 
   return (
     <>
@@ -2039,26 +2254,33 @@ function ComplianceRow({
       <div style={{ minWidth: 0, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {event.title}
       </div>
-      <div>
-        {/* single flex child so the cell aligns identically to the GST table's cells */}
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
-          <DueDate $overdue={isOverdue}>{event.due_date}</DueDate>
-          {isOverdue && <span style={{ fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600 }}>OVERDUE</span>}
-        </span>
+      {/* Due date + relative hint */}
+      <div style={{ minWidth: 0 }}>
+        <DueCellContent due={parseISO(event.due_date)} done={displayStatus === 'filed'} />
       </div>
-      <div>
-        <Select
-          value={displayStatus}
-          onChange={onStatusChange}
-          options={STATUS_OPTIONS}
-          size="sm" fullWidth={false}
-        />
+      {/* Documents — read-only chip from the Documents page's checklist */}
+      <div style={{ minWidth: 0 }}>{docChip}</div>
+      {/* Filing pipeline — awaiting docs until the checklist is complete */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+        {statusCell(false)}
+        {ready && advanceLocked && (
+          <Tooltip content={MANUAL_LOCK_HINT}>
+            <Lock style={{ width: 11, height: 11, color: 'var(--ledgr-warning)', cursor: 'help' }} />
+          </Tooltip>
+        )}
       </div>
+      {/* Govt portal — sync badge + on-demand message + sync-now */}
+      <div style={{ minWidth: 0 }}>{portalCell}</div>
       <ActionsCell>
-        {displayStatus !== 'filed' && (
-          <Tooltip content={`→ ${STATUS_CONFIG[NEXT_STATUS[displayStatus]]?.label}`}>
-            <ActionBtn $tone="primary" onClick={() => onStatusChange(NEXT_STATUS[displayStatus])}>
-              <CheckCircle2 />
+        {ready && displayStatus !== 'filed' && (
+          <Tooltip content={advanceLocked ? `🔒 ${MANUAL_LOCK_HINT}` : `→ ${STATUS_CONFIG[NEXT_STATUS[displayStatus]]?.label}`}>
+            <ActionBtn
+              $tone="primary"
+              onClick={advanceLocked ? undefined : () => onStatusChange(NEXT_STATUS[displayStatus])}
+              aria-label={advanceLocked ? 'Advance blocked — portal sync owns "filed"' : 'Advance filing status'}
+              style={advanceLocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+            >
+              {advanceLocked ? <Lock /> : <CheckCircle2 />}
             </ActionBtn>
           </Tooltip>
         )}
@@ -2088,17 +2310,24 @@ function ComplianceRow({
       })()}
       title={event.title}
       subtitle={event.client_name}
-      trailing={isOverdue ? <Badge tone="destructive" size="sm">Overdue</Badge> : undefined}
+      trailing={daysOverdue(event.due_date) > 0 && event.status !== 'filed'
+        ? <Badge tone="destructive" size="sm">Overdue</Badge> : undefined}
     >
       <CardField label="Due">
-        <DueDate $overdue={isOverdue}>{event.due_date}</DueDate>
-        {isOverdue && <span style={{ fontSize: 10, color: 'var(--ledgr-destructive)', fontWeight: 600, marginLeft: 4 }}>ago</span>}
+        <DueCellContent due={parseISO(event.due_date)} done={displayStatus === 'filed'} />
       </CardField>
-      <CardField label="Status" grow><Select value={displayStatus} onChange={onStatusChange} options={STATUS_OPTIONS} size="sm" fullWidth /></CardField>
+      <CardField label="Documents">{docChip}</CardField>
+      <CardField label="Status" grow>{statusCell(true)}</CardField>
+      <CardField label="Govt portal">{portalCell}</CardField>
       <CardActions>
-        {displayStatus !== 'filed' && (
-          <ActionBtn $tone="primary" onClick={() => onStatusChange(NEXT_STATUS[displayStatus])} aria-label="Advance status">
-            <CheckCircle2 />
+        {ready && displayStatus !== 'filed' && (
+          <ActionBtn
+            $tone="primary"
+            onClick={advanceLocked ? undefined : () => onStatusChange(NEXT_STATUS[displayStatus])}
+            aria-label="Advance status"
+            style={advanceLocked ? { opacity: 0.4, cursor: 'not-allowed' } : undefined}
+          >
+            {advanceLocked ? <Lock /> : <CheckCircle2 />}
           </ActionBtn>
         )}
         {['data_verified', 'filing_in_progress'].includes(displayStatus) && (
@@ -2111,110 +2340,6 @@ function ComplianceRow({
       </CardActions>
     </CollapsibleMobileCard>
     </>
-  );
-}
-
-/* ── Doc Upload Dialog ──────────────────────────────────────────────── */
-
-function DocUploadDialog({
-  cycle, onClose, onUploaded,
-}: {
-  cycle: GSTFilingCycle | null;
-  onClose: () => void;
-  onUploaded: () => void;
-}) {
-  const [file, setFile] = useState<File | null>(null);
-  const [docClass, setDocClass] = useState('gst_document');
-  const [notes, setNotes] = useState('');
-  const [done, setDone] = useState(false);
-
-  const upload = useMutation({
-    mutationFn: async () => {
-      if (!file || !cycle) throw new Error('No file');
-      const fd = new FormData();
-      fd.append('file', file);
-      fd.append('client_id', cycle.client_id);
-      fd.append('doc_class', docClass);
-      const doc = await api.upload<{ id: string }>('/documents', fd);
-      await api.post(`/gst-filing/${cycle.id}/link-document`, {
-        document_id: doc.id,
-        is_relevant: true,
-        notes: notes || null,
-      });
-      return doc;
-    },
-    onSuccess: () => {
-      setDone(true);
-      onUploaded(); // invalidate queries in parent; dialog stays open for "Upload Another" / "Close" UX
-    },
-  });
-
-  if (!cycle) return null;
-
-  return (
-    <Dialog open={!!cycle} onOpenChange={onClose} title={<Stack direction="row" align="center" gap={2}><Upload style={{ width: 18, height: 18 }} />Upload Document — {cycle.client_name}</Stack>} size="sm">
-      {done ? (
-        <Stack gap={4}>
-          <SuccessBanner>
-            <CheckCircle2 />
-            <strong>Document uploaded and linked to this cycle.</strong>
-          </SuccessBanner>
-          <Stack direction="row" justify="end" gap={2}>
-            <Button variant="outline" onClick={onClose}>Close</Button>
-            <Button onClick={() => { setFile(null); setDone(false); }}>Upload Another</Button>
-          </Stack>
-        </Stack>
-      ) : (
-        <Stack gap={4}>
-          <p style={{ margin: 0, fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>
-            Uploading for <strong>{cycle.client_name}</strong> · Period: {cycle.period}
-          </p>
-          <Stack gap={1}>
-            <Label>File</Label>
-            <input
-              type="file"
-              accept=".pdf,.jpg,.jpeg,.png,.xlsx,.xls,.csv,.docx"
-              onChange={e => setFile(e.target.files?.[0] ?? null)}
-              style={{ fontSize: 13 }}
-            />
-          </Stack>
-          <Stack gap={1}>
-            <Label>Document Type</Label>
-            <Select
-              value={docClass}
-              onChange={setDocClass}
-              options={[
-                { value: 'gst_document', label: 'GST Document' },
-                { value: 'invoice', label: 'Sales Invoice' },
-                { value: 'purchase_bill', label: 'Purchase Bill' },
-                { value: 'bank_statement', label: 'Bank Statement' },
-                { value: 'other', label: 'Other' },
-              ]}
-            />
-          </Stack>
-          <Stack gap={1}>
-            <Label>Notes (optional)</Label>
-            <Input value={notes} onChange={e => setNotes(e.target.value)} placeholder="e.g. Sales register for April 2026" />
-          </Stack>
-          {upload.isError && (
-            <p style={{ margin: 0, fontSize: 12, color: 'var(--ledgr-destructive)' }}>
-              Upload failed. Please try again.
-            </p>
-          )}
-          <Stack direction="row" justify="end" gap={2}>
-            <Button variant="outline" onClick={onClose}>Cancel</Button>
-            <Button
-              loading={upload.isPending}
-              startIcon={upload.isPending ? undefined : <Upload style={{ width: 14, height: 14 }} />}
-              onClick={() => upload.mutate()}
-              disabled={!file || upload.isPending}
-            >
-              Upload & Link
-            </Button>
-          </Stack>
-        </Stack>
-      )}
-    </Dialog>
   );
 }
 

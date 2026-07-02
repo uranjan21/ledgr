@@ -207,6 +207,14 @@ async def update_checklist_item(
 
     item.updated_at = datetime.now(timezone.utc)
     session.add(item)
+
+    # The checklist owns document status — mirror readiness onto the client's
+    # open GST filing cycles so the Filing Hub can never drift from this page.
+    if body.status is not None:
+        from app.services.checklist_sync import sync_gst_cycles_for_client
+        await session.flush()
+        await sync_gst_cycles_for_client(session, firm_id, item.client_id)
+
     await session.commit()
     await session.refresh(item)
 
@@ -280,7 +288,12 @@ async def delete_checklist_item(
     item = await session.get(DocumentChecklist, item_id)
     if not item or item.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Checklist item not found")
+    client_id = item.client_id
     await session.delete(item)
+    # Removing an item changes checklist completeness → re-derive cycle readiness.
+    from app.services.checklist_sync import sync_gst_cycles_for_client
+    await session.flush()
+    await sync_gst_cycles_for_client(session, firm_id, client_id)
     await session.commit()
 
 

@@ -13,13 +13,14 @@
  * documents" workspace.
  */
 import { useMemo, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components';
 import { Badge, Button, Card, Dialog, EmptyState, HeaderActionPortal, Input, Select, Skeleton, Stack, toast } from '@ledgr/ui';
 import {
   Search, CheckCircle2, Clock, Bell, Ban, Send, ChevronDown, ChevronRight, Info,
   BarChart2, ShieldCheck, FileText, Building2, Receipt, ClipboardList, Upload, Eye,
-  Trash2, Sparkles, Loader2,
+  Trash2, Sparkles, Loader2, FileCheck,
 } from 'lucide-react';
 import { api } from '@/api/client';
 import type { DocumentChecklistItem, Client, Document as Doc } from '@/types';
@@ -40,6 +41,9 @@ const SERVICE_META: Record<string, { label: string; Icon: React.ElementType; hue
   audit: { label: 'Tax Audit',         Icon: Receipt,     hue: '#ef4444' },
 };
 const SERVICE_ORDER = ['gst', 'tds', 'itr', 'roc', 'audit'];
+
+/** Which Filing Hub tab handles each document service (audit lives under ITR/Tax). */
+const SERVICE_FILING_TAB: Record<string, string> = { gst: 'gst', tds: 'tds', itr: 'itr', roc: 'roc', audit: 'itr' };
 
 const STATUS = {
   pending:        { label: 'Pending',  Icon: Clock,        color: '#d97706' },
@@ -115,6 +119,18 @@ function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId }: {
           </div>
           <Badge tone={pend.length === 0 ? 'success' : 'warning'} size="sm">{received}/{items.length}</Badge>
         </div>
+        {/* Docs complete → hand over to the Filing Hub (status is managed there). */}
+        {pct === 100 && items.length > 0 && (
+          <MiniBtn
+            as={Link}
+            to={`/filing?tab=${SERVICE_FILING_TAB[serviceType] ?? 'gst'}`}
+            $tone="info"
+            style={{ textDecoration: 'none' }}
+            onClick={e => e.stopPropagation()}
+          >
+            <FileCheck /> File now
+          </MiniBtn>
+        )}
         {pend.length > 0 && open && (
           <MiniBtn $tone="info" type="button" onClick={e => { e.stopPropagation(); onRemind(pend.map(i => i.id)); }}><Bell /> Remind ({pend.length})</MiniBtn>
         )}
@@ -220,8 +236,11 @@ function FileDetailDialog({ doc, onClose, onExtract, onSaveFields, onDelete, ext
 /* ── Main ─────────────────────────────────────────────────────────────── */
 export function DocumentWorkspace() {
   const qc = useQueryClient();
+  // Deep-link support: /documents?client=<id> (e.g. from a Filing Hub doc chip)
+  // preselects that client's workspace.
+  const [params] = useSearchParams();
   const [search, setSearch] = useState('');
-  const [selectedClientId, setSelectedClientId] = useState<string | null>(null);
+  const [selectedClientId, setSelectedClientId] = useState<string | null>(params.get('client'));
   const [busyChecklistId, setBusyChecklistId] = useState<string | null>(null);
   const [openDoc, setOpenDoc] = useState<Doc | null>(null);
   const [analyzingId, setAnalyzingId] = useState<string | null>(null);
@@ -378,6 +397,12 @@ export function DocumentWorkspace() {
                   DocumentsPage's PageHeader instead of living in this inline panel. */}
               <HeaderActionPortal>
                 <Stack direction="row" gap={2}>
+                  {/* Everything collected → the next step lives on the Filing page. */}
+                  {selChecklist.length > 0 && pend.length === 0 && (
+                    <Button as={Link} to="/filing" size="sm" variant="outline" startIcon={<FileCheck />}>
+                      Go to Filing
+                    </Button>
+                  )}
                   {pend.length > 0 && (
                     <Button size="sm" variant="outline" startIcon={<Send />} onClick={() => setRemindIds(pend.map(i => i.id))}>Remind pending</Button>
                   )}
