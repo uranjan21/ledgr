@@ -642,7 +642,7 @@ const TableShell = styled.div`
   background: ${({ theme }) => theme.color.card};
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.lg};
-  overflow: hidden;
+  overflow: clip;
 `;
 
 const TableScroll = styled.div`
@@ -684,6 +684,9 @@ const TableHeader = styled.div<{ $cols: string; $minWidth: string }>`
   text-transform: uppercase;
   color: ${({ theme }) => theme.color.mutedForeground};
   min-width: ${({ $minWidth }) => $minWidth};
+  position: sticky;
+  top: 0;
+  z-index: 1;
 
   ${cellReset}
   ${hideBelowSm}

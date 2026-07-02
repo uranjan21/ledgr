@@ -5,26 +5,29 @@
  * Right : the selected entity's detail — a header with stat pills + grouped,
  *         collapsible sections of rows.
  *
- * Extracted from the Documents Collection Tracker so Billing (By Client) and the
- * WhatsApp Hub share the exact same layout language. These are presentational
- * styled primitives only — each page wires its own data + actions.
+ * Scroll model (page-native): MDShell has no fixed height. The app's main
+ * content area (Layout's overflow-y: auto container) is the scroll root. MDLeft
+ * is sticky so the client navigator stays in view as you scroll through the
+ * right panel's content; MDList has its own internal scroll so 1000+ clients
+ * are accessible without an enormous left column. MDRight grows to its natural
+ * height — the page scrolls through detail rows. MDRightHeader is sticky so
+ * the client name / stat pills stay anchored above the detail content.
  */
 import styled from 'styled-components';
 
 /* ── Shell ────────────────────────────────────────────────────────────── */
 export const MDShell = styled.div`
   display: flex;
-  height: calc(100vh - 230px);
-  min-height: 520px;
+  align-items: flex-start;
   border: 1px solid ${({ theme }) => theme.color.border};
   border-radius: ${({ theme }) => theme.radii.xl};
-  overflow: hidden;
+  overflow: visible;
   box-shadow: ${({ theme }) => theme.shadow.sm};
   background: ${({ theme }) => theme.color.card};
 
   @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
     flex-direction: column;
-    height: auto;
+    align-items: stretch;
   }
 `;
 
@@ -36,11 +39,21 @@ export const MDLeft = styled.div`
   flex-direction: column;
   border-right: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.muted + '30'};
+  border-radius: ${({ theme }) => theme.radii.xl} 0 0 ${({ theme }) => theme.radii.xl};
+
+  /* Sticky: stays in view while the right panel scrolls. Own overflow:hidden
+     lets MDList scroll internally for large client lists. */
+  position: sticky;
+  top: 0;
+  max-height: 100vh;
+  overflow: hidden;
 
   @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    position: relative;
     width: 100%;
     border-right: none;
     border-bottom: 1px solid ${({ theme }) => theme.color.border};
+    border-radius: ${({ theme }) => theme.radii.xl} ${({ theme }) => theme.radii.xl} 0 0;
     max-height: 260px;
   }
 `;
@@ -125,18 +138,30 @@ export const MDBulkBar = styled.div`
 
 /* ── Right: detail ── */
 export const MDRight = styled.div`
-  flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  /* overflow: clip clips border-radius corners without creating a scroll container,
+     so position:sticky on MDRightHeader works relative to the page scroll root. */
+  overflow: clip;
+  border-radius: 0 ${({ theme }) => theme.radii.xl} ${({ theme }) => theme.radii.xl} 0;
+
+  @media (max-width: ${({ theme }) => theme.breakpoint.sm}) {
+    border-radius: 0 0 ${({ theme }) => theme.radii.xl} ${({ theme }) => theme.radii.xl};
+  }
 `;
 export const MDRightHeader = styled.div`
   padding: ${({ theme }) => `${theme.spacing[4]} ${theme.spacing[5]}`};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.card};
   flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  z-index: 2;
 
   @media (max-width: 639px) {
     padding: ${({ theme }) => theme.spacing[3]};
-    /* Force title+actions stack to wrap vertically on narrow screens so
-       long client names never squash the action buttons off screen. */
     & > * {
       flex-wrap: wrap !important;
       align-items: flex-start !important;
@@ -148,8 +173,6 @@ export const MDRightTitle = styled.h2`
   font-family: ${({ theme }) => theme.typography.fontFamily.serif};
   font-size: ${({ theme }) => theme.typography.fontSize.lg};
   font-weight: ${({ theme }) => theme.typography.fontWeight.bold};
-  /* Truncate to one line — prevents multi-line wrapping that pushes action
-     buttons off-screen on narrow viewports (e.g. "Ravi Constructions Pvt Ltd"). */
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -167,9 +190,10 @@ export const MDStatPill = styled.span<{ $tone?: 'success' | 'warning' | 'info' |
   & svg { width: 12px; height: 12px; }
 `;
 export const MDRightBody = styled.div`
-  flex: 1; overflow-y: auto;
   padding: ${({ theme }) => theme.spacing[4]};
-  display: flex; flex-direction: column; gap: ${({ theme }) => theme.spacing[3]};
+  display: flex;
+  flex-direction: column;
+  gap: ${({ theme }) => theme.spacing[3]};
 `;
 
 /* ── Grouped section ── */
@@ -207,14 +231,11 @@ export const MDItemRow = styled.div`
     padding: ${({ theme }) => theme.spacing[3]};
     align-items: flex-start;
 
-    /* The .grow block (filename + date) takes the full first line except the
-       leading icon, pushing all buttons to the next wrapped line. */
     & > .grow {
       flex: 1 0 calc(100% - 40px);
       max-width: calc(100% - 40px);
     }
 
-    /* Buttons / action elements after .grow wrap to a right-aligned row. */
     & > button,
     & > a,
     & > span[class] {
@@ -224,5 +245,5 @@ export const MDItemRow = styled.div`
 `;
 
 export const MDEmptyRight = styled.div`
-  display: flex; align-items: center; justify-content: center; height: 100%;
+  display: flex; align-items: center; justify-content: center; min-height: 320px;
 `;

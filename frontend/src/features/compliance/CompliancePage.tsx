@@ -458,8 +458,6 @@ const FormFull = styled.div`
 const DL_COLS = '28px 1fr 52px 80px 56px 36px';
 
 const DeadlineBody = styled.div`
-  flex: 1;
-  overflow-y: auto;
   display: flex;
   flex-direction: column;
 `;
@@ -471,9 +469,6 @@ const DeadlineTableHead = styled.div`
   padding: ${({ theme }) => `7px ${theme.spacing[4]}`};
   border-bottom: 1px solid ${({ theme }) => theme.color.border};
   background: ${({ theme }) => theme.color.muted + '40'};
-  position: sticky;
-  top: 0;
-  z-index: 1;
 `;
 
 const DeadlineTH = styled.span`
