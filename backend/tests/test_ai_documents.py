@@ -74,10 +74,11 @@ async def test_analyze_documents_foreign_document_404(auth_client, session_facto
     assert res.status_code == 404
 
 
-async def test_analyze_documents_no_api_key_raises(auth_client, ai_doc):
-    """With no ANTHROPIC_API_KEY configured, the Claude call raises RuntimeError,
-    uncaught by this router — it must fail rather than silently fabricate a report."""
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-        await auth_client.post("/api/ai/analyze-documents", json={
-            "document_ids": [str(ai_doc)], "purpose": "File GSTR-3B for June",
-        })
+async def test_analyze_documents_no_api_key_503(auth_client, ai_doc):
+    """With no ANTHROPIC_API_KEY configured the route must degrade to a clear 503
+    rather than a 500 — and must never silently fabricate a report."""
+    res = await auth_client.post("/api/ai/analyze-documents", json={
+        "document_ids": [str(ai_doc)], "purpose": "File GSTR-3B for June",
+    })
+    assert res.status_code == 503
+    assert "AI not configured" in res.json()["detail"]

@@ -28,7 +28,12 @@ const HiddenInput = styled.input`
   margin: 0;
   opacity: 0;
   cursor: inherit;
-  &:focus-visible + span { box-shadow: 0 0 0 3px ${({ theme }) => theme.color.ring + '40'}; }
+  /* Matches the shared focusRing spec (2px solid ring, 2px offset). Applied to
+     the sibling Track because the real input is visually hidden. */
+  &:focus-visible + span {
+    outline: 2px solid ${({ theme }) => theme.color.ring};
+    outline-offset: 2px;
+  }
 `;
 
 const Track = styled.span<{ $checked: boolean; $size: 'sm' | 'md' | 'lg' }>`

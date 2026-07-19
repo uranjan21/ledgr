@@ -2,13 +2,18 @@ import uuid
 from datetime import date, datetime, timezone
 from typing import Any
 
-from sqlalchemy import Column, JSON
+from sqlalchemy import Column, JSON, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlmodel import Field, SQLModel
 
 
 class Invoice(SQLModel, table=True):
     __tablename__ = "invoices"
+    # Accounting integrity: an invoice number is unique within a firm. The
+    # SELECT guard in api/invoices.py is check-then-insert and races under
+    # concurrent creates — this is the real constraint. Existing databases get
+    # it via the index step in main.py::_run_migrations().
+    __table_args__ = (UniqueConstraint("firm_id", "number", name="uq_invoices_firm_number"),)
 
     id: uuid.UUID = Field(default_factory=uuid.uuid4, primary_key=True)
     firm_id: uuid.UUID = Field(foreign_key="firms.id", index=True)

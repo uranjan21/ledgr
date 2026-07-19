@@ -35,3 +35,16 @@ services:
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
+      # Fernet key for per-firm WhatsApp secrets at rest. MUST be set explicitly:
+      # if left blank the app derives a key from JWT_SECRET, so the next
+      # JWT_SECRET rotation would make every stored WhatsApp credential
+      # permanently undecryptable. Generate once, then never change it:
+      #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      - key: WHATSAPP_ENC_KEY
+        sync: false
+      # The in-process APScheduler must run in EXACTLY ONE process. Safe at the
+      # single instance this file provisions; if you ever scale instances > 1,
+      # set this to false here and run one dedicated scheduler worker, or the
+      # daily jobs fire once per instance (double client reminders).
+      - key: RUN_SCHEDULER
+        value: "true"

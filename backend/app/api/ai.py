@@ -164,7 +164,10 @@ async def get_backlog_plan(
     await ai_limit.check("backlog", user.id, firm_id, session)
 
     from app.ai.backlog_planner import plan_backlog
-    plan, tokens = await plan_backlog(firm_id, session)
+    try:
+        plan, tokens = await plan_backlog(firm_id, session)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=f"AI not configured: {exc}")
 
     interaction = AIInteraction(
         firm_id=firm_id, user_id=user.id, kind="chat",
@@ -187,7 +190,10 @@ async def draft_reminder(
     await ai_limit.check("reminder", user.id, firm_id, session)
 
     from app.ai.reminder_drafter import draft_client_reminder
-    draft, tokens = await draft_client_reminder(body.client_id, body.context, session, firm_id)
+    try:
+        draft, tokens = await draft_client_reminder(body.client_id, body.context, session, firm_id)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=f"AI not configured: {exc}")
 
     interaction = AIInteraction(
         firm_id=firm_id, user_id=user.id, kind="chat",
@@ -291,7 +297,10 @@ Question: {body.question}
 Answer concisely and accurately. If the information is not available in the extracted data, say so.
 DISCLAIMER: This is AI-extracted information. Always verify against the original document."""
 
-    response_text, tokens = await call_claude(prompt, model=settings.ANTHROPIC_SMALL_MODEL)
+    try:
+        response_text, tokens = await call_claude(prompt, model=settings.ANTHROPIC_SMALL_MODEL)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=f"AI not configured: {exc}")
 
     interaction = AIInteraction(
         firm_id=firm_id, user_id=user.id, kind="qa",

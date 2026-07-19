@@ -1,4 +1,5 @@
 from uuid import UUID
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -297,3 +298,27 @@ async def upsert_compliance_profile(
     await session.commit()
     await session.refresh(cp)
     return ComplianceProfileRead(**cp.model_dump())
+
+
+@router.delete("/{client_id}", status_code=204)
+async def delete_client(
+    client_id: UUID,
+    session: AsyncSession = Depends(get_session),
+    firm_id: UUID = Depends(get_firm_id),
+    owner: User = Depends(require_owner),
+):
+    """Soft delete (archive) a client."""
+    client = await session.get(Client, client_id)
+    if not client or client.firm_id != firm_id:
+        raise HTTPException(status_code=404, detail="Client not found")
+
+    client.is_archived = True
+    client.deleted_at = datetime.now(timezone.utc)
+    session.add(client)
+    
+    session.add(TimelineEntry(
+        firm_id=firm_id, client_id=client.id, entry_type="system",
+        summary=f"Client '{client.name}' was soft-deleted by {owner.name}",
+    ))
+
+    await session.commit()

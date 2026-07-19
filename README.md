@@ -28,7 +28,7 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 | Layer | Technology |
 | --- | --- |
 | **Frontend** | React 18 + TypeScript + Vite |
-| **UI** | Tailwind CSS v4 + shadcn/ui + Fraunces/Archivo fonts |
+| **UI** | styled-components + the in-repo `@ledgr/ui` design system (`packages/ledgr-ui`) + Fraunces/Archivo fonts. No Tailwind, no shadcn. |
 | **State** | TanStack Query + Zustand |
 | **Backend** | Python 3.11 + FastAPI |
 | **ORM** | SQLModel (SQLAlchemy + Pydantic) |
@@ -43,7 +43,7 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 
 ## Features
 
-### 8 Core Modules
+### Core Modules
 
 | Module | What it does |
 | --- | --- |
@@ -55,6 +55,8 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 | **WhatsApp** | Inbound documents land "to review" (accept/reject with auto-reply); By-client + global views; per-firm Cloud API connection set up self-serve in Settings |
 | **Billing** | Invoice create / edit / delete, formatted digital receipt (PDF-ready), By-Client collections tracker, WhatsApp send + UPI link, payment tracking |
 | **Admin** | Team management (add/edit/delete members, assign roles), employee profiles, payment tracker |
+| **Reports** | Cross-module views over compliance, clients, tasks and invoices. Frontend-only — it aggregates the existing endpoints, there is no `reports` router |
+| **Credential Manager** | Per-client government-portal logins, encrypted at rest with Fernet (`client_credentials` router + `core/crypto.py`) |
 | **AI Assistant** | Role-aware chat with tool-calling, markdown rendering, Indian CA law knowledge, resizable panel |
 
 ### 5 AI Agents
@@ -108,35 +110,51 @@ Ledgr is a practice management platform built exclusively for Chartered Accounta
 
 ### 1. Backend
 
+> Fastest path: `./run.sh` from the repo root does all of the below (both servers,
+> venv, optional seed). The manual steps are here for when you need them.
+
 ```bash
 cd backend
-pip3 install -r requirements.txt
-cp ../.env.example .env           # fill in ANTHROPIC_API_KEY and JWT_SECRET
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+# Create backend/.env with at least JWT_SECRET and ANTHROPIC_API_KEY.
+# See .env.production.example for the full list of supported settings.
 python3 -m uvicorn app.main:app --reload --port 8000
 ```
 
-SQLite database is auto-created at `backend/ledgr.db` on first startup.
+SQLite database is auto-created at `backend/cadesk.db` on first startup
+(the filename still carries the old CA-Desk name — see Naming in `CLAUDE.md`).
 
-**Seed demo data** (8 clients, tasks, compliance events, invoices):
+**Seed demo data** (8 clients, tasks, compliance events, invoices). The endpoint
+requires the `SEED_TOKEN` from your `backend/.env` and is disabled in production:
 
 ```bash
-curl -X POST http://localhost:8000/api/seed
+curl -X POST http://localhost:8000/api/seed -H "X-Seed-Token: $SEED_TOKEN"
 ```
 
 ### 2. Frontend
 
+This is an npm-workspaces monorepo, and the frontend imports `@ledgr/ui` via its
+**built** `dist/` — build the package first or the dev server won't resolve it:
+
 ```bash
-cd frontend
-npm install
-npm run dev                        # → http://localhost:5173
+npm install          # from the repo root
+npm run build:ui     # build @ledgr/ui
+npm run dev:frontend # → http://localhost:5173
 ```
+
+The Vite dev proxy hardcodes `/api → http://localhost:8000`, so the backend must
+run on port 8000 specifically.
 
 ### Demo Credentials
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Owner (CA Rajesh Sharma) | `demo@ledgr.in` | `Demo@1234` |
-| Staff (Priya Mehta) | `priya@ledgr.in` | `Staff@1234` |
+| Owner (CA Rajesh Sharma) | `demo@ledgr.in` | `demo1234` |
+| Staff (Priya Mehta) | `priya@ledgr.in` | `staff1234` |
+| Maintainer (Amit Verma) | `amit@ledgr.in` | `amit1234` |
+
+> Source of truth is `backend/app/seed/demo_data.py` — if these ever disagree, the seed file wins.
 
 ---
 
@@ -145,7 +163,7 @@ npm run dev                        # → http://localhost:5173
 ```text
 ledgr/
 ├── .github/workflows/         # CI/CD pipelines
-│   ├── ci.yml                 # TypeScript check + Python import validation
+│   ├── ci.yml                 # Frontend typecheck/tests/build + backend ruff/pytest
 │   ├── deploy-frontend.yml    # Auto-deploy to Vercel on main push
 │   └── deploy-backend.yml     # Trigger Render redeploy on main push
 │
@@ -182,9 +200,9 @@ ledgr/
 │       │   ├── database.py    # Async SQLAlchemy engine + auto create_all
 │       │   ├── security.py    # PyJWT + passlib/bcrypt
 │       │   └── deps.py        # Auth + firm_id scoping + role guards
-│       ├── models/            # 15 SQLModel tables
+│       ├── models/            # 30 SQLModel tables
 │       ├── schemas/           # Pydantic request/response schemas
-│       ├── api/               # 17 FastAPI routers
+│       ├── api/               # 27 FastAPI routers
 │       ├── ai/                # 7 AI agent files
 │       ├── services/          # Deadline engine (13 Indian compliance return types)
 │       ├── jobs/              # APScheduler nightly refresh
@@ -192,7 +210,9 @@ ledgr/
 │
 ├── render.yaml                # Render service definition
 ├── DEPLOY.md                  # Step-by-step deployment guide
-├── PLAN.md                    # Feature tracking (47 tasks, 44 complete)
+├── Pending.md                 # Active backlog
+├── PROGRESS.md                # Session journal (see AGENTS.md)
+├── AUDIT.md                   # Open audit findings
 └── README.md                  # This file
 ```
 

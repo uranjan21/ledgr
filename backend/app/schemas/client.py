@@ -98,6 +98,7 @@ class ClientUpdate(BaseModel):
     gst_frequency: str | None = None
     billing_amount: float | None = None
     billing_frequency: str | None = None
+    is_archived: bool | None = None
 
 
 class ClientRead(BaseModel):

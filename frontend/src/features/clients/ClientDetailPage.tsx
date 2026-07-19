@@ -8,7 +8,7 @@ import styled from 'styled-components';
 import {
   Card,
   Badge, StatusBadge, Button, Input, Label, Select,
-  Dialog, Tooltip, EmptyState, Skeleton, Stack, HeaderActionPortal, } from '@ledgr/ui';
+  Dialog, Tooltip, EmptyState, Skeleton, Stack, HeaderActionPortal, toast, } from '@ledgr/ui';
 import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
 import { StatStrip } from '@/components/StatStrip';
 import {
@@ -302,10 +302,16 @@ export function ClientDetailPage() {
 
   const portalLink = `${window.location.origin}/portal/${client.id}`;
   const copyPortalLink = () => {
-    navigator.clipboard.writeText(portalLink).then(() => {
-      setPortalCopied(true);
-      setTimeout(() => setPortalCopied(false), 2000);
-    });
+    navigator.clipboard.writeText(portalLink).then(
+      () => {
+        setPortalCopied(true);
+        setTimeout(() => setPortalCopied(false), 2000);
+      },
+      // Clipboard writes reject in insecure contexts / when permission is denied.
+      () => toast.error('Could not copy the portal link', {
+        description: 'Copy it manually from the address shown.',
+      }),
+    );
   };
 
   const layoutGroups: SettingsGroup[] = [

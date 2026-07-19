@@ -142,13 +142,16 @@ async def ai_draft_message(
         raise HTTPException(status_code=404, detail="Client not found")
 
     from app.ai.message_drafter import draft_client_message
-    draft = await draft_client_message(
-        client_name=client.name,
-        client_email=client.email,
-        trigger=body.trigger,
-        channel=body.channel,
-        context=body.context,
-    )
+    try:
+        draft = await draft_client_message(
+            client_name=client.name,
+            client_email=client.email,
+            trigger=body.trigger,
+            channel=body.channel,
+            context=body.context,
+        )
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=f"AI not configured: {exc}")
 
     msg = ClientMessage(
         firm_id=firm_id,

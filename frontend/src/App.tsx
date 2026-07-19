@@ -6,7 +6,6 @@ import { useAuth } from '@/lib/auth';
 import { Layout } from '@/components/Layout';
 import { ErrorBoundary, Toaster, PageHeaderProvider } from '@ledgr/ui';
 import { Loader2 } from 'lucide-react';
-import { LoginPage } from '@/features/auth/LoginPage';
 import { api } from '@/api/client';
 
 /* Route-level code splitting — each page ships in its own chunk so the
@@ -29,6 +28,9 @@ const GuidePage        = lazy(() => named(import('@/features/guide/GuidePage'), 
 const AboutPage        = lazy(() => named(import('@/features/about/AboutPage'), 'AboutPage'));
 const FilingHubPage    = lazy(() => named(import('@/features/filing/FilingHubPage'), 'FilingHubPage'));
 const LandingPage      = lazy(() => named(import('@/features/landing/LandingPage'), 'LandingPage'));
+// Lazy like every other page: LoginPage is the sole importer of framer-motion,
+// so importing it eagerly pulled the whole animation lib into the initial bundle.
+const LoginPage        = lazy(() => named(import('@/features/auth/LoginPage'), 'LoginPage'));
 const ClientPortalPage = lazy(() => named(import('@/features/clients/ClientPortalPage'), 'ClientPortalPage'));
 const TasksPage        = lazy(() => named(import('@/features/tasks/TasksPage'), 'TasksPage'));
 const ReportsPage      = lazy(() => named(import('@/features/reports/ReportsPage'), 'ReportsPage'));
@@ -89,6 +91,43 @@ function AuthBootstrap() {
   return null;
 }
 
+/** How often an active session slides its token. Comfortably inside the
+ *  backend's JWT_EXPIRE_MINUTES (480) so a working user is never logged out
+ *  mid-task, while an abandoned tab's token still expires on schedule. */
+const REFRESH_INTERVAL_MS = 30 * 60 * 1000;
+
+/**
+ * Keeps an active session alive against the shortened (8h) token lifetime.
+ * Refreshes on an interval and when the user returns to the tab; a failure is
+ * ignored here because api/client.ts already handles a 401 globally.
+ */
+function SessionRefresh() {
+  const { isAuthenticated, refreshSession } = useAuth();
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    let cancelled = false;
+    const refresh = () => {
+      api.post<{ access_token: string; role: string; name: string; email?: string }>('/auth/refresh')
+        .then(res => { if (!cancelled) refreshSession(res); })
+        .catch(() => { /* 401 handled globally in api/client.ts */ });
+    };
+
+    const timer = window.setInterval(refresh, REFRESH_INTERVAL_MS);
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isAuthenticated, refreshSession]);
+
+  return null;
+}
+
 export default function App() {
   return (
     <ErrorBoundary>
@@ -96,6 +135,7 @@ export default function App() {
         <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
         <PageHeaderProvider>
           <AuthBootstrap />
+          <SessionRefresh />
           <a href="#main-content" className="skip-link">Skip to main content</a>
           <Toaster />
           <Suspense fallback={<RouteFallback />}>

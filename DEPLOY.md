@@ -143,6 +143,33 @@ This prevents duplicate reminders/billing runs.
 - [ ] Automated `pg_dump` backup (cron) + off-server copy.
 - [ ] For durable object storage across servers, configure Supabase Storage
       (otherwise documents live on the VPS `storage` volume — back it up).
+- [ ] `WHATSAPP_ENC_KEY` set explicitly (NOT left blank). Blank means per-firm
+      WhatsApp secrets are encrypted with a `JWT_SECRET`-derived key, so the
+      next `JWT_SECRET` rotation makes all of them undecryptable.
+- [ ] `RUN_SCHEDULER=true` on exactly **one** process. The backend Dockerfile
+      runs 2 uvicorn workers and therefore sets it `false` — run a single
+      dedicated scheduler service, or daily client reminders fire twice.
+
+### Content-Security-Policy (`frontend/vercel.json`)
+
+The JWT lives in `localStorage` (accepted tradeoff — see `AUDIT.md` M9), so
+script injection is the main way it gets stolen; the CSP is the compensating
+control. Two things to know before editing it:
+
+- **`style-src` needs `'unsafe-inline'`.** styled-components injects rules into
+  a runtime `<style>` tag. This is *not* required for `script-src`, which stays
+  locked to `'self'` — that's the directive that actually protects the token.
+- **`connect-src` must list the API origin.** It currently allows
+  `https://api.ledgr.in`. If `VITE_API_URL` points anywhere else, add that
+  origin here or the browser blocks every API call and the app dies silently.
+- **`api.qrserver.com` and Google Fonts are allow-listed only for the invoice
+  receipt** (`features/billing/InvoiceReceipt.tsx`), which renders a
+  self-contained HTML document in an iframe. Removing them breaks the UPI QR
+  code and the receipt's font. See `AUDIT.md` N5 — the QR should be generated
+  locally instead, which would let both entries be dropped.
+
+Only the Vercel path is covered. If you serve the frontend from the Caddy/Docker
+stack instead, add the same header in `Caddyfile` — it is not inherited.
 
 ---
 

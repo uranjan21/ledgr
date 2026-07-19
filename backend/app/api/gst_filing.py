@@ -21,11 +21,9 @@ from app.models.gst_filing import GSTFilingCycle
 from app.models.invoice import Invoice
 from app.models.user import User
 from app.models.communication_log import CommunicationLog
-from app.models.reminder_template import ReminderTemplate
 from app.models.timeline import TimelineEntry
 from app.services.gsp.base import GSPSyncResult, to_govt_status
 from app.models.cycle_document_link import CycleDocumentLink
-from app.services.gsp import get_adapter
 
 router = APIRouter(prefix="/gst-filing", tags=["gst-filing"])
 
@@ -547,9 +545,10 @@ async def generate_cycles(
     frequency (only those with gst_applicable + matching gst_frequency).
     Idempotent — skips if cycle already exists for that client+period.
     """
-    from app.models.compliance import ComplianceProfile
+    from app.models.document_checklist import DocumentChecklist
+    from app.services.checklist_sync import checklist_doc_state
 
-    # Find all eligible clients
+    # 1. Find all eligible clients
     client_q = select(Client).where(
         Client.firm_id == firm_id,
         Client.is_archived == False,
@@ -559,16 +558,51 @@ async def generate_cycles(
     result = await session.execute(client_q)
     clients = result.scalars().all()
 
-    created = []
-    for client in clients:
-        # Check if cycle already exists
-        existing_q = select(GSTFilingCycle).where(
-            GSTFilingCycle.client_id == client.id,
-            GSTFilingCycle.period == body.period,
+    if not clients:
+        return []
+
+    client_ids = [c.id for c in clients]
+
+    # 2. Batch fetch existing cycles for the period
+    existing_q = select(GSTFilingCycle).where(
+        GSTFilingCycle.client_id.in_(client_ids),
+        GSTFilingCycle.period == body.period,
+    )
+    existing_cycles = (await session.execute(existing_q)).scalars().all()
+    existing_by_client = {c.client_id: c for c in existing_cycles}
+
+    # 3. Batch fetch DocumentChecklists
+    cl_items_all = (await session.execute(
+        select(DocumentChecklist).where(
+            DocumentChecklist.firm_id == firm_id,
+            DocumentChecklist.client_id.in_(client_ids),
+            DocumentChecklist.service_type == "gst",
         )
-        existing = (await session.execute(existing_q)).scalar_one_or_none()
+    )).scalars().all()
+    
+    items_by_client = {}
+    for item in cl_items_all:
+        items_by_client.setdefault(item.client_id, []).append(item)
+
+    created = []
+    to_flush = []
+
+    for client in clients:
+        items_all = items_by_client.get(client.id, [])
+        items_applicable = [i for i in items_all if i.status != "not_applicable"]
+        received = sum(1 for i in items_applicable if i.status == "received")
+
+        # Check if cycle already exists
+        existing = existing_by_client.get(client.id)
         if existing:
-            created.append(await _enrich(existing, session))
+            created.append(CycleRead(
+                **existing.model_dump(),
+                client_name=client.name,
+                client_mobile=client.mobile,
+                client_priority=client.priority,
+                docs_received_count=received,
+                docs_required_count=len(items_applicable),
+            ))
             continue
 
         cycle = GSTFilingCycle(
@@ -580,12 +614,41 @@ async def generate_cycles(
             status="pending_data",
             doc_status="not_received",
         )
+        
+        # Inline recompute_doc_status
+        new_status = checklist_doc_state(items_all)
+        if new_status != cycle.doc_status:
+            cycle.doc_status = new_status
+            cycle.status = _reconcile_filing_status(new_status, cycle.status)
+            
+            became_ready = (
+                new_status == "received"
+                and len(items_all) > 0
+                and cycle.status == "data_verified"
+            )
+            if became_ready:
+                session.add(TimelineEntry(
+                    firm_id=firm_id,
+                    client_id=client.id,
+                    entry_type="filing_ready",
+                    ref_id=cycle.id, # Note: cycle.id is None before flush, will be updated automatically
+                    summary=f"All documents received — {cycle.return_type or 'GST return'} for {cycle.period} is ready to file.",
+                ))
+        
         session.add(cycle)
-        await session.flush()
-        # Seed readiness from the client's checklist so a brand-new cycle is
-        # already in sync with the Documents page.
-        await recompute_doc_status(cycle, session)
-        created.append(await _enrich(cycle, session))
+        to_flush.append((client, cycle, received, len(items_applicable)))
+
+    await session.flush()
+    
+    for client, cycle, received, required in to_flush:
+        created.append(CycleRead(
+            **cycle.model_dump(),
+            client_name=client.name,
+            client_mobile=client.mobile,
+            client_priority=client.priority,
+            docs_received_count=received,
+            docs_required_count=required,
+        ))
 
     await session.commit()
     return created

@@ -936,7 +936,10 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
   const [customDocs, setCustomDocs] = useState<{ doc_type: string; label: string; service_type: string; frequency: string }[]>([]);
   const [customInputs, setCustomInputs] = useState<Record<string, string>>({});
 
-  const set = (k: keyof typeof EMPTY_FORM, v: string | boolean) => {
+  // Generic over the key so each field gets its own value type — `string | boolean`
+  // forced every portal_credentials update through an `as any` cast, which
+  // silently disabled type-checking on encrypted-credential handling.
+  const set = <K extends keyof typeof EMPTY_FORM>(k: K, v: (typeof EMPTY_FORM)[K]) => {
     setForm(f => ({ ...f, [k]: v }));
     setStepError('');
   };
@@ -1358,7 +1361,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                       onChange={v => {
                         const newCreds = [...form.portal_credentials];
                         newCreds[idx].portal = v;
-                        set('portal_credentials', newCreds as any);
+                        set('portal_credentials', newCreds);
                       }}
                       options={[
                         { value: 'GST', label: 'GST Portal' },
@@ -1377,7 +1380,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                       onChange={e => {
                         const newCreds = [...form.portal_credentials];
                         newCreds[idx].username = e.target.value;
-                        set('portal_credentials', newCreds as any);
+                        set('portal_credentials', newCreds);
                       }} 
                       placeholder="Username" 
                       size="sm" 
@@ -1391,7 +1394,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                       onChange={e => {
                         const newCreds = [...form.portal_credentials];
                         newCreds[idx].password_cleartext = e.target.value;
-                        set('portal_credentials', newCreds as any);
+                        set('portal_credentials', newCreds);
                       }} 
                       placeholder="Password" 
                       size="sm" 
@@ -1404,7 +1407,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                     onClick={() => {
                       const newCreds = [...form.portal_credentials];
                       newCreds.splice(idx, 1);
-                      set('portal_credentials', newCreds as any);
+                      set('portal_credentials', newCreds);
                     }}
                     style={{ color: 'var(--ledgr-destructive)', padding: '0 8px' }}
                   >
@@ -1422,7 +1425,7 @@ function CreateClientDialog({ open, onClose }: { open: boolean; onClose: () => v
                   set('portal_credentials', [
                     ...form.portal_credentials,
                     { portal: 'GST', username: '', password_cleartext: '' }
-                  ] as any);
+                  ]);
                 }}
                 style={{ alignSelf: 'flex-start' }}
               >

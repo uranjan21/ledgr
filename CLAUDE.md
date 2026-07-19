@@ -1,3 +1,6 @@
+> **ALL AI tools (Claude/Codex/Antigravity): read `AGENTS.md` first — the end-of-session PROGRESS.md entry is mandatory.**
+> Business context, decisions & sync: Utsav's AI OS vault → `~/Library/Mobile Documents/com~apple~CloudDocs/2. Workspace/AI OS/04-business/products/ledgr/`
+
 # ledgr — project reference for Claude Code
 
 CA (Chartered Accountant) practice-management SaaS, brand "Ledgr" (repo/DB internals still say "cadesk" in places — see Naming below). Multi-tenant: every table is scoped by `firm_id`. Read this file first in any new session; it's the map, not the territory — verify specifics against code before relying on them for anything load-bearing (this file gets stale as the app evolves).
@@ -115,7 +118,9 @@ Only runs if `RUN_SCHEDULER=true` (set false on extra workers/replicas — must 
 - **Frontend:** `cd frontend && npm test` (vitest run) / `npm run test:watch`.
 - **Typecheck:** `cd frontend && npx tsc -b --noEmit`. `cd packages/ledgr-ui && npm run type-check`.
 - **Backend import sanity check** (fast, catches wiring/circular-import errors without a full pytest run): `cd backend && source .venv/bin/activate && python -c "from app.main import app; print(len(app.routes))"`.
-- No CI config found in-repo as of this writing — verify before assuming lint/test gates run automatically on push.
+- **Lint:** `cd backend && ruff check .` — config in `backend/ruff.toml`. Deliberately narrow (`F` + `E9`: undefined names, unused imports/vars, syntax errors), not style. Clean as of 2026-07-19; keep it that way, CI fails on it.
+- **CI** (`.github/workflows/ci.yml`, rewritten 2026-07-19): frontend job installs at the **repo root** (npm workspaces), builds `@ledgr/ui`, then typechecks both, runs vitest, and builds. Backend job runs `ruff check .` then the full pytest suite. Previously it only ran a frontend `tsc`+build and a backend import smoke test — the 300+ pytest suite was never gated, and the frontend job's `npm ci` inside `frontend/` couldn't even resolve the `@ledgr/ui` workspace dep (`frontend/package-lock.json` has since been deleted; the root lockfile is the only one).
+- **Tests never read `backend/.env`.** `tests/conftest.py` sets `LEDGR_IGNORE_DOTENV=1`, which `core/config.py` honours by skipping the dotenv source entirely. Before this, a developer's real Meta credentials leaked into the suite and the Embedded Signup test made a **live HTTP call to graph.facebook.com**. Don't "fix" a failing not-configured test by re-enabling dotenv.
 - **Known pre-existing gap (found 2026-07-02, not fixed — separate from this pass's scope):** several AI-adjacent routes (`app/api/ai.py`'s `/backlog-plan`, `/draft-reminder`, `/document-qa`; `app/api/ai_documents.py`'s `/analyze-documents`) call `call_claude`/`call_claude_with_tools` with no `try/except`, so a `RuntimeError` (e.g. missing `ANTHROPIC_API_KEY`) propagates uncaught to a real 500 — inconsistent with `daily_brief.py`/`copilot.py`, which both catch and degrade gracefully. Worth a small hardening pass to make all AI routes fail the same way.
 
 ## Known gaps / things to check before relying on them
@@ -123,13 +128,9 @@ Only runs if `RUN_SCHEDULER=true` (set false on extra workers/replicas — must 
 - Similarly, the `claude-in-chrome` MCP extension has intermittently been unreachable ("not connected") in this environment — if browser-based verification is unavailable, fall back to `tsc`/`vite build`/direct API `curl` checks and say so explicitly rather than claiming a UI was click-tested when it wasn't.
 - **Browser verification pending**: Major features (Client Groups, ad-hoc billing, RBAC approval workflows, GST portal sync, checklist SSOT for docs, and MasterDetail layouts) were built and tested via API/unit-tests in early July 2026, but have not yet been interactively click-tested in a real browser session. Do a manual click-through before treating them as fully closed.
 
-Full narrative and the "why" behind key decisions (e.g. the GSP-adapter choice being driven by no finalized GST API provider) is in the auto-memory `cadesk-stakeholder-feedback-2026-07` — check it before touching any of these areas again.
-
 
 ## Memory (auto-memory, persists across sessions — not in this repo)
 Located at `~/.claude/projects/-Users-utsavranjan-Projects---Agentic-AI-Project-CAHH/memory/`, indexed by `MEMORY.md` there. Relevant files:
-- `cadesk-e2e-flow-status` — original onboarding→docs→filing→billing e2e flow, what's built vs Phase-2.
 - `cadesk-build-system` — frontend build mechanics, the `@ledgr/ui` DTS gotcha in more detail.
-- `cadesk-stakeholder-feedback-2026-07` — the 2026-07-01 backlog narrative (see above).
 - `default-design-system` — full `@ledgr/ui` token spec (applies to all of Utsav's projects by default, not just this one).
 These are point-in-time notes, not live state — verify against current code before trusting a specific claim (file:line citations rot fastest).

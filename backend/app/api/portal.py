@@ -6,7 +6,7 @@ The :id is the client's UUID from our database.
 from datetime import date
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -17,7 +17,6 @@ from app.models.compliance import ComplianceEvent
 from app.models.document import Document
 from app.models.firm import Firm
 from app.models.invoice import Invoice
-from app.models.user import User
 
 # Portal is unauthenticated — apply a strict IP-based rate limit to every route
 # to prevent enumeration and upload abuse.

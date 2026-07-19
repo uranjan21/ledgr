@@ -3,6 +3,22 @@ import styled from 'styled-components';
 import { Button } from '@ledgr/ui';
 import { Printer, X } from 'lucide-react';
 import type { Invoice, Firm } from '@/types';
+import { palette } from '@/theme/tokens';
+
+/**
+ * The receipt is a self-contained HTML document rendered in an iframe (and
+ * printed), so it can't read the styled-components theme or CSS custom
+ * properties — colours have to be literal values baked into the string. These
+ * few are pulled from `palette` anyway so a rebrand doesn't leave the invoice
+ * on the old colours; the remaining greys are generic document chrome.
+ */
+const BRAND_DARK = palette.teal[800];  // #0c372e — exact match for what was inlined
+const BRAND      = palette.teal[700];  // #114b3f — exact match (brand primary)
+// NOTE: this was a one-off #e0c781 that exists nowhere in the palette.
+// gold[200] (#ecd58a) is the nearest scale value — a barely-perceptible shift
+// on the light-gold-on-dark-teal accents. Revert to the literal if that exact
+// tint was deliberate.
+const BRAND_GOLD = palette.gold[200];
 
 interface InvoiceReceiptProps {
   invoice: Invoice;
@@ -105,7 +121,7 @@ function buildPrintHtml(
       box-shadow: 0 4px 32px rgba(0,0,0,.12);
     }
     .header {
-      background: linear-gradient(135deg, #0c372e 0%, #114b3f 100%);
+      background: linear-gradient(135deg, ${BRAND_DARK} 0%, ${BRAND} 100%);
       padding: 32px 40px;
       display: flex;
       align-items: flex-start;
@@ -117,12 +133,12 @@ function buildPrintHtml(
       background: rgba(224,199,129,.15); border: 1px solid rgba(224,199,129,.3);
       display: flex; align-items: center; justify-content: center;
     }
-    .brand-letter { font-size: 22px; font-weight: 800; color: #e0c781; font-family: Georgia, serif; }
+    .brand-letter { font-size: 22px; font-weight: 800; color: ${BRAND_GOLD}; font-family: Georgia, serif; }
     .firm-name { font-size: 20px; font-weight: 700; color: #fff; line-height: 1.2; }
     .firm-sub { font-size: 11px; color: #9dc7b8; }
     .firm-detail { font-size: 12px; color: #c5d3cd; margin-top: 2px; }
     .invoice-badge { text-align: right; }
-    .invoice-word { font-size: 32px; font-weight: 800; color: #e0c781; letter-spacing: -1px; }
+    .invoice-word { font-size: 32px; font-weight: 800; color: ${BRAND_GOLD}; letter-spacing: -1px; }
     .invoice-num { font-size: 16px; font-weight: 700; color: #fff; font-family: monospace; margin-top: 4px; }
     .invoice-meta { margin-top: 12px; }
     .invoice-meta p { font-size: 12px; color: #9dc7b8; margin-top: 3px; }
@@ -135,7 +151,7 @@ function buildPrintHtml(
     .body { padding: 36px 40px; }
     .divider {
       height: 2px;
-      background: linear-gradient(90deg, #114b3f, #e0c781, transparent);
+      background: linear-gradient(90deg, ${BRAND}, ${BRAND_GOLD}, transparent);
       margin: 0 0 28px 0;
     }
     .bill-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 28px; }
@@ -161,7 +177,7 @@ function buildPrintHtml(
     .totals-row span:last-child { font-weight: 500; color: #1f2937; }
     .totals-divider { height: 1px; background: #e5e7eb; margin: 8px 0; }
     .totals-total { display: flex; justify-content: space-between; padding: 8px 0; font-size: 16px; font-weight: 700; }
-    .totals-total span:last-child { color: #0c372e; }
+    .totals-total span:last-child { color: ${BRAND_DARK}; }
     .paid-badge {
       display: flex; align-items: center; gap: 8px;
       background: #f0fdf4; border: 1px solid #bbf7d0;
@@ -182,11 +198,11 @@ function buildPrintHtml(
     .footer-brand { display: flex; align-items: center; gap: 8px; }
     .footer-icon {
       height: 24px; width: 24px; border-radius: 5px;
-      background: #0c372e; display: flex; align-items: center; justify-content: center;
+      background: ${BRAND_DARK}; display: flex; align-items: center; justify-content: center;
     }
-    .footer-letter { font-size: 11px; font-weight: 800; color: #e0c781; font-family: Georgia, serif; }
+    .footer-letter { font-size: 11px; font-weight: 800; color: ${BRAND_GOLD}; font-family: Georgia, serif; }
     .footer-text { font-size: 11px; color: #9ca3af; }
-    .footer-text strong { color: #0c372e; font-weight: 600; }
+    .footer-text strong { color: ${BRAND_DARK}; font-weight: 600; }
     .footer-right { font-size: 11px; color: #9ca3af; }
     .qr-section {
       display: flex; gap: 24px; align-items: flex-start;
@@ -197,7 +213,7 @@ function buildPrintHtml(
     .qr-label { font-size: 10px; font-weight: 700; color: #16a34a; text-transform: uppercase; letter-spacing: 1.2px; margin-bottom: 6px; }
     .qr-title { font-size: 15px; font-weight: 700; color: #111827; margin-bottom: 2px; }
     .qr-vpa { font-size: 12px; color: #059669; font-family: monospace; font-weight: 600; }
-    .qr-amount { font-size: 18px; font-weight: 800; color: #0c372e; margin-top: 8px; }
+    .qr-amount { font-size: 18px; font-weight: 800; color: ${BRAND_DARK}; margin-top: 8px; }
     .qr-hint { font-size: 11px; color: #6b7280; margin-top: 8px; line-height: 1.6; }
     @media print {
       body { background: #fff; }

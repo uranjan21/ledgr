@@ -154,7 +154,38 @@ else
   exit 1
 fi
 
-# ── 5. Start frontend ─────────────────────────────────────────
+# ── 5. Start WhatsApp webhook tunnel ─────────────────────────
+log "Starting webhook tunnel (localtunnel → port 8000)..."
+TUNNEL_LOG="/tmp/ledgr_tunnel.log"
+> "$TUNNEL_LOG"
+TUNNEL_URL=""
+
+if command -v lt >/dev/null 2>&1; then
+  lt --port 8000 --subdomain ledgr-dev > "$TUNNEL_LOG" 2>&1 &
+  echo $! > /tmp/ledgr_tunnel.pid
+elif command -v npx >/dev/null 2>&1; then
+  npx --yes localtunnel --port 8000 --subdomain ledgr-dev > "$TUNNEL_LOG" 2>&1 &
+  echo $! > /tmp/ledgr_tunnel.pid
+else
+  warn "No tunnel tool found (lt / npx). WhatsApp webhooks won't work from localhost."
+  warn "Install with: npm install -g localtunnel"
+fi
+
+if [ -f /tmp/ledgr_tunnel.pid ]; then
+  # Wait up to 12s for the URL to appear in tunnel output
+  for i in $(seq 1 24); do
+    sleep 0.5
+    TUNNEL_URL=$(grep -oE 'https://[a-z0-9.-]+\.lhr\.life' "$TUNNEL_LOG" 2>/dev/null | head -1)
+    [ -n "$TUNNEL_URL" ] && break
+  done
+  if [ -n "$TUNNEL_URL" ]; then
+    ok "Tunnel is UP → $TUNNEL_URL"
+  else
+    warn "Tunnel started but URL not detected yet — check $TUNNEL_LOG"
+  fi
+fi
+
+# ── 6. Start frontend ────────────────────────────────────────
 log "Starting frontend..."
 FRONTEND_LOG="/tmp/ledgr_frontend.log"
 > "$FRONTEND_LOG"
@@ -182,7 +213,7 @@ else
   tail -10 "$FRONTEND_LOG"
 fi
 
-# ── 6. Final summary ─────────────────────────────────────────
+# ── 7. Final summary ─────────────────────────────────────────
 echo ""
 echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
 echo -e "  ${GREEN}${BOLD}🚀 ledgr is running!${RESET}"
@@ -194,23 +225,32 @@ fi
 echo -e "  Backend  → ${CYAN}http://localhost:8000${RESET}"
 echo -e "  Frontend → ${CYAN}http://localhost:5173${RESET}"
 echo -e "  API Docs → ${CYAN}http://localhost:8000/docs${RESET}"
+if [ -n "$TUNNEL_URL" ]; then
+  echo -e "  Webhook  → ${CYAN}${TUNNEL_URL}/api/whatsapp/webhook${RESET}  ← paste this in Meta dashboard"
+else
+  echo -e "  Webhook  → ${YELLOW}tunnel not running — WhatsApp inbound disabled${RESET}"
+fi
 echo -e "${BOLD}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${RESET}"
-echo -e "  Press ${BOLD}Ctrl+C${RESET} to stop both servers"
+echo -e "  Press ${BOLD}Ctrl+C${RESET} to stop all servers"
 echo ""
 
-# ── 7. Handle Ctrl+C ─────────────────────────────────────────
+# ── 8. Handle Ctrl+C ─────────────────────────────────────────
 cleanup() {
   echo ""
   log "Shutting down..."
   kill_port 8000
   kill_port 5173
+  if [ -f /tmp/ledgr_tunnel.pid ]; then
+    kill "$(cat /tmp/ledgr_tunnel.pid)" 2>/dev/null || true
+    ok "Tunnel stopped"
+  fi
   if [ "$DB_KIND" = "postgres" ]; then
     log "Stopping Postgres container..."
     (cd "$ROOT_DIR" && docker compose stop db) >/dev/null 2>&1 || true
     ok "Postgres stopped"
   fi
-  rm -f /tmp/ledgr_backend.pid /tmp/ledgr_frontend.pid \
-         /tmp/ledgr_backend.log /tmp/ledgr_frontend.log /tmp/ledgr_db.log
+  rm -f /tmp/ledgr_backend.pid /tmp/ledgr_frontend.pid /tmp/ledgr_tunnel.pid \
+         /tmp/ledgr_backend.log /tmp/ledgr_frontend.log /tmp/ledgr_db.log /tmp/ledgr_tunnel.log
   ok "All stopped. Goodbye!"
   exit 0
 }

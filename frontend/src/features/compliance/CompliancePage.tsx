@@ -15,6 +15,7 @@ import {
 } from '@ledgr/ui';
 import { Calendar, RefreshCw, AlertTriangle, Plus, FileWarning, ChevronLeft, ChevronRight, CheckCircle2, AlertCircle, Clock, X, ListChecks, Sparkles, ExternalLink, Search } from 'lucide-react';
 import { api } from '@/api/client';
+import { QueryError } from '@/components/QueryError';
 import { DeadlineTriageDialog } from '@/features/agents/DeadlineTriageDialog';
 import { getFinancialYear } from '@/lib/format';
 import type { ComplianceEvent } from '@/types';
@@ -564,7 +565,7 @@ export function CompliancePage() {
   const triageCount = triageData?.counts?.total ?? 0;
 
   // Fetch ALL events once; filter status client-side so the stat strip stays stable.
-  const { data: events = [], isLoading } = useQuery<ComplianceEvent[]>({
+  const { data: events = [], isLoading, isError, error, refetch } = useQuery<ComplianceEvent[]>({
     queryKey: ['compliance-events'],
     queryFn: () => api.get('/compliance/events'),
   });
@@ -756,6 +757,10 @@ export function CompliancePage() {
                 <Stack gap={2}>
                   {[1, 2, 3, 4, 5, 6].map(i => <Skeleton key={i} height={48} />)}
                 </Stack>
+              </Card>
+            ) : isError ? (
+              <Card>
+                <QueryError error={error} onRetry={refetch} what="compliance deadlines" />
               </Card>
             ) : filteredEvents.length === 0 ? (
               <Card>

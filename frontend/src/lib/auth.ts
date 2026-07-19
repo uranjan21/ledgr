@@ -12,6 +12,11 @@ interface AuthState {
   email: string | null;
   isAuthenticated: boolean;
   login: (data: { access_token: string; user_id: string; firm_id: string; role: string; name: string; email?: string }) => void;
+  /** Swap in a freshly-issued token for the SAME session (see /auth/refresh).
+   *  Unlike login() this must not clear the query cache — it runs on a timer
+   *  while the user is working, and wiping their loaded data every 30 minutes
+   *  would be a visible, pointless refetch storm. */
+  refreshSession: (data: { access_token: string; role: string; name: string; email?: string }) => void;
   logout: () => void;
 }
 
@@ -43,6 +48,21 @@ export const useAuth = create<AuthState>((set) => ({
       role: data.role,
       name: data.name,
       email: data.email ?? null,
+      isAuthenticated: true,
+    });
+  },
+
+  refreshSession: (data) => {
+    localStorage.setItem('token', data.access_token);
+    localStorage.setItem('role', data.role);
+    localStorage.setItem('name', data.name);
+    if (data.email) localStorage.setItem('email', data.email);
+
+    set({
+      token: data.access_token,
+      role: data.role,
+      name: data.name,
+      ...(data.email ? { email: data.email } : {}),
       isAuthenticated: true,
     });
   },

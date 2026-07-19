@@ -12,16 +12,38 @@ scheduler = AsyncIOScheduler()
 
 
 async def nightly_refresh():
+    """Recompute deadline statuses + regenerate deadlines for every client.
+
+    Per-firm and per-client failures are isolated: one bad tenant must not abort
+    the sweep for everyone else.
+    """
+    import logging
+    logger = logging.getLogger(__name__)
+
     async with async_session() as session:
         result = await session.execute(select(Firm))
         firms = result.scalars().all()
         for firm in firms:
-            await refresh_all_statuses(firm.id, session)
+            try:
+                await refresh_all_statuses(firm.id, session)
+            except Exception:
+                await session.rollback()
+                logger.warning("nightly_refresh: status refresh failed for firm %s", firm.id, exc_info=True)
+                continue
+
             clients_result = await session.execute(
                 select(Client).where(Client.firm_id == firm.id, Client.is_archived == False, Client.deleted_at == None)
             )
             for client in clients_result.scalars().all():
-                await generate_deadlines_for_client(client.id, firm.id, session)
+                try:
+                    await generate_deadlines_for_client(client.id, firm.id, session)
+                except Exception:
+                    await session.rollback()
+                    logger.warning(
+                        "nightly_refresh: deadline generation failed for client %s (firm %s)",
+                        client.id, firm.id, exc_info=True,
+                    )
+        await session.commit()
 
 
 async def daily_whatsapp_reminders():
@@ -93,8 +115,15 @@ async def daily_govt_sync():
         adapter = get_adapter()
         event_synced, event_failed = 0, 0
         for event in events:
-            if event.last_synced_at and (now - event.last_synced_at).total_seconds() < 21600:
-                continue
+            # SQLite hands back naive datetimes; `now` is aware. Subtracting the
+            # two raises TypeError, which the loop's except would swallow — the
+            # 6h throttle would then never apply and every event would "fail".
+            if event.last_synced_at:
+                last = event.last_synced_at
+                if last.tzinfo is None:
+                    last = last.replace(tzinfo=timezone.utc)
+                if (now - last).total_seconds() < 21600:
+                    continue
             client = await session.get(Client, event.client_id)
             if not client:
                 continue

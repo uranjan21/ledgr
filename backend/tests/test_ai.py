@@ -90,9 +90,9 @@ async def test_backlog_plan_empty_is_deterministic(auth_client):
     assert "caught up" in body["summary"].lower()
 
 
-async def test_backlog_plan_with_overdue_items_raises_without_key(auth_client, seed, session_factory):
-    """A non-empty backlog does reach call_claude directly (no try/except in this
-    router) — with no key configured, the RuntimeError propagates uncaught."""
+async def test_backlog_plan_with_overdue_items_503_without_key(auth_client, seed, session_factory):
+    """A non-empty backlog reaches call_claude — with no key configured the route
+    degrades to 503 rather than a 500, matching every other AI route."""
     from datetime import date, timedelta
     client_id = uuid.uuid4()
     async with session_factory() as s:
@@ -103,8 +103,9 @@ async def test_backlog_plan_with_overdue_items_raises_without_key(auth_client, s
         ))
         await s.commit()
 
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-        await auth_client.get("/api/ai/backlog-plan")
+    res = await auth_client.get("/api/ai/backlog-plan")
+    assert res.status_code == 503
+    assert "AI not configured" in res.json()["detail"]
 
 
 # ── /ai/draft-reminder — deterministic "client not found" path ──────────────
@@ -128,16 +129,17 @@ async def test_draft_reminder_context_too_long_rejected(auth_client):
     assert res.status_code == 400
 
 
-async def test_draft_reminder_existing_client_raises_without_key(auth_client, seed, session_factory):
-    """For a real client, draft_client_reminder proceeds straight to call_claude
-    with no try/except — the RuntimeError propagates uncaught."""
+async def test_draft_reminder_existing_client_503_without_key(auth_client, seed, session_factory):
+    """For a real client, draft_client_reminder reaches call_claude — with no key
+    configured the route degrades to 503."""
     client_id = uuid.uuid4()
     async with session_factory() as s:
         s.add(Client(id=client_id, firm_id=seed["firm_id"], name="Reminder Co", client_type="company"))
         await s.commit()
 
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-        await auth_client.post("/api/ai/draft-reminder", json={"client_id": str(client_id), "context": "overdue"})
+    res = await auth_client.post("/api/ai/draft-reminder", json={"client_id": str(client_id), "context": "overdue"})
+    assert res.status_code == 503
+    assert "AI not configured" in res.json()["detail"]
 
 
 # ── /ai/extract-document ─────────────────────────────────────────────────────
@@ -202,9 +204,8 @@ async def test_document_qa_empty_question_rejected(auth_client, seed, session_fa
     assert res.status_code == 400
 
 
-async def test_document_qa_raises_without_key(auth_client, seed, session_factory):
-    """document_qa has no early-return and no try/except around call_claude —
-    the RuntimeError propagates uncaught."""
+async def test_document_qa_503_without_key(auth_client, seed, session_factory):
+    """document_qa reaches call_claude with no key configured — degrades to 503."""
     client_id = uuid.uuid4()
     doc_id = uuid.uuid4()
     async with session_factory() as s:
@@ -215,8 +216,9 @@ async def test_document_qa_raises_without_key(auth_client, seed, session_factory
         ))
         await s.commit()
 
-    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
-        await auth_client.post("/api/ai/document-qa", json={"document_id": str(doc_id), "question": "What is the balance?"})
+    res = await auth_client.post("/api/ai/document-qa", json={"document_id": str(doc_id), "question": "What is the balance?"})
+    assert res.status_code == 503
+    assert "AI not configured" in res.json()["detail"]
 
 
 # ── /ai/daily-brief ───────────────────────────────────────────────────────────

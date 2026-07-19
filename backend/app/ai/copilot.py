@@ -5,7 +5,6 @@ from uuid import UUID
 
 logger = logging.getLogger(__name__)
 
-from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 

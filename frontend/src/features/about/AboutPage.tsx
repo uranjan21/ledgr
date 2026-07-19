@@ -12,6 +12,7 @@ import {
   CheckSquare, GitBranch, Cpu, Mail,
 } from 'lucide-react';
 import { Stack, Badge } from '@ledgr/ui';
+import { palette } from '@/theme/tokens';
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface Section {
@@ -455,7 +456,7 @@ const MetricLabel = styled.p`
 // ── Hero banner ───────────────────────────────────────────────────────────────
 const HeroBanner = styled.div`
   border-radius: ${({ theme }) => theme.radius.xl};
-  background: linear-gradient(135deg, #0c372e 0%, #0f4f3d 60%, #1a6b52 100%);
+  background: linear-gradient(135deg, ${palette.teal[800]} 0%, #0f4f3d 60%, #1a6b52 100%);
   padding: ${({ theme }) => `${theme.spacing[6]} ${theme.spacing[6]}`};
   color: #fff;
   position: relative;
@@ -469,7 +470,7 @@ const HeroBanner = styled.div`
     width: 180px;
     height: 180px;
     border-radius: 50%;
-    background: #e0c78115;
+    background: ${palette.gold[200]}15;
   }
 `;
 
@@ -478,7 +479,7 @@ const HeroEyebrow = styled.p`
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #e0c781;
+  color: ${palette.gold[200]};
   margin: 0 0 8px;
 `;
 
@@ -519,7 +520,7 @@ const HeroPill = styled.span`
   svg {
     width: 12px;
     height: 12px;
-    color: #e0c781;
+    color: ${palette.gold[200]};
   }
 `;
 

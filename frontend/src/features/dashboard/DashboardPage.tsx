@@ -16,6 +16,7 @@ import {
   Flame, IndianRupee,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { QueryError } from '@/components/QueryError';
 import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
 import { useAuth } from '@/lib/auth';
 import { firstNameOf } from '@/lib/name';
@@ -582,7 +583,7 @@ const RiskName = styled.p`
 function OwnerDashboard() {
   const { name } = useAuth();
 
-  const { data, isLoading } = useQuery<DashboardResponse>({
+  const { data, isLoading, isError, error, refetch } = useQuery<DashboardResponse>({
     queryKey: ['dashboard'],
     queryFn: () => api.get('/dashboard'),
   });
@@ -593,6 +594,13 @@ function OwnerDashboard() {
   });
 
   if (isLoading) return <OwnerSkeleton />;
+  // A failed fetch is distinct from "no data" — surface the reason and a retry
+  // instead of the generic unavailable state.
+  if (isError) return (
+    <Shell>
+      <QueryError error={error} onRetry={refetch} what="your dashboard" />
+    </Shell>
+  );
   if (!data) return (
     <Shell>
       <EmptyState icon={<AlertTriangle />} title="Dashboard unavailable" description="Try refreshing the page." />

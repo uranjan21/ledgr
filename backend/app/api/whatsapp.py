@@ -23,6 +23,7 @@ from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.client import Client
 from app.models.document import Document
+from app.models.firm import Firm
 from app.models.document_checklist import DocumentChecklist
 from app.models.cycle_document_link import CycleDocumentLink
 from app.models.gst_filing import GSTFilingCycle
@@ -48,6 +49,18 @@ def _normalize_phone(num: str | None) -> str:
     return digits[-10:] if len(digits) >= 10 else digits
 
 
+def _outbound_phone(num: str | None) -> str | None:
+    """Format a phone number for the WhatsApp API (full international, no +).
+    10-digit Indian numbers get 91 prepended; numbers already carrying a
+    country code (11+ digits) are passed through as-is."""
+    if not num:
+        return None
+    digits = re.sub(r"\D", "", num)
+    if len(digits) == 10:
+        return "91" + digits
+    return digits or None
+
+
 async def _match_client(session: AsyncSession, firm_id: uuid_lib.UUID, from_number: str) -> Client | None:
     target = _normalize_phone(from_number)
     if not target:
@@ -64,7 +77,15 @@ async def _firm_id_for_phone_number_id(session: AsyncSession, pnid: str) -> uuid
         return None
     res = await session.execute(select(WhatsAppConfig).where(WhatsAppConfig.phone_number_id == pnid))
     cfg = res.scalar_one_or_none()
-    return cfg.firm_id if cfg else None
+    if cfg:
+        return cfg.firm_id
+    
+    # Fallback to the default single-tenant firm if the ID matches our .env configuration
+    if pnid == settings.WHATSAPP_PHONE_NUMBER_ID:
+        firm_res = await session.execute(select(Firm.id).limit(1))
+        return firm_res.scalar_one_or_none()
+        
+    return None
 
 
 def _store_media(firm_id: uuid_lib.UUID, client_id: uuid_lib.UUID, content: bytes, filename: str) -> str:
@@ -159,7 +180,12 @@ async def verify_webhook(request: Request, session: AsyncSession = Depends(get_s
 async def receive_webhook(request: Request, session: AsyncSession = Depends(get_session)):
     from app.core.crypto import decrypt_secret
     raw = await request.body()
-    payload = await request.json()
+    try:
+        payload = await request.json()
+        logger.info("WhatsApp Webhook Payload: %s", payload)
+    except Exception as e:
+        logger.error("Failed to parse JSON payload: %s", e)
+        raise HTTPException(status_code=400, detail="Invalid JSON")
 
     # Gather the app secrets for the firms this payload targets, to verify the
     # signature against the right per-firm secret (falling back to the global one).
@@ -372,7 +398,7 @@ async def reject_document(
     cfg = (await session.execute(select(WhatsAppConfig).where(WhatsAppConfig.firm_id == firm_id))).scalar_one_or_none()
 
     # Auto-reply to the client's WhatsApp with the rejection + reason.
-    to = (client.mobile or client.phone) if client else None
+    to = _outbound_phone((client.mobile or client.phone) if client else None)
     if to:
         provider = get_provider(cfg)
         text = (
@@ -594,7 +620,8 @@ async def simulate_inbound(
         raise HTTPException(status_code=404, detail="Client not found")
 
     from app.services.whatsapp.base import InboundMedia
-    provider = get_provider()
+    from app.services.whatsapp.mock import MockProvider
+    provider = MockProvider()
     inbound = InboundMessage(
         wa_message_id=f"mock-in-{uuid_lib.uuid4().hex[:10]}",
         from_number=client.mobile or client.phone or "0000000000",

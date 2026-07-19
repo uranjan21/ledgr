@@ -5,14 +5,12 @@ import { Card } from '@ledgr/ui';
 import { BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import type { ConsolidatedSummary } from '@/types';
 
-const STATUS_COLORS: Record<string, string> = {
-  pending_data:       '#9CA3AF',
-  data_requested:     '#FCD34D',
-  data_received:      '#93C5FD',
-  data_verified:      '#A5B4FC',
-  filing_in_progress: '#FEA08B',
-  filed:              '#86EFAC',
-};
+import {
+  filingStatusColors as STATUS_COLORS,
+  filingStatusFallback,
+  filedColor,
+  pendingColor,
+} from '@/theme/chartColors';
 
 // ── Styles ────────────────────────────────────────────────────────────────────
 const Wrap = styled.div`
@@ -165,8 +163,8 @@ export function FilingDashboard() {
               <YAxis />
               <Tooltip />
               <Legend />
-              <Bar dataKey="filed"   stackId="a" fill="#86EFAC" />
-              <Bar dataKey="pending" stackId="a" fill="#FCA5A5" />
+              <Bar dataKey="filed"   stackId="a" fill={filedColor} />
+              <Bar dataKey="pending" stackId="a" fill={pendingColor} />
             </BarChart>
           </ResponsiveContainer>
         </ChartCard>
@@ -177,7 +175,7 @@ export function FilingDashboard() {
             <PieChart>
               <Pie data={pieData} cx="50%" cy="50%" labelLine={false} label={{ fontSize: 12 }} outerRadius={80} dataKey="value">
                 {pieData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={STATUS_COLORS[entry.name.toLowerCase().replace(/ /g, '_')] || '#9CA3AF'} />
+                  <Cell key={`cell-${index}`} fill={STATUS_COLORS[entry.name.toLowerCase().replace(/ /g, '_')] || filingStatusFallback} />
                 ))}
               </Pie>
               <Tooltip />

@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { Stack } from '@ledgr/ui';
 import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
+import { palette } from '@/theme/tokens';
 
 // ── Page shell ──────────────────────────────────────────────────────────────
 const Shell = styled.div`
@@ -470,7 +471,7 @@ const CheckItem = styled.div`
 // ── QuickStart banner ─────────────────────────────────────────────────────────
 const QuickStartBanner = styled.div`
   border-radius: ${({ theme }) => theme.radii.sm};
-  background: #0c372e;
+  background: ${palette.teal[800]};
   padding: ${({ theme }) => theme.spacing[5]};
   display: flex;
   flex-direction: column;
@@ -482,7 +483,7 @@ const QuickStartLabel = styled.p`
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
-  color: #e0c781;
+  color: ${palette.gold[200]};
   margin: 0;
 `;
 
@@ -503,7 +504,7 @@ const QNum = styled.span`
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #e0c781;
+  background: ${palette.gold[200]};
   color: #3a2c08;
   font-size: 0.75rem;
   font-weight: 700;
@@ -534,8 +535,8 @@ const RoleCard = styled.div<{ $tone: 'gold' | 'blue' | 'gray' }>`
     switch ($tone) {
       case 'gold':
         return css`
-          border-color: #e0c78166;
-          background: #e0c78108;
+          border-color: ${palette.gold[200]}66;
+          background: ${palette.gold[200]}08;
         `;
       case 'blue':
         return css`
@@ -560,7 +561,7 @@ const RoleBadge = styled.span<{ $tone: 'gold' | 'blue' | 'gray' }>`
 
   ${({ $tone, theme }) => {
     switch ($tone) {
-      case 'gold':  return css`background: #e0c781; color: #3a2c08;`;
+      case 'gold':  return css`background: ${palette.gold[200]}; color: #3a2c08;`;
       case 'blue':  return css`background: ${theme.color.info}20; color: ${theme.color.info};`;
       case 'gray':  return css`background: ${theme.color.muted}; color: ${theme.color.mutedForeground};`;
     }
@@ -613,7 +614,7 @@ const DashRoleCard = styled.div<{ $tone: 'gold' | 'blue' | 'gray' }>`
 
   ${({ $tone, theme }) => {
     switch ($tone) {
-      case 'gold': return css`border-color: #e0c781; background: #e0c78108;`;
+      case 'gold': return css`border-color: ${palette.gold[200]}; background: ${palette.gold[200]}08;`;
       case 'blue': return css`border-color: ${theme.color.info}40; background: ${theme.color.info}05;`;
       case 'gray': return css`border-color: ${theme.color.border}; background: ${theme.color.muted}40;`;
     }

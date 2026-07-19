@@ -15,6 +15,7 @@ import {
   CheckCircle2, Clock, Calendar, PauseCircle, CircleDollarSign, Flame,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { QueryError } from '@/components/QueryError';
 import { getFinancialYear } from '@/lib/format';
 import type { Client, ComplianceEvent, Task, Invoice } from '@/types';
 
@@ -189,7 +190,7 @@ export function ReportsPage() {
 function ComplianceReport() {
   const [fyFilter, setFyFilter] = useState(currentFY());
 
-  const { data: events = [] } = useQuery<ComplianceEvent[]>({
+  const { data: events = [], isError, error, refetch } = useQuery<ComplianceEvent[]>({
     queryKey: ['compliance-events', 'all'],
     queryFn: () => api.get('/compliance/events'),
   });
@@ -220,6 +221,10 @@ function ComplianceReport() {
     if (e.status === 'overdue') typeGroups[type].overdue++;
   }
 
+  // Reports derive every number from these rows. On a failed fetch the
+  // fallback [] would render a confident-looking report full of zeros —
+  // worse than no report at all for a compliance product.
+  if (isError) return <QueryError error={error} onRetry={refetch} what="compliance data" />;
   return (
     <Stack gap={4}>
       <Stack direction="row" align="center" gap={3}>
@@ -282,7 +287,7 @@ function ComplianceReport() {
 /* ── Clients Report ─────────────────────────────────────────────────── */
 
 function ClientsReport() {
-  const { data: clients = [] } = useQuery<Client[]>({
+  const { data: clients = [], isError, error, refetch } = useQuery<Client[]>({
     queryKey: ['clients', ''],
     queryFn: () => api.get('/clients?search='),
   });
@@ -306,6 +311,10 @@ function ClientsReport() {
   const gstAnnually  = clients.filter(c => c.gst_frequency === 'annually').length;
   const noGst        = clients.filter(c => !c.gst_frequency).length;
 
+  // Reports derive every number from these rows. On a failed fetch the
+  // fallback [] would render a confident-looking report full of zeros —
+  // worse than no report at all for a compliance product.
+  if (isError) return <QueryError error={error} onRetry={refetch} what="client data" />;
   return (
     <Stack gap={4}>
       <StatGrid $cols={4}>
@@ -391,7 +400,7 @@ function ClientsReport() {
 /* ── Tasks Report ───────────────────────────────────────────────────── */
 
 function TasksReport() {
-  const { data: tasks = [] } = useQuery<Task[]>({
+  const { data: tasks = [], isError, error, refetch } = useQuery<Task[]>({
     queryKey: ['tasks', 'all'],
     queryFn: () => api.get('/tasks'),
   });
@@ -416,6 +425,10 @@ function TasksReport() {
     { label: 'Done',           value: done,          tone: 'success' as const },
   ];
 
+  // Reports derive every number from these rows. On a failed fetch the
+  // fallback [] would render a confident-looking report full of zeros —
+  // worse than no report at all for a compliance product.
+  if (isError) return <QueryError error={error} onRetry={refetch} what="task data" />;
   return (
     <Stack gap={4}>
       <StatGrid $cols={4}>
@@ -460,7 +473,7 @@ function TasksReport() {
 /* ── Billing Report ─────────────────────────────────────────────────── */
 
 function BillingReport() {
-  const { data: invoices = [] } = useQuery<Invoice[]>({
+  const { data: invoices = [], isError, error, refetch } = useQuery<Invoice[]>({
     queryKey: ['invoices', 'all'],
     queryFn: () => api.get('/invoices'),
   });
@@ -482,6 +495,10 @@ function BillingReport() {
     return `₹${n.toLocaleString()}`;
   }
 
+  // Reports derive every number from these rows. On a failed fetch the
+  // fallback [] would render a confident-looking report full of zeros —
+  // worse than no report at all for a compliance product.
+  if (isError) return <QueryError error={error} onRetry={refetch} what="billing data" />;
   return (
     <Stack gap={4}>
       <StatGrid $cols={4}>
@@ -530,22 +547,41 @@ function BillingReport() {
 /* ── At-Risk Report ─────────────────────────────────────────────────── */
 
 function AtRiskReport() {
-  const { data: clients = [] } = useQuery<Client[]>({
+  const clientsQ  = useQuery<Client[]>({
     queryKey: ['clients', ''],
     queryFn: () => api.get('/clients?search='),
   });
-  const { data: events = [] } = useQuery<ComplianceEvent[]>({
+  const eventsQ   = useQuery<ComplianceEvent[]>({
     queryKey: ['compliance-events', 'all'],
     queryFn: () => api.get('/compliance/events'),
   });
-  const { data: tasks = [] } = useQuery<Task[]>({
+  const tasksQ    = useQuery<Task[]>({
     queryKey: ['tasks', 'all'],
     queryFn: () => api.get('/tasks'),
   });
-  const { data: invoices = [] } = useQuery<Invoice[]>({
+  const invoicesQ = useQuery<Invoice[]>({
     queryKey: ['invoices', 'all'],
     queryFn: () => api.get('/invoices'),
   });
+
+  const clients  = clientsQ.data  ?? [];
+  const events   = eventsQ.data   ?? [];
+  const tasks    = tasksQ.data    ?? [];
+  const invoices = invoicesQ.data ?? [];
+
+  // Risk scores combine all four sources, so ANY failure understates risk —
+  // a client would silently look safe because their overdue events didn't load.
+  // Refuse to render a partial risk assessment.
+  const failed = [clientsQ, eventsQ, tasksQ, invoicesQ].find(q => q.isError);
+  if (failed) {
+    return (
+      <QueryError
+        error={failed.error}
+        onRetry={() => { void clientsQ.refetch(); void eventsQ.refetch(); void tasksQ.refetch(); void invoicesQ.refetch(); }}
+        what="the at-risk report"
+      />
+    );
+  }
 
   type Tone = 'success' | 'primary' | 'warning' | 'destructive';
   type ClientRisk = {

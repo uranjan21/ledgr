@@ -7,6 +7,7 @@ import styled from 'styled-components';
 import { Card, CardHeader, CardTitle, Avatar, Badge, EmptyState, Skeleton, Stack, StatCard } from '@ledgr/ui';
 import { CheckSquare, Clock, ChevronLeft } from 'lucide-react';
 import { api } from '@/api/client';
+import { QueryError } from '@/components/QueryError';
 
 interface EmployeeStats {
   user: { id: string; name: string; email: string; role: string };
@@ -73,7 +74,7 @@ const ActivityRow = styled.div`
 
 export function EmployeePage() {
   const { id } = useParams<{ id: string }>();
-  const { data, isLoading } = useQuery<EmployeeStats>({
+  const { data, isLoading, isError, error, refetch } = useQuery<EmployeeStats>({
     queryKey: ['employee-stats', id],
     queryFn: () => api.get(`/admin/staff/${id}/stats`),
     enabled: !!id,
@@ -86,6 +87,11 @@ export function EmployeePage() {
         <StatGrid>{[1, 2].map(i => <Skeleton key={i} height={96} />)}</StatGrid>
       </Shell>
     );
+  }
+  // A failed request is not the same as "no such employee" — don't tell the
+  // user the record was removed when we simply couldn't load it.
+  if (isError) {
+    return <Shell><QueryError error={error} onRetry={refetch} what="this employee" /></Shell>;
   }
   if (!data) {
     return <Shell><EmptyState title="Employee not found" description="This staff member may have been removed." /></Shell>;

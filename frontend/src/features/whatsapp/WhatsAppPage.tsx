@@ -26,6 +26,7 @@ import {
   Clock, CheckCircle2, XCircle, Search, ChevronDown, ChevronRight, Users, List, Inbox,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { QueryError } from '@/components/QueryError';
 import { CmdBar, ToolbarSpacer, SearchField, FilterMenu } from '@/components/Toolbar';
 import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
 import {
@@ -206,7 +207,7 @@ export function WhatsAppPage() {
   const [acceptDoc, setAcceptDoc] = useState<ReviewDoc | null>(null);
   const [selectedChecklistId, setSelectedChecklistId] = useState<string>('');
 
-  const { data: allDocs = [], isLoading } = useQuery<ReviewDoc[]>({
+  const { data: allDocs = [], isLoading, isError, error, refetch } = useQuery<ReviewDoc[]>({
     queryKey: ['wa-review'], queryFn: () => api.get('/whatsapp/review-queue?status_filter=all'),
   });
   const { data: config } = useQuery<WaConfig>({ queryKey: ['wa-config'], queryFn: () => api.get('/whatsapp/config') });
@@ -348,6 +349,10 @@ export function WhatsAppPage() {
         <TabsContent value="queue">
           {isLoading ? (
             <Stack gap={2}>{[1, 2, 3, 4].map(i => <Skeleton key={i} height={56} />)}</Stack>
+          ) : isError ? (
+            // "Queue's clear" would be a dangerous thing to show on a failed
+            // load — the CA would think there's nothing to review.
+            <QueryError error={error} onRetry={refetch} what="the review queue" />
           ) : queueRows.length === 0 ? (
             <EmptyState icon={<CheckCircle2 />} title="Queue's clear" description="Nothing is waiting to be reviewed. New documents from clients land here first." />
           ) : (

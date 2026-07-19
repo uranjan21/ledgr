@@ -17,6 +17,10 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 _auth_limiter = RateLimiter(max_calls=settings.AUTH_RATE_LIMIT_PER_MIN, period_seconds=60)
 _auth_rate_limit = Depends(rate_limit_dep(_auth_limiter))
 
+# Verified against on unknown emails so login costs the same bcrypt work whether
+# or not the address exists (see login()). Computed once at import.
+_DUMMY_PASSWORD_HASH = hash_password("ledgr-login-timing-equalizer")
+
 
 @router.post(
     "/register",
@@ -56,10 +60,38 @@ async def register_firm(body: FirmRegister, session: AsyncSession = Depends(get_
 async def login(body: LoginRequest, session: AsyncSession = Depends(get_session)):
     result = await session.execute(select(User).where(User.email == body.email))
     user = result.scalar_one_or_none()
-    if not user or not verify_password(body.password, user.password_hash):
+    # Always run a bcrypt verify, even for unknown emails, so response time
+    # doesn't reveal whether an address is registered.
+    if user is None:
+        verify_password(body.password, _DUMMY_PASSWORD_HASH)
+        raise HTTPException(status_code=401, detail="Invalid credentials")
+    if not verify_password(body.password, user.password_hash):
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = create_access_token({"sub": str(user.id), "firm_id": str(user.firm_id), "role": user.role})
+    return TokenResponse(
+        access_token=token, user_id=str(user.id), firm_id=str(user.firm_id),
+        role=user.role, name=user.name, email=user.email,
+    )
+
+
+@router.post("/refresh", response_model=TokenResponse)
+async def refresh_token(
+    session: AsyncSession = Depends(get_session),
+    user: User = Depends(get_current_user),
+):
+    """Issue a fresh token for an already-authenticated caller (sliding session).
+
+    Deliberately not a refresh-token scheme: there is no separate long-lived
+    credential to store or revoke. A still-valid access token buys another
+    JWT_EXPIRE_MINUTES, so active users stay signed in while an abandoned
+    token still dies on schedule. Role/firm are re-read from the DB, so a
+    role change takes effect on the next refresh rather than lingering in an
+    old token's claims.
+    """
+    token = create_access_token(
+        {"sub": str(user.id), "firm_id": str(user.firm_id), "role": user.role}
+    )
     return TokenResponse(
         access_token=token, user_id=str(user.id), firm_id=str(user.firm_id),
         role=user.role, name=user.name, email=user.email,

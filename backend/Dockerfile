@@ -38,4 +38,11 @@ USER ledgr
 
 EXPOSE 8000
 
+# The in-process APScheduler must run in EXACTLY ONE process. This image runs
+# 2 uvicorn workers, so the scheduler is disabled here by default — run a single
+# dedicated scheduler process/service with RUN_SCHEDULER=true instead. Leaving it
+# on would double-fire daily_whatsapp_reminders (clients nudged twice) and race
+# nightly_refresh/daily_govt_sync against the same rows.
+ENV RUN_SCHEDULER=false
+
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

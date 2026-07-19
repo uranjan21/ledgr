@@ -12,6 +12,13 @@ import uuid
 # Must be set before app/config import so RateLimiter picks it up.
 os.environ.setdefault("AUTH_RATE_LIMIT_PER_MIN", "100000")
 
+# Run the suite against defaults only — never the developer's backend/.env.
+# Must be set before app.core.config is imported (Settings is instantiated at
+# module import). Without this, real Meta/Anthropic credentials leak in: tests
+# asserting the "not configured" fallback fail, and the Embedded Signup test
+# made a live HTTP call to graph.facebook.com using real app credentials.
+os.environ["LEDGR_IGNORE_DOTENV"] = "1"
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient

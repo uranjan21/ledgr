@@ -1,5 +1,9 @@
 # Production requirements — PostgreSQL only (no SQLite)
 # Use this on Render/Railway: pip install -r requirements-prod.txt
+#
+# Keep in sync with requirements.txt: every module imported at startup must be
+# here too. Verify with:
+#   pip install -r requirements-prod.txt && python -c "from app.main import app"
 fastapi==0.115.12
 uvicorn[standard]==0.34.3
 sqlmodel==0.0.24
@@ -7,10 +11,14 @@ asyncpg==0.30.0
 sqlalchemy[asyncio]==2.0.41
 pydantic==2.11.4
 pydantic-settings==2.9.1
-python-jose[cryptography]==3.4.0
-bcrypt==4.2.0
+email-validator==2.2.0   # pydantic EmailStr — imported at startup by app/schemas/auth.py
+PyJWT==2.10.1            # app/core/security.py does `import jwt` (NOT python-jose)
+passlib==1.7.4           # app/core/security.py CryptContext
+bcrypt==3.2.2            # pinned to match passlib 1.7.4 (bcrypt 4.x breaks its version probe)
 python-multipart==0.0.20
 anthropic==0.52.0
+python-dateutil==2.9.0.post0   # relativedelta — recurring_billing.py, document_checklist.py
+cryptography==44.0.0     # Fernet, app/core/crypto.py (was pulled in transitively by python-jose)
 pdfplumber==0.11.6
 python-docx==1.1.2
 openpyxl==3.1.5
@@ -20,5 +28,4 @@ supabase==2.15.2
 Pillow==11.2.1
 weasyprint==65.0
 jinja2==3.1.6
-alembic==1.15.2
 gunicorn==23.0.0

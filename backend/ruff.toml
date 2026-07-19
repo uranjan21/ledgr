@@ -1,0 +1,16 @@
+# Deliberately narrow: this codebase has never been linted, so the gate starts
+# at rules that catch real defects (undefined names, unused imports/variables)
+# rather than style. Widen later if it earns its keep — a noisy gate gets muted.
+line-length = 120
+target-version = "py311"
+
+[lint]
+select = ["F", "E9"]   # F = pyflakes, E9 = syntax/IO errors
+
+[lint.per-file-ignores]
+# Test files intentionally import fixtures for side effects.
+"tests/*" = ["F401"]
+# conftest imports every model module purely to populate SQLModel.metadata; the
+# `client` module name is then shadowed by the `client` HTTP fixture. Harmless
+# (the import is side-effect-only) but unavoidable without aliasing all 20+.
+"tests/conftest.py" = ["F401", "F811"]

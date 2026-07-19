@@ -45,7 +45,9 @@ async def analyze_multiple_documents(
     def try_read_text(storage_path: str, mime_type: str | None) -> str | None:
         """Try to extract text from local file for context."""
         try:
-            local = STORAGE_DIR / storage_path
+            # Portal/WhatsApp uploads store "local/<firm>/..." while the file
+            # actually lives at "storage/<firm>/..." — same handling as ai.py.
+            local = STORAGE_DIR / storage_path.removeprefix("local/")
             if not local.exists():
                 return None
             content = local.read_bytes()
@@ -157,7 +159,10 @@ Be specific, accurate, and cite the source document for each data point.
 DISCLAIMER: All analysis is AI-generated. Verify against original documents before filing.
 Only output valid JSON."""
 
-    text, tokens = await call_claude(prompt, max_tokens=4000)
+    try:
+        text, tokens = await call_claude(prompt, max_tokens=4000)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=f"AI not configured: {exc}")
 
     clean = re.sub(r"^```(?:json)?\s*", "", text.strip(), flags=re.MULTILINE)
     clean = re.sub(r"\s*```\s*$", "", clean.strip(), flags=re.MULTILINE)

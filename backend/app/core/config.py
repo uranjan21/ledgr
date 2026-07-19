@@ -6,6 +6,7 @@ Production safety:
 - Validates and strips CORS origins; refuses "*" in production.
 """
 import logging
+import os
 import secrets
 import sys
 from typing import Any, Tuple, Type
@@ -40,7 +41,11 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str = "change-me"
     JWT_ALGORITHM: str = "HS256"
-    JWT_EXPIRE_MINUTES: int = 1440
+    # 8h, not 24h. The token lives in localStorage (XSS-readable — accepted
+    # tradeoff, see AUDIT.md M9), so a shorter window limits how long a stolen
+    # token is useful. Active sessions don't get logged out at 8h: the frontend
+    # calls POST /auth/refresh periodically to slide the window.
+    JWT_EXPIRE_MINUTES: int = 480
 
     ANTHROPIC_API_KEY: str = ""
     # Valid model IDs as of SDK 0.52.x — verified against anthropic.types.Model
@@ -124,7 +129,14 @@ class Settings(BaseSettings):
     # Required to call POST /api/seed in any environment.
     SEED_TOKEN: str = ""
 
-    model_config = {"env_file": ".env", "extra": "ignore"}
+    # LEDGR_IGNORE_DOTENV=1 skips backend/.env entirely. The test suite sets it
+    # (see tests/conftest.py) so a developer's real Meta/Anthropic credentials
+    # can't leak into tests — the empty-string trick doesn't work here because
+    # _SkipEmptyEnvSource below deliberately ignores blank env vars.
+    model_config = {
+        "env_file": None if os.getenv("LEDGR_IGNORE_DOTENV") == "1" else ".env",
+        "extra": "ignore",
+    }
 
     @classmethod
     def settings_customise_sources(

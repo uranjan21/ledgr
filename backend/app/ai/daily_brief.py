@@ -20,7 +20,6 @@ from app.models.task import Task
 async def generate_daily_brief(firm_id: UUID, session: AsyncSession) -> tuple[dict, int]:
     today = date.today()
     tomorrow = today + timedelta(days=1)
-    three_days = today + timedelta(days=3)
 
     due_today_q = (
         select(ComplianceEvent, Client.name)

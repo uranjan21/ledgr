@@ -2,7 +2,20 @@ import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import path from 'path'
 
-export default defineConfig({
+export default defineConfig(({ command }) => {
+  // api/client.ts falls back to '/api' when VITE_API_URL is unset. That works in
+  // dev via the proxy below, but on a static host (Vercel) the catch-all SPA
+  // rewrite means '/api/*' resolves to index.html — every API call silently
+  // returns the app's own HTML instead of data. Fail the build instead.
+  if (command === 'build' && !process.env.VITE_API_URL) {
+    throw new Error(
+      'VITE_API_URL is not set. A production build without it ships an app whose ' +
+      'API calls resolve to index.html. Set VITE_API_URL to the backend origin ' +
+      '(e.g. https://api.ledgr.in/api) in your host\'s environment variables.'
+    );
+  }
+
+  return {
   plugins: [react()],
   resolve: {
     alias: {
@@ -34,4 +47,5 @@ export default defineConfig({
       },
     },
   },
+  }
 })

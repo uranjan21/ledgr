@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id, require_owner
+from app.core.deps import get_firm_id, require_owner
 from app.models.salary import SalaryRecord
 from app.models.user import User
 

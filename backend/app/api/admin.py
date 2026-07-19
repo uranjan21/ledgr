@@ -1,4 +1,3 @@
-from datetime import datetime, timezone
 from uuid import UUID
 
 from typing import Literal
@@ -157,7 +156,6 @@ async def payment_overview(
     """Payment overview — single query via GROUP BY instead of N+1 per client."""
     from collections import defaultdict
     from app.models.client import Client
-    from sqlalchemy import case
 
     # Fetch all invoices for the firm in one query, join client name
     inv_result = await session.execute(

@@ -8,10 +8,12 @@ import App from './App';
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     {/*
-      ThemeProvider injects the @ledgr/ui design system + global reset.
-      `globalStyles={false}` because index.css still owns the page reset during
-      the Tailwind → @ledgr/ui migration. Will flip to true once the migration
-      completes and index.css is removed.
+      ThemeProvider injects the @ledgr/ui design system + its global reset.
+      index.css is ALSO still imported and still carries a reset — but not a
+      redundant one: GlobalStyles only zeroes html/body, headings, p and lists,
+      while index.css additionally zeroes margin/padding on `*`. That universal
+      rule is load-bearing for current layouts, so don't drop index.css without
+      re-checking spacing across pages first.
     */}
     <ThemeProvider theme={lightTheme} globalStyles={true}>
       <App />

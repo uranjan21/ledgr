@@ -30,6 +30,12 @@ This document categorizes all the features of the Ledgr application.
 | **Message Drafter** | Drafts email/WhatsApp reminders for clients (requires CA review before sending). | Claude Sonnet |
 | **Multi-Document Analysis** | Reads multiple selected documents to provide an executive summary, consolidated data table, cross-document insights, information checklist, prioritized action items, and warnings/red flags. | Claude Sonnet |
 
+### Client Management
+- **Centralized Client Registry**: A unified hub to manage all clients and their details.
+- **Role-Based Access Control (RBAC)**: Ensure client data is accessed only by authorized personnel with owner/staff isolation.
+- **Client Archiving & GDPR Compliance**: "Right to be Forgotten" via soft-delete (`DELETE /clients/{id}`) to securely archive clients and lock their records, safeguarding PII while maintaining audit trails.
+- **Dynamic Data Models**: Supports scalable data structures allowing customized inputs per client type.
+
 ## 3. Role-Based Access Control (RBAC)
 
 The system features a 3-tier role system to ensure proper data access and security:

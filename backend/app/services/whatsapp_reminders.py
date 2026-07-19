@@ -70,7 +70,9 @@ async def run_document_reminders(
                     skipped += 1
                     continue
             client = clients.get(cyc.client_id)
-            to = (client.mobile or client.phone) if client else None
+            raw = (client.mobile or client.phone) if client else None
+            digits = "".join(c for c in (raw or "") if c.isdigit())
+            to = ("91" + digits[-10:]) if len(digits) == 10 else (digits if digits else None)
             if not to:
                 skipped += 1
                 continue

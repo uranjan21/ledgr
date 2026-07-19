@@ -6,7 +6,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.core.database import init_db, get_session
+from app.core.database import init_db
 
 logger = logging.getLogger(__name__)
 
@@ -48,6 +48,8 @@ async def _run_migrations() -> None:
             ("onboarding_status", "VARCHAR(20) NOT NULL DEFAULT 'approved'"),
         ],
         "invoices": [
+            ("payment_method",    "VARCHAR(30)"),
+            ("payment_reference", "VARCHAR(200)"),
             ("adjustment_amount", "FLOAT NOT NULL DEFAULT 0"),
             ("adjustment_type",   "VARCHAR(30)"),
             ("adjustment_reason", "TEXT"),
@@ -80,6 +82,30 @@ async def _run_migrations() -> None:
                     await session.commit()
                 except Exception:
                     await session.rollback()  # column already exists — safe to ignore
+
+        # Indexes/constraints added after initial table creation. Unlike the
+        # ADD COLUMN loop these are NOT safe to swallow silently — a unique
+        # index that fails to create (e.g. pre-existing duplicate rows) leaves
+        # the constraint absent, so log loudly instead of ignoring.
+        indexes: list[tuple[str, str]] = [
+            (
+                "uq_invoices_firm_number",
+                "CREATE UNIQUE INDEX IF NOT EXISTS uq_invoices_firm_number "
+                "ON invoices (firm_id, number)",
+            ),
+        ]
+        for index_name, ddl in indexes:
+            try:
+                await session.execute(text(ddl))
+                await session.commit()
+            except Exception:
+                await session.rollback()
+                logger.warning(
+                    "Could not create index %s — likely duplicate rows; "
+                    "de-duplicate then restart to enforce it.",
+                    index_name,
+                    exc_info=True,
+                )
 
         # One-time data fix: itr_type moved from free-text ITR-1..7 to 3 buckets
         # (audited | non_audited | salaried). Map old values by the row's own
