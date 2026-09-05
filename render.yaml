@@ -1,50 +1,97 @@
+# Render blueprint — https://render.com/docs/blueprint-spec
+#
+# Deploys the Ledgr API. The frontend deploys separately on Vercel (see
+# vercel.json at the repo root) and the database is a managed PostgreSQL
+# instance — either the one provisioned below or an external Supabase project.
+#
+# First deploy:
+#   1. New → Blueprint, point Render at this repository.
+#   2. Fill the `sync: false` values in the dashboard (they are secrets or
+#      environment-specific, so they are deliberately not in git).
+#   3. Set BACKEND_CORS_ORIGINS to your Vercel URL, and VITE_API_URL on Vercel
+#      to this service's URL + /api. Both sides must agree or the browser
+#      blocks every request.
+
 services:
-  # ── FastAPI Backend ──────────────────────────────────────────────────────────
   - type: web
     name: ledgr-api
     runtime: python
     region: singapore          # closest to India; change to ohio/frankfurt as needed
-    plan: free
+    plan: free                 # NOTE: free instances sleep after 15 min idle, so the
+                               # first request after a quiet period takes ~30s, and
+                               # the scheduler below does not run while asleep.
     rootDir: backend
     buildCommand: pip install --upgrade pip && pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # One worker keeps the in-process APScheduler unique (see RUN_SCHEDULER).
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /api/health
 
     envVars:
+      # ── Database ────────────────────────────────────────────────────────────
       - key: DATABASE_URL
-        sync: false            # set manually in Render dashboard (Supabase PostgreSQL URL)
+        fromDatabase:
+          name: ledgr-db
+          property: connectionString
+      # To use Supabase instead, delete the block above and the `databases:`
+      # section, then set DATABASE_URL manually with `sync: false`. A
+      # `postgres://` or `postgresql://` URL is rewritten to asyncpg at startup.
+
+      # ── Auth ────────────────────────────────────────────────────────────────
       - key: JWT_SECRET
-        generateValue: true    # Render auto-generates a secure random value
+        generateValue: true    # Render generates a secure random value once
       - key: JWT_ALGORITHM
         value: HS256
       - key: JWT_EXPIRE_MINUTES
-        value: "1440"
+        value: "480"           # 8h; the SPA slides the window via POST /auth/refresh
+
+      # ── CORS — must list the exact frontend origin, no trailing slash ────────
+      - key: BACKEND_CORS_ORIGINS
+        sync: false            # e.g. https://ledgr.vercel.app
+
+      # ── AI (optional; features degrade to a clean 503 without it) ───────────
       - key: ANTHROPIC_API_KEY
-        sync: false            # set manually in Render dashboard
+        sync: false
       - key: ANTHROPIC_SMALL_MODEL
         value: claude-haiku-4-5-20251001
       - key: ANTHROPIC_REASONING_MODEL
         value: claude-sonnet-4-6
-      - key: BACKEND_CORS_ORIGINS
-        sync: false            # set to your Vercel URL e.g. https://ledgr.vercel.app
-      - key: ENVIRONMENT
-        value: production
+
+      # ── Document storage ────────────────────────────────────────────────────
+      # Render's filesystem is EPHEMERAL: without Supabase Storage configured,
+      # every uploaded client document is destroyed on the next deploy or when
+      # a free instance sleeps. Set these before accepting real uploads.
       - key: SUPABASE_URL
-        sync: false
-      - key: SUPABASE_ANON_KEY
         sync: false
       - key: SUPABASE_SERVICE_ROLE_KEY
         sync: false
-      # Fernet key for per-firm WhatsApp secrets at rest. MUST be set explicitly:
-      # if left blank the app derives a key from JWT_SECRET, so the next
-      # JWT_SECRET rotation would make every stored WhatsApp credential
-      # permanently undecryptable. Generate once, then never change it:
+      - key: SUPABASE_ANON_KEY
+        sync: false
+
+      # ── Encryption of per-firm WhatsApp secrets at rest ──────────────────────
+      # Generate once and never change it. If left blank the key is derived from
+      # JWT_SECRET, so rotating JWT_SECRET would make every stored WhatsApp
+      # credential permanently undecryptable.
       #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
       - key: WHATSAPP_ENC_KEY
         sync: false
-      # The in-process APScheduler must run in EXACTLY ONE process. Safe at the
-      # single instance this file provisions; if you ever scale instances > 1,
-      # set this to false here and run one dedicated scheduler worker, or the
-      # daily jobs fire once per instance (double client reminders).
+
+      # ── Runtime ─────────────────────────────────────────────────────────────
+      - key: ENVIRONMENT
+        value: production
+      # The in-process APScheduler must run in EXACTLY ONE process. Safe with the
+      # single worker above. If you ever scale instances or workers, set this to
+      # false here and run one dedicated scheduler service, or the daily jobs
+      # fire once per process and clients get duplicate reminders.
       - key: RUN_SCHEDULER
         value: "true"
+      # Required to call POST /api/seed. Leave unset in production unless you
+      # deliberately want the demo-data endpoint reachable.
+      - key: SEED_TOKEN
+        sync: false
+
+databases:
+  - name: ledgr-db
+    databaseName: ledgr
+    user: ledgr
+    plan: free                 # NOTE: Render's free PostgreSQL expires after 30 days.
+    region: singapore
