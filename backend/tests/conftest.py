@@ -58,6 +58,20 @@ def _reset_claude_client_singleton():
     claude_client._client = None
 
 
+@pytest.fixture(autouse=True)
+def _isolate_blob_storage(tmp_path, monkeypatch):
+    """Redirect uploaded-file storage into a per-test temp dir.
+
+    Upload tests otherwise write real files into `backend/storage/` and leave
+    them there — which is how three client documents ended up committed to git.
+    """
+    from app.core import storage
+
+    root = (tmp_path / "storage").resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(storage, "STORAGE_ROOT", root)
+
+
 @pytest_asyncio.fixture
 async def engine():
     eng = create_async_engine(

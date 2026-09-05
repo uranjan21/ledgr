@@ -81,6 +81,27 @@ async def test_portal_upload_document(client, portal_client_row):
     assert body["status"] == "pending"
 
 
+async def test_portal_uploaded_file_is_readable_by_the_firm(
+    client, auth_client, portal_client_row, session_factory
+):
+    """Regression: a client-portal upload must be servable back to the CA.
+
+    Portal uploads used to record `storage_path="local/<firm>/..."` while the
+    bytes sat at `storage/<firm>/...`, so `GET /documents/{id}/file` looked in
+    `storage/local/<firm>/...`, missed, and returned a text placeholder instead
+    of the document the client had just sent.
+    """
+    files = {"file": ("statement.pdf", io.BytesIO(b"%PDF-1.4 portal payload"), "application/pdf")}
+    upload = await client.post(f"/api/portal/{portal_client_row}/documents", files=files)
+    assert upload.status_code == 200, upload.text
+    doc_id = upload.json()["id"]
+
+    served = await auth_client.get(f"/api/documents/{doc_id}/file")
+    assert served.status_code == 200, served.text
+    assert served.content == b"%PDF-1.4 portal payload"
+    assert served.headers["content-type"].startswith("application/pdf")
+
+
 async def test_portal_upload_rejects_disallowed_mime(client, portal_client_row):
     files = {"file": ("bad.exe", io.BytesIO(b"MZ"), "application/x-msdownload")}
     res = await client.post(f"/api/portal/{portal_client_row}/documents", files=files)

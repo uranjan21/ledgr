@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.ai.claude_client import call_claude
+from app.core import storage
 from app.core.ai_limiter import ai_limit
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
@@ -39,18 +40,12 @@ async def analyze_multiple_documents(
 
     # Fetch all docs, enforce firm scope
     # For unanalyzed docs, attempt to read raw text from storage
-    from pathlib import Path
-    STORAGE_DIR = Path("storage")
-
     def try_read_text(storage_path: str, mime_type: str | None) -> str | None:
-        """Try to extract text from local file for context."""
+        """Try to extract text from a stored document for context."""
         try:
-            # Portal/WhatsApp uploads store "local/<firm>/..." while the file
-            # actually lives at "storage/<firm>/..." — same handling as ai.py.
-            local = STORAGE_DIR / storage_path.removeprefix("local/")
-            if not local.exists():
+            content = storage.load(storage_path)
+            if content is None:
                 return None
-            content = local.read_bytes()
             if mime_type and "pdf" in mime_type:
                 import pdfplumber, io
                 text = ""

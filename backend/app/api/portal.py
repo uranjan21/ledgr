@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core import storage
 from app.core.database import get_session
 from app.core.rate_limit import RateLimiter, rate_limit_dep
 from app.models.client import Client
@@ -113,23 +114,20 @@ async def portal_upload_document(
     # `api/documents.py` and are shared here.
     from app.api.documents import sanitize_filename, validate_upload
     import uuid as _uuid_lib
-    from pathlib import Path
 
     safe_name = sanitize_filename(file.filename)
     mime_type = file.content_type or "application/octet-stream"
     validate_upload(content, mime_type, safe_name)
 
     stored_name = f"{_uuid_lib.uuid4().hex}_{safe_name}"
-    upload_dir = Path("storage") / str(client.firm_id) / str(client_id)
-    upload_dir.mkdir(parents=True, exist_ok=True)
-    file_path = upload_dir / stored_name
-    file_path.write_bytes(content)
+    storage_path = f"{client.firm_id}/{client_id}/{stored_name}"
+    storage.save(storage_path, content, mime_type)
 
     doc = Document(
         firm_id=client.firm_id,
         client_id=client_id,
         filename=safe_name,
-        storage_path=f"local/{client.firm_id}/{client_id}/{stored_name}",
+        storage_path=storage_path,
         mime_type=mime_type,
         size=size,
         doc_class=doc_class,
