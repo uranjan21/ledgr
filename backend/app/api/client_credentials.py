@@ -6,9 +6,11 @@ from sqlmodel import select
 
 from app.core.crypto import decrypt_secret, encrypt_secret
 from app.core.database import get_session
-from app.core.deps import get_firm_id
+from app.core.deps import get_firm_id, require_maintainer_plus
+from app.models.audit_log import AuditLog
 from app.models.client import Client
 from app.models.client_credential import ClientCredential
+from app.models.user import User
 from app.schemas.client_credential import (
     ClientCredentialCreate,
     ClientCredentialRead,
@@ -108,9 +110,28 @@ async def reveal_client_credential(
     credential_id: UUID,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(require_maintainer_plus),
 ):
-    """Decrypt and return the stored password. A deliberate, separate action from listing."""
+    """Decrypt and return a stored government-portal password.
+
+    Gated to maintainer+ and audited. These are live credentials for the
+    client's GST, e-filing, MCA and TRACES accounts — reading one is more
+    sensitive than deleting a document, which is already maintainer-gated, and
+    a firm needs to be able to answer "who looked at this, and when".
+    """
     cred = await session.get(ClientCredential, credential_id)
     if not cred or cred.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Credential not found")
+
+    session.add(AuditLog(
+        firm_id=firm_id,
+        actor_user_id=user.id,
+        action="credential_revealed",
+        target_type="client_credential",
+        target_id=cred.id,
+        # The label and client, never the secret itself.
+        detail={"label": cred.label, "client_id": str(cred.client_id)},
+    ))
+    await session.commit()
+
     return ClientCredentialReveal(password=decrypt_secret(cred.password_encrypted))

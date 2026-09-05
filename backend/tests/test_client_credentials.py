@@ -176,3 +176,71 @@ async def test_cross_firm_client_credentials_not_reachable(auth_client, other_fi
 
     res = await auth_client.delete(f"/api/client-credentials/{other_cred_id}")
     assert res.status_code == 404
+
+
+# ── Reveal: role gate + audit trail ──────────────────────────────────────────
+
+@pytest_asyncio.fixture
+async def staff_token(client, session_factory, seed):
+    """Bearer token for a staff-role user in the same firm.
+
+    Returns the token rather than a configured client: `auth_client` and this
+    fixture share one httpx instance, so mutating its headers here would be
+    overwritten by whichever fixture resolves last.
+    """
+    from app.core.security import hash_password
+    from app.models.user import User
+
+    uid = uuid.uuid4()
+    async with session_factory() as s:
+        s.add(User(id=uid, firm_id=seed["firm_id"], name="Staffer",
+                   email="staff-cred@test.ledgr.in", role="staff",
+                   password_hash=hash_password("staff1234")))
+        await s.commit()
+    res = await client.post("/api/auth/login",
+                            json={"email": "staff-cred@test.ledgr.in", "password": "staff1234"})
+    return res.json()["access_token"]
+
+
+async def test_reveal_is_denied_to_staff(auth_client, cred_client, staff_token):
+    """Staff must not be able to decrypt a client's government-portal password."""
+    created = await auth_client.post(f"/api/clients/{cred_client}/credentials", json={
+        "label": "Income Tax e-Filing", "username": "u", "password": "portal-secret",
+    })
+    cred_id = created.json()["id"]
+
+    res = await auth_client.post(
+        f"/api/client-credentials/{cred_id}/reveal",
+        headers={"Authorization": f"Bearer {staff_token}"},
+    )
+    assert res.status_code == 403, res.text
+
+
+async def test_reveal_writes_an_audit_entry(auth_client, cred_client, session_factory, seed):
+    """A firm must be able to answer 'who read this credential, and when'."""
+    from sqlmodel import select
+
+    from app.models.audit_log import AuditLog
+
+    created = await auth_client.post(f"/api/clients/{cred_client}/credentials", json={
+        "label": "TRACES", "username": "u", "password": "portal-secret",
+    })
+    cred_id = created.json()["id"]
+
+    res = await auth_client.post(f"/api/client-credentials/{cred_id}/reveal")
+    assert res.status_code == 200, res.text
+    assert res.json()["password"] == "portal-secret"
+
+    async with session_factory() as s:
+        rows = (await s.execute(
+            select(AuditLog).where(AuditLog.action == "credential_revealed")
+        )).scalars().all()
+
+    assert len(rows) == 1
+    entry = rows[0]
+    assert entry.firm_id == seed["firm_id"]
+    assert entry.actor_user_id == seed["user_id"]
+    assert str(entry.target_id) == cred_id
+    assert entry.detail["label"] == "TRACES"
+    # The secret itself must never be written to the audit log.
+    assert "portal-secret" not in str(entry.detail)
