@@ -1,12 +1,13 @@
 import logging
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Header, Request, status
+from fastapi import Depends, FastAPI, HTTPException, Header, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
-from app.core.database import init_db
+from app.core.database import check_db, get_session, init_db
 
 logger = logging.getLogger(__name__)
 
@@ -231,8 +232,28 @@ app.include_router(agents_router, prefix="/api")
 
 
 @app.get("/api/health")
-async def health():
-    return {"status": "ok", "service": "ledgr"}
+async def health(session: AsyncSession = Depends(get_session)):
+    """Liveness + database readiness.
+
+    Render and most load balancers poll this to decide whether an instance
+    should receive traffic. Reporting "ok" while the database is unreachable
+    would keep a broken instance in rotation, so the DB check is part of the
+    verdict — a 503 lets the platform hold traffic or restart the instance.
+
+    The probe runs on the same session dependency the API uses, so it exercises
+    the connection real requests would get rather than a separate one.
+    """
+    db_ok = await check_db(session)
+    body = {
+        "status": "ok" if db_ok else "degraded",
+        "service": "ledgr",
+        "version": app.version,
+        "database": "ok" if db_ok else "unreachable",
+    }
+    return JSONResponse(
+        status_code=status.HTTP_200_OK if db_ok else status.HTTP_503_SERVICE_UNAVAILABLE,
+        content=body,
+    )
 
 
 @app.post("/api/seed")

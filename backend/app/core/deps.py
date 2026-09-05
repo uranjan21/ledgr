@@ -25,7 +25,14 @@ async def get_current_user(
     user_id = payload.get("sub")
     if user_id is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
-    result = await session.execute(select(User).where(User.id == UUID(user_id)))
+    try:
+        subject = UUID(str(user_id))
+    except (ValueError, AttributeError, TypeError):
+        # A token we signed but whose `sub` is not a UUID (an old token format,
+        # a hand-crafted one). Without this it raised ValueError out of the
+        # dependency and surfaced as a 500 rather than "your token is invalid".
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token")
+    result = await session.execute(select(User).where(User.id == subject))
     user = result.scalar_one_or_none()
     if user is None:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found")
