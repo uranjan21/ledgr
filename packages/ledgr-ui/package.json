@@ -1,7 +1,7 @@
 {
   "name": "@ledgr/ui",
   "version": "0.1.0",
-  "description": "Ledgr UI — themable, styled-components-based component library. No Tailwind, no shadcn. Configurable from a single theme.",
+  "description": "Ledgr UI \u2014 themable, styled-components-based component library. No Tailwind, no shadcn. Configurable from a single theme.",
   "license": "MIT",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -45,6 +45,6 @@
     "react-dom": "^18.3.0",
     "styled-components": "^6.1.13",
     "tsup": "^8.3.0",
-    "typescript": "^5.6.0"
+    "typescript": "^6.0.2"
   }
 }
