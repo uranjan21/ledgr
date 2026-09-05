@@ -55,7 +55,8 @@ services:
       context: .
       dockerfile: Dockerfile.web
       args:
-        VITE_API_URL: ${VITE_API_URL:-}
+        # Same-origin: Caddy serves the SPA and proxies /api to the backend.
+        VITE_API_URL: ${VITE_API_URL:-/api}
     restart: unless-stopped
     environment:
       DOMAIN: ${DOMAIN:-localhost}

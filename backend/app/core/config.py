@@ -41,9 +41,9 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str = "change-me"
     JWT_ALGORITHM: str = "HS256"
-    # 8h, not 24h. The token lives in localStorage (XSS-readable — accepted
-    # tradeoff, see AUDIT.md M9), so a shorter window limits how long a stolen
-    # token is useful. Active sessions don't get logged out at 8h: the frontend
+    # 8h, not 24h. The token lives in localStorage (XSS-readable — an accepted
+    # tradeoff documented in SECURITY.md), so a shorter window limits how long a
+    # stolen token is useful. Active sessions don't get logged out at 8h: the frontend
     # calls POST /auth/refresh periodically to slide the window.
     JWT_EXPIRE_MINUTES: int = 480
 

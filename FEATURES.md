@@ -1,7 +1,7 @@
 # Ledgr Features
 
-This document categorizes all the features of the Ledgr application.
-**Note to Agents:** This file must be updated automatically whenever a new feature is added to the codebase.
+A catalogue of what the application does. Keep it current when features land —
+the README links here for the full list.
 
 ## 1. Core Modules
 

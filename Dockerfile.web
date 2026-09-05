@@ -14,8 +14,11 @@ RUN npm ci
 COPY packages/ledgr-ui packages/ledgr-ui
 COPY frontend frontend
 
-# Same-origin by default ('/api'); override for a split-host backend.
-ARG VITE_API_URL=""
+# Same-origin by default: Caddy proxies /api to the backend on this host, so a
+# relative base is correct. Override with a full origin for a split-host deploy.
+# It must not be empty — vite.config.ts fails the build rather than ship an app
+# whose API calls resolve to index.html.
+ARG VITE_API_URL="/api"
 ENV VITE_API_URL=$VITE_API_URL
 
 RUN npm run build:ui && npm run build:frontend

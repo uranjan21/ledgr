@@ -4,7 +4,7 @@
 > client management, GST/TDS/ROC/ITR compliance tracking, AI document extraction,
 > billing, and a client self-service portal.
 
-**Status:** Production-ready. Deploys on a single VPS via Docker Compose (Caddy edge + FastAPI + PostgreSQL); a managed Vercel/Render/Supabase split is also supported.
+**Deployment:** Vercel (frontend) + Render (API + PostgreSQL) is the primary supported path; Docker Compose on a single VPS (Caddy edge + FastAPI + PostgreSQL) is the self-hosting option. See [DEPLOY.md](DEPLOY.md).
 
 ---
 
@@ -28,22 +28,28 @@ Ledgr digitises the day-to-day of a CA firm:
 |-------|-----------|
 | **Frontend** | React 18.3, TypeScript 6, Vite 8, React Router 6.30, TanStack Query 5, styled-components 6 |
 | **Design system** | `@ledgr/ui` (in-repo workspace package, tsup-built), semantic theme tokens |
-| **Backend** | FastAPI 0.109, SQLModel 0.0.24 / SQLAlchemy 2 (async), Pydantic v2 |
+| **Backend** | FastAPI 0.115, SQLModel 0.0.24 / SQLAlchemy 2 (async), Pydantic v2 |
 | **Database** | PostgreSQL (prod, via asyncpg) · SQLite/aiosqlite (local + tests) |
 | **AI** | Anthropic Claude (Haiku for fast classification, Sonnet for extraction/reasoning) |
-| **Storage** | Supabase Storage (prod) · local disk fallback |
+| **Storage** | `app/core/storage.py` — local disk, mirrored to Supabase Storage when configured |
 | **Auth** | JWT (PyJWT, HS256), passlib/bcrypt |
 | **Jobs** | APScheduler (in-process scheduler) |
-| **Hosting** | Single VPS via Docker Compose (Caddy + FastAPI + PostgreSQL) · optional managed split (Vercel + Render + Supabase) |
+| **Hosting** | Vercel + Render + Supabase · or a single VPS via Docker Compose (Caddy + FastAPI + PostgreSQL) |
 
-**Scale of the codebase:** 24 data models · 23 API routers · ~115 REST endpoints · 19 frontend feature areas · 7 AI modules.
+**Scale of the codebase:** 28 data models · 27 API routers · 166 REST endpoints · 22 frontend feature areas · 9 AI modules.
 
 ---
 
 ## 3. Deployment topology
 
-**Primary: single VPS via Docker Compose** (`docker compose up -d --build`). Three
-containers on one host, only the edge is exposed:
+**Primary: Vercel + Render.** The SPA is a static build on Vercel; the API and
+PostgreSQL run on Render. `VITE_API_URL` is baked into the bundle at build time
+and also becomes the app's CSP `connect-src`, so the two sides must be configured
+to agree. Render's filesystem is ephemeral, which makes Supabase Storage
+mandatory there rather than optional.
+
+**Self-hosting: single VPS via Docker Compose** (`docker compose up -d --build`).
+Three containers on one host, only the edge is exposed:
 
 ```
         Internet (:80 / :443)
@@ -73,7 +79,7 @@ containers on one host, only the edge is exposed:
 > Files: `docker-compose.yml`, `Dockerfile.web` (monorepo → Caddy), `backend/Dockerfile`,
 > `Caddyfile`, `.env.production.example`. See `DEPLOY.md` for the step-by-step.
 
-**Alternative: managed split** — `frontend/vercel.json` (Vercel SPA) + `render.yaml`
+**Managed split** — `vercel.json` at the repo root (Vercel SPA) + `render.yaml`
 (Render FastAPI) + Supabase (Postgres + Storage), wired by `VITE_API_URL` and
 `BACKEND_CORS_ORIGINS`.
 
@@ -293,14 +299,17 @@ required" (checklist) and "what's collected" (uploaded files with AI analysis) s
 
 | Control | Implementation |
 |---------|----------------|
-| Tenant isolation | `firm_id` scoping on every query (audited) |
-| AuthN | JWT (HS256), bcrypt passwords, 24 h expiry |
+| Tenant isolation | `firm_id` from the JWT scopes every query; tested per router |
+| AuthN | JWT (HS256), bcrypt passwords, 8 h expiry with a sliding `/auth/refresh` |
 | AuthZ | Role hierarchy (owner > maintainer > staff); `require_owner` on sensitive routes |
 | Rate limiting | Login + portal upload limiters |
 | Production guard | Refuses to boot with weak/short `JWT_SECRET`, `*`/empty CORS |
 | Transport | HTTPS end-to-end; CORS locked to known origin |
-| Frontend headers | `X-Content-Type-Options`, `X-Frame-Options: DENY`, XSS-Protection, Referrer-Policy (via `vercel.json`) |
-| Secrets | `.env` git-ignored; secrets injected via host dashboards |
+| Frontend headers | `X-Content-Type-Options`, `X-Frame-Options: DENY`, `Referrer-Policy`, `Permissions-Policy`, HSTS (via `vercel.json` / the Caddyfile) |
+| CSP | Generated at build time from `VITE_API_URL` and injected as a `<meta>` tag, so `connect-src` names the real API origin (`frontend/vite.config.ts`) |
+| Blob paths | All storage keys pass through `app/core/storage.py`, which rejects `..`, absolute paths and drive letters |
+| Credential vault | Reveal is maintainer+ only and writes an `AuditLog` entry |
+| Secrets | `.env` git-ignored; injected via host dashboards. **Note:** keys committed to this repo's early history are compromised — see [SECURITY.md](SECURITY.md) |
 | Per-firm secrets at rest | WhatsApp access tokens / app secrets are Fernet-encrypted (`app/core/crypto.py`) before storage; the config API returns only a masked last-4, never the plaintext |
 
 ### 8.1 Per-firm WhatsApp connection (multi-tenant)
@@ -323,18 +332,25 @@ deploys.
 
 ## 9. Production readiness
 
-**Validated for deploy:**
-- ✅ Frontend build clean, code-split, cached; SPA rewrite configured.
-- ✅ Backend boots under `ENVIRONMENT=production` with valid secrets; rejects weak config.
-- ✅ `asyncpg` in requirements; `DATABASE_URL` auto-normalized to async driver.
-- ✅ Multi-tenant isolation audited; no cross-tenant leak.
-- ✅ Global mutation error feedback; 404 route; error boundary.
-- ✅ Tests green: **22 backend** (auth, gating, filing logic, config) · **5 frontend**.
+**In place:**
+- Frontend build is clean, code-split and cached; SPA rewrite and security headers configured.
+- The backend refuses to boot under `ENVIRONMENT=production` with a default or short `JWT_SECRET`, or a wildcard/empty CORS list. CI asserts this guard still fires.
+- `DATABASE_URL` is normalised to the asyncpg driver, so a pasted `postgres://` URL works unedited.
+- PostgreSQL pooling uses `pool_pre_ping` and a 280s recycle, so a connection closed by the provider's pooler does not surface as a 500.
+- `/api/health` reports database reachability and returns 503 when it fails, so a load balancer can act on it.
+- Multi-tenant isolation is enforced on every router and covered by tests.
+- Unhandled exceptions return a generic 500; traces are logged, never sent to the client.
+- AI routes degrade to a clean 503 without an API key, and are budget-capped per user and per firm.
+- Tests: **358 backend**, **31 frontend**, with ruff and eslint gating CI.
 
-**Must do before/at deploy (operator actions):**
-1. 🔴 **Rotate all secrets** that were once committed to git history (Anthropic key, OpenAI key, `JWT_SECRET`, Supabase service-role key, `DATABASE_URL`). Render auto-generates a fresh `JWT_SECRET`; the rest must be regenerated on their provider dashboards and set as Render env vars.
-2. Set `BACKEND_CORS_ORIGINS` to the exact Vercel URL; set `VITE_API_URL` in Vercel to the Render `/api` URL.
-3. For persistent document storage, install/configure **Supabase Storage** (Render's free-tier disk is ephemeral — local-stored files are lost on redeploy).
+**Operator actions before going live:**
+1. **Rotate every secret that was ever committed to git history** — the Anthropic and OpenAI keys, the Supabase credentials, and `JWT_SECRET`. See the runbook in [SECURITY.md](SECURITY.md); revoking at the provider is what matters, not the history rewrite.
+2. Set `BACKEND_CORS_ORIGINS` to the exact frontend origin, and `VITE_API_URL` to the API origin plus `/api`.
+3. Configure Supabase Storage, or deploy where the disk persists. Without it, uploaded documents are destroyed on the next deploy.
+4. Set `WHATSAPP_ENC_KEY` explicitly and record it; deriving it from `JWT_SECRET` couples secret rotation to data loss.
+5. Keep `RUN_SCHEDULER=true` on exactly one process.
+
+**Known correctness gaps** are listed in the README under Status and limitations — most significantly, money is stored as `float`.
 
 ---
 
@@ -342,8 +358,8 @@ deploys.
 
 | Suite | Tooling | Coverage |
 |-------|---------|----------|
-| Backend | pytest + pytest-asyncio + httpx + in-memory SQLite | auth flow, route gating, filing status logic, DB-URL normalization |
-| Frontend | vitest + React Testing Library + jsdom | utilities + component render |
+| Backend | pytest + pytest-asyncio + httpx + in-memory SQLite | 358 tests, 33 files. Every router, including tenant isolation and role gating on each. |
+| Frontend | vitest + React Testing Library + jsdom | 31 tests, 6 files. Auth store, API client, formatting, two components — thin relative to 22 feature areas. |
 
 Run:
 ```bash

@@ -1,277 +1,336 @@
-# Ledgr — AI-Powered Practice Management for Chartered Accountants
+# Ledgr
 
-> A production-quality, full-stack SaaS workspace for Indian CAs to manage clients, compliance, documents, tasks, billing, and team — supercharged by AI agents.
+**Practice management for Indian Chartered Accountants.** Clients, statutory
+compliance deadlines, document collection, filing workflow, billing and team — in
+one multi-tenant workspace, with Claude-powered assistance where it earns its keep.
 
-**Frontend (Live):** <https://ledgr-app-mu.vercel.app>
-**Repo:** <https://github.com/uranjan21/ledgr>
-**Local dev:** `http://localhost:5173` (frontend) · `http://localhost:8000` (backend)
-
----
-
-## What is Ledgr?
-
-Ledgr is a practice management platform built exclusively for Chartered Accountants (CAs) in India. It replaces scattered spreadsheets, email threads, and manual reminders with a single workspace where the CA and their team can:
-
-- Track every client's compliance obligations (GST, TDS, ITR, ROC) with auto-generated deadlines
-- Manage tasks on a Notion-style Kanban/Table board with multi-assignee support
-- Upload documents of any format and let AI extract, classify and summarize them
-- Draft client messages (email/WhatsApp) with AI, review, and log communications
-- Run multi-document consolidated analysis for complex filings
-- Generate and track invoices with a formatted digital receipt
-- Manage team members with 3-tier roles (Owner / Maintainer / Staff)
-- Get a role-specific AI assistant grounded in the firm's real data + Indian CA law
+React + TypeScript frontend · FastAPI + PostgreSQL backend · MIT licensed.
 
 ---
 
-## Tech Stack
+## Contents
 
-| Layer | Technology |
-| --- | --- |
-| **Frontend** | React 18 + TypeScript + Vite |
-| **UI** | styled-components + the in-repo `@ledgr/ui` design system (`packages/ledgr-ui`) + Fraunces/Archivo fonts. No Tailwind, no shadcn. |
-| **State** | TanStack Query + Zustand |
-| **Backend** | Python 3.11 + FastAPI |
-| **ORM** | SQLModel (SQLAlchemy + Pydantic) |
-| **Database** | SQLite (local dev) / PostgreSQL via Supabase (production) |
-| **Auth** | FastAPI JWT (PyJWT + passlib) |
-| **AI** | Anthropic Claude API (claude-sonnet-4-6 + claude-haiku-4-5) |
-| **Background jobs** | APScheduler |
-| **Deploy** | Vercel (frontend) · Render (backend) · Supabase (DB) |
-| **CI/CD** | GitHub Actions |
+- [What it does](#what-it-does)
+- [Screenshot tour](#screenshot-tour) — *not yet included*
+- [Tech stack](#tech-stack)
+- [Running it locally](#running-it-locally)
+- [Demo data](#demo-data)
+- [Repository layout](#repository-layout)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Security](#security)
+- [Status and limitations](#status-and-limitations)
+- [Contributing](#contributing)
+- [License](#license)
 
 ---
 
-## Features
+## What it does
 
-### Core Modules
+A CA firm's work is a queue of statutory deadlines, a scramble for client
+documents, and an invoice at the end. Ledgr models that directly.
 
 | Module | What it does |
 | --- | --- |
-| **Dashboard** | Role-specific daily view — Owner sees firm-wide stats + AI brief; Staff sees only their tasks |
-| **Clients** | Permanent client records with PAN/GSTIN/CIN, compliance profile, history timeline |
-| **Compliance** | Auto-generated deadline calendar for GST, TDS, ITR, ROC with list + calendar view |
-| **Tasks** | Kanban board + Table view (Notion-style), drag-and-drop, multi-assignee, projects, tags |
-| **Documents** | One per-client workspace (master-detail): required-document checklist + uploaded files, AI classification & field extraction; received files auto-tick the onboarding checklist |
-| **WhatsApp** | Inbound documents land "to review" (accept/reject with auto-reply); By-client + global views; per-firm Cloud API connection set up self-serve in Settings |
-| **Billing** | Invoice create / edit / delete, formatted digital receipt (PDF-ready), By-Client collections tracker, WhatsApp send + UPI link, payment tracking |
-| **Admin** | Team management (add/edit/delete members, assign roles), employee profiles, payment tracker |
-| **Reports** | Cross-module views over compliance, clients, tasks and invoices. Frontend-only — it aggregates the existing endpoints, there is no `reports` router |
-| **Credential Manager** | Per-client government-portal logins, encrypted at rest with Fernet (`client_credentials` router + `core/crypto.py`) |
-| **AI Assistant** | Role-aware chat with tool-calling, markdown rendering, Indian CA law knowledge, resizable panel |
+| **Dashboard** | Role-specific daily view. Owners see firm-wide load and an AI brief; staff see only their assigned work. |
+| **Clients** | Client registry with PAN/GSTIN/CIN, a compliance profile (which returns apply), grouping, and a per-client activity timeline. |
+| **Compliance** | Auto-generated statutory deadline calendar for GST, TDS, ITR and ROC, plus a government-notice tracker. |
+| **Filing Hub** | The workflow engine: each filing cycle moves *documents pending → received → verified → filed*, with reminders and auto-invoicing on completion. |
+| **Documents** | Per-client workspace pairing a required-document checklist with uploaded files. AI classifies and extracts fields; received files tick the checklist. |
+| **WhatsApp** | Clients send documents over WhatsApp; they land in a review queue (accept / reject with auto-reply). Each firm connects its own Cloud API number. |
+| **Tasks** | Kanban and table views, drag-and-drop, multi-assignee, projects and tags. |
+| **Billing** | Invoices with GST, recurring billing, UPI payment links, digital receipts, and a per-client collections tracker. |
+| **Client portal** | A link-addressed page where a client uploads documents and sees their invoices and deadlines, without an account. |
+| **Credential vault** | Per-client government-portal logins, encrypted at rest. Reveal is restricted to owner/maintainer and audited. |
+| **Admin** | Team management, roles, employee profiles, and the firm-wide audit log. |
 
-### 5 AI Agents
+### The AI parts
 
-| Agent | Purpose | Model |
+Five Claude-backed features, each with a deterministic fallback — the app is fully
+usable with no API key, and AI routes return a clean `503` rather than failing a page.
+
+| Feature | Purpose | Model |
 | --- | --- | --- |
-| **Daily Brief** | Morning summary of deadlines, overdue items, risks | Haiku (cheap) |
-| **Document Extraction** | Classify doc type + extract structured fields + auto-create tasks for notices | Haiku → Sonnet |
-| **DB Copilot** | Read-only tool-calling agent answers questions about real firm data | Sonnet |
-| **Backlog Planner** | Ranks overdue work by penalty-risk (₹/day), estimates effort | Sonnet |
-| **Message Drafter** | Drafts email/WhatsApp reminders for clients (CA reviews before sending) | Sonnet |
+| Daily brief | Morning summary of deadlines, overdue items and risks | Haiku |
+| Document extraction | Classify a document, extract structured fields, raise tasks for notices | Haiku → Sonnet |
+| Copilot | Read-only tool-calling agent answering questions about the firm's own data | Sonnet |
+| Backlog planner | Ranks overdue work by penalty exposure (₹/day) and estimated effort | Sonnet |
+| Message drafter | Drafts client reminders for review before sending — never auto-sends | Sonnet |
 
-### 3-Tier Role System
+Usage is capped per user, per day and per firm (`AI_LIMIT_*`, `AI_FIRM_TOKEN_BUDGET_DAILY`)
+so a runaway loop cannot run up an unbounded bill.
 
-| Role | Access |
-| --- | --- |
-| **Owner** | Full access — all pages, Admin panel, hard-delete, salary management |
-| **Maintainer** | Senior staff — modify/delete documents, manage clients, see firm backlog |
-| **Staff** | Employee view — their assigned tasks only, view documents, update AI fields |
+### Compliance deadline engine
 
-### Client Communication System
+Recurring statutory deadlines are generated from each client's compliance profile:
 
-- Draft email, WhatsApp, or SMS messages for clients
-- Triggers: Work Done · Payment Reminder · Document Request · Custom
-- AI generates a draft; CA reviews, edits, and marks as "Sent"
-- Live preview shows the message exactly as it will look (green WhatsApp bubble, blue email)
-- Every sent message logged in the client timeline
+| Return | Cadence | Applies to |
+| --- | --- | --- |
+| GSTR-1 | 11th of the following month | GST regular / QRMP |
+| GSTR-3B | 20th of the following month | All GST registrants |
+| GSTR-9 (annual) | 31 Dec | GST registrants |
+| TDS payment | 7th (30 Apr for March) | TDS deductors |
+| TDS returns 24Q/26Q | 31 Jul · 31 Oct · 31 Jan · 31 May | TDS deductors |
+| Advance tax | 15 Jun · 15 Sep · 15 Dec · 15 Mar | ITR filers |
+| ITR (non-audit) | 31 Jul | Individuals |
+| ITR (audit) | 31 Oct | Audit cases |
+| Tax audit 3CA/3CB-3CD | 30 Sep | Audit cases |
+| ROC AOC-4 | 29 Oct | Private limited |
+| ROC MGT-7 | 28 Nov | Private limited |
+| LLP Form 11 | 30 May | LLP |
+| LLP Form 8 | 30 Oct | LLP |
 
-### Multi-Document Consolidated Analysis
-
-- Select multiple documents from the database table (checkboxes)
-- Floating "Analyze Together" toolbar appears
-- State-of-purpose input: "What are you working on?"
-- AI reads all selected docs together and returns:
-  - Executive Summary
-  - Consolidated Data Table (all extracted fields merged, with source citations)
-  - Cross-document insights
-  - Information checklist (available / missing / needs verification)
-  - Action items ranked by priority
-  - Warnings and red flags
+> **These dates are indicative.** Statutory due dates change, and extensions are
+> common. Verify against the official GST, MCA and Income Tax portals before
+> relying on any date this app shows you.
 
 ---
 
-## Quick Start (Local)
+## Screenshot tour
 
-### Prerequisites
+Not yet included. If you deploy an instance, `docs/screenshots/` is the intended home.
 
-- Python 3.11+
-- Node.js 20+
-- Anthropic API key (from console.anthropic.com)
+---
 
-### 1. Backend
+## Tech stack
 
-> Fastest path: `./run.sh` from the repo root does all of the below (both servers,
-> venv, optional seed). The manual steps are here for when you need them.
+| Layer | Choice |
+| --- | --- |
+| Frontend | React 18, TypeScript, Vite, React Router 6, TanStack Query 5, Zustand |
+| Styling | styled-components with semantic theme tokens. No Tailwind, no shadcn. |
+| Design system | `@ledgr/ui` — an in-repo workspace package, built with tsup |
+| Backend | FastAPI, SQLModel (SQLAlchemy 2 async), Pydantic v2 |
+| Database | PostgreSQL in production (asyncpg) · SQLite locally and in tests |
+| Auth | JWT (PyJWT, HS256) with passlib/bcrypt |
+| AI | Anthropic Claude — Haiku for cheap classification, Sonnet for reasoning |
+| Blob storage | Supabase Storage, with a local-disk fallback |
+| Background jobs | APScheduler, in-process |
+
+Roughly 28 data models, 27 routers, 166 REST endpoints, 22 frontend feature areas.
+
+---
+
+## Running it locally
+
+**Prerequisites:** Python 3.11+, Node.js 20+. An Anthropic API key is optional —
+without it the AI features degrade gracefully and everything else works.
+
+### Quick start
 
 ```bash
-cd backend
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
-# Create backend/.env with at least JWT_SECRET and ANTHROPIC_API_KEY.
-# See .env.production.example for the full list of supported settings.
-python3 -m uvicorn app.main:app --reload --port 8000
+git clone https://github.com/uranjan21/ledgr.git
+cd ledgr
+cp .env.example backend/.env      # then edit: set JWT_SECRET at minimum
+./run.sh                          # starts both servers
 ```
 
-SQLite database is auto-created at `backend/cadesk.db` on first startup
-(the filename still carries the old CA-Desk name — see Naming in `CLAUDE.md`).
+`run.sh` creates the backend virtualenv, starts uvicorn on **:8000** and Vite on
+**:5173**, and seeds demo data if `SEED_TOKEN` is set.
 
-**Seed demo data** (8 clients, tasks, compliance events, invoices). The endpoint
-requires the `SEED_TOKEN` from your `backend/.env` and is disabled in production:
+### Manual
+
+Two things trip people up, so they are called out first:
+
+1. **This is an npm-workspaces monorepo.** Install from the repo root. `npm ci`
+   inside `frontend/` cannot resolve the `@ledgr/ui` workspace dependency.
+2. **The frontend imports `@ledgr/ui` from its built `dist/`**, which is
+   gitignored. Run `npm run build:ui` before anything else, and again after
+   editing the package — Vite pre-bundles dependencies and will not notice
+   otherwise.
+
+```bash
+# Frontend (from the repo root)
+npm ci
+npm run build:ui
+npm run dev:frontend            # → http://localhost:5173
+
+# Backend
+cd backend
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt -r requirements-dev.txt
+uvicorn app.main:app --reload --port 8000
+```
+
+The Vite dev proxy sends `/api` to `http://localhost:8000`, so the backend has to
+be on port 8000 specifically.
+
+SQLite is created automatically at `backend/cadesk.db` on first start. The
+filename still carries the project's pre-rename name (CA-Desk → Ledgr); so do a
+few internal identifiers.
+
+### Configuration
+
+Copy `.env.example` to `backend/.env`. Every setting is documented there and in
+`backend/app/core/config.py`. The ones that matter:
+
+| Variable | Notes |
+| --- | --- |
+| `JWT_SECRET` | Required. The app refuses to start in production with a default or short value. |
+| `DATABASE_URL` | `sqlite+aiosqlite:///./cadesk.db` locally. A `postgres://` URL is rewritten to asyncpg automatically. |
+| `ANTHROPIC_API_KEY` | Optional. Without it, AI endpoints return 503 and the rest of the app is unaffected. |
+| `SEED_TOKEN` | Required to call `POST /api/seed`, in every environment. |
+| `WHATSAPP_PROVIDER` | `mock` by default — no external calls, fully testable. `meta` for the real Cloud API. |
+| `SUPABASE_*` | Optional locally, **required on any host with an ephemeral filesystem** — see [Deployment](#deployment). |
+
+---
+
+## Demo data
 
 ```bash
 curl -X POST http://localhost:8000/api/seed -H "X-Seed-Token: $SEED_TOKEN"
 ```
 
-### 2. Frontend
-
-This is an npm-workspaces monorepo, and the frontend imports `@ledgr/ui` via its
-**built** `dist/` — build the package first or the dev server won't resolve it:
-
-```bash
-npm install          # from the repo root
-npm run build:ui     # build @ledgr/ui
-npm run dev:frontend # → http://localhost:5173
-```
-
-The Vite dev proxy hardcodes `/api → http://localhost:8000`, so the backend must
-run on port 8000 specifically.
-
-### Demo Credentials
+Creates a demo firm with 12 clients, compliance events, tasks, documents and invoices.
 
 | Role | Email | Password |
 | --- | --- | --- |
-| Owner (CA Rajesh Sharma) | `demo@ledgr.in` | `demo1234` |
-| Staff (Priya Mehta) | `priya@ledgr.in` | `staff1234` |
-| Maintainer (Amit Verma) | `amit@ledgr.in` | `amit1234` |
+| Owner | `demo@ledgr.in` | `demo1234` |
+| Maintainer | `amit@ledgr.in` | `amit1234` |
+| Staff | `priya@ledgr.in` | `staff1234` |
 
-> Source of truth is `backend/app/seed/demo_data.py` — if these ever disagree, the seed file wins.
+`backend/app/seed/demo_data.py` is the source of truth; if this table ever
+disagrees with it, the seed file wins.
 
 ---
 
-## Project Structure
+## Repository layout
 
 ```text
 ledgr/
-├── .github/workflows/         # CI/CD pipelines
-│   ├── ci.yml                 # Frontend typecheck/tests/build + backend ruff/pytest
-│   ├── deploy-frontend.yml    # Auto-deploy to Vercel on main push
-│   └── deploy-backend.yml     # Trigger Render redeploy on main push
-│
-├── frontend/
-│   ├── vercel.json            # SPA rewrites + security headers
-│   └── src/
-│       ├── api/client.ts      # Typed fetch wrapper (no axios)
-│       ├── lib/auth.ts        # Zustand auth store (clears query cache on logout)
-│       ├── types/index.ts     # Shared TypeScript types
-│       └── features/
-│           ├── auth/          # Enterprise login/register with validation
-│           ├── dashboard/     # Role-specific dashboards (owner/maintainer/staff)
-│           ├── clients/       # Client list + detail page with 6 tabs
-│           ├── communications/# Client messaging (email/WhatsApp/SMS)
-│           ├── compliance/    # Calendar + list view + generate deadlines
-│           ├── tasks/         # Kanban + Table + Backlog views
-│           ├── documents/     # Database table + preview panel + multi-doc analysis
-│           ├── billing/       # Invoice CRUD + formatted receipt
-│           ├── admin/         # Team management + employee profiles + payment tracker
-│           ├── assistant/     # Resizable AI chat panel
-│           ├── settings/      # Firm profile + team + data management + audit log
-│           ├── support/       # Ticket system + FAQ
-│           └── legal/         # Privacy policy + terms
-│
 ├── backend/
-│   ├── requirements.txt       # 17 pure-Python packages (no C/Rust compilation)
-│   ├── runtime.txt            # python-3.11.0 (Render buildpack pin)
-│   ├── fly.toml               # Fly.io config (alternative deploy)
-│   ├── Dockerfile             # Multi-stage Docker build
 │   └── app/
-│       ├── main.py            # FastAPI app + lifespan
-│       ├── core/
-│       │   ├── config.py      # Pydantic settings
-│       │   ├── database.py    # Async SQLAlchemy engine + auto create_all
-│       │   ├── security.py    # PyJWT + passlib/bcrypt
-│       │   └── deps.py        # Auth + firm_id scoping + role guards
-│       ├── models/            # 30 SQLModel tables
-│       ├── schemas/           # Pydantic request/response schemas
-│       ├── api/               # 27 FastAPI routers
-│       ├── ai/                # 7 AI agent files
-│       ├── services/          # Deadline engine (13 Indian compliance return types)
-│       ├── jobs/              # APScheduler nightly refresh
-│       └── seed/              # Demo firm with 8 clients
+│       ├── main.py          FastAPI app, lifespan, startup migrations
+│       ├── core/            config · database · security · deps (auth + RBAC)
+│       │                    crypto (Fernet) · storage (blobs) · rate limiting
+│       ├── models/          28 SQLModel tables, all scoped by firm_id
+│       ├── schemas/         Pydantic request/response DTOs
+│       ├── api/             27 routers, mounted under /api
+│       ├── ai/              Claude integration and prompts
+│       ├── services/        deadline engine · GST sync · reminders · billing
+│       ├── jobs/            APScheduler cron jobs
+│       └── seed/            demo data
 │
-├── render.yaml                # Render service definition
-├── DEPLOY.md                  # Step-by-step deployment guide
-├── Pending.md                 # Active backlog
-├── PROGRESS.md                # Session journal (see AGENTS.md)
-├── AUDIT.md                   # Open audit findings
-└── README.md                  # This file
+├── frontend/src/
+│   ├── api/client.ts        typed fetch wrapper (no axios)
+│   ├── lib/                 auth store, query client, formatting
+│   ├── components/          app shell, toolbar, master-detail
+│   └── features/            22 page areas, one directory each
+│
+├── packages/ledgr-ui/       the @ledgr/ui design system
+│
+├── vercel.json              frontend build + headers (monorepo-aware)
+├── render.yaml              backend service + database blueprint
+├── docker-compose.yml       self-hosting: Caddy + FastAPI + PostgreSQL
+├── ARCHITECTURE.md          system design, data model, key workflows
+├── DEPLOY.md                deployment guide
+├── CONTRIBUTING.md          development workflow and conventions
+└── SECURITY.md              security model and vulnerability reporting
 ```
 
 ---
 
-## Indian Compliance Deadline Engine
+## Testing
 
-Auto-generates recurring statutory deadlines from each client's compliance profile:
+```bash
+# Backend — 358 tests
+cd backend && ENVIRONMENT=development python -m pytest -q
+ruff check .
 
-| Return | Cadence | Applicable To |
-| --- | --- | --- |
-| GSTR-1 | 11th of following month | GST regular/QRMP |
-| GSTR-3B | 20th of following month | All GST registrants |
-| GSTR-9 Annual | 31 Dec | GST registrants |
-| TDS Payment | 7th (30 Apr for March) | TDS deductors |
-| TDS Returns 24Q/26Q | 31 Jul / 31 Oct / 31 Jan / 31 May | TDS deductors |
-| Advance Tax | 15 Jun / 15 Sep / 15 Dec / 15 Mar | ITR filers |
-| ITR (non-audit) | 31 Jul | Individuals |
-| ITR (audit) | 31 Oct | Audit cases |
-| Tax Audit 3CA/3CB-3CD | 30 Sep | Audit cases |
-| ROC AOC-4 | 29 Oct | Pvt Ltd |
-| ROC MGT-7 | 28 Nov | Pvt Ltd |
-| LLP Form 11 | 30 May | LLP |
-| LLP Form 8 | 30 Oct | LLP |
+# Frontend
+cd frontend && npm test
+npx tsc -b --noEmit
+npx eslint .
 
-> ⚠️ Due dates are indicative. Always verify against official GST/MCA/Income-Tax portals.
+# Design system
+npm run type-check --workspace @ledgr/ui
+```
 
----
+CI runs all of the above on every pull request, plus a job asserting that the
+backend still refuses to boot in production with a weak `JWT_SECRET` or wildcard
+CORS.
 
-## Security
-
-- Every API query is scoped to `firm_id` from JWT — cross-firm data access is impossible
-- Roles: `owner` > `maintainer` > `staff` — enforced at the route level
-- Passwords: bcrypt-hashed via passlib
-- Destructive actions: two-step (type client name + modal confirm) + AuditLog entry
-- CORS locked to configured origins
-- **Never stored:** portal passwords, DSC PINs, bank credentials, card numbers
+Backend coverage is good — every router has tests, including tenant isolation and
+role gating. **Frontend coverage is not**: 6 test files against 22 feature areas.
+See [CONTRIBUTING.md](CONTRIBUTING.md) if you want somewhere useful to start.
 
 ---
 
 ## Deployment
 
-| Service | Platform | Status |
-| --- | --- | --- |
-| **Frontend** | Vercel (free) | ✅ Live — <https://ledgr-app-mu.vercel.app> |
-| **Backend** | Render (free) | 🔄 Configuring — see DEPLOY.md |
-| **Database** | Supabase (free) | SQLite locally, PostgreSQL in production |
+Two supported paths, both documented step by step in **[DEPLOY.md](DEPLOY.md)**:
 
-See **DEPLOY.md** for the complete step-by-step guide.
+1. **Vercel + Render** — frontend on Vercel, API and PostgreSQL on Render.
+   Free tiers work for evaluation. This is what `vercel.json` and `render.yaml` configure.
+2. **Docker Compose on one VPS** — Caddy (auto-TLS) + FastAPI + PostgreSQL.
+   Costs a few dollars a month, but has no cold starts and a persistent volume.
+
+> **Read this before letting anyone upload a real document.** On Render, Fly,
+> Railway and similar hosts the filesystem is ephemeral: it is wiped on every
+> deploy, and on free tiers whenever the instance sleeps. Ledgr writes uploads to
+> local disk and mirrors them to Supabase Storage only if `SUPABASE_URL` and
+> `SUPABASE_SERVICE_ROLE_KEY` are set. Without them, every client document is
+> destroyed on the next deploy, silently. Either configure Supabase or self-host
+> with a mounted volume.
 
 ---
 
-## Roadmap (Post-MVP)
+## Security
 
-- Direct e-filing / DSC integration with GST portal / MCA
-- Client-facing portal with document upload
-- WhatsApp & email auto-send (currently draft-only)
-- Native mobile app (React Native — backend API is mobile-ready)
-- Payment gateway integration
-- India data residency (self-hosted PostgreSQL, DPDP Act compliance)
-- Multi-language UI (Hindi, Marathi, Tamil)
-- Celery + Redis for background jobs (replace APScheduler at scale)
+The full model — tenancy, roles, secret handling, and what is deliberately *not*
+protected — is in **[SECURITY.md](SECURITY.md)**, along with how to report a
+vulnerability. In brief:
+
+- **Multi-tenancy** is the core invariant: every query filters on the `firm_id`
+  carried in the JWT. Cross-firm reads are covered by tests on every router.
+- **Roles** are `owner` > `maintainer` > `staff`, enforced server-side. The UI
+  hides what a role cannot do; the API is what actually enforces it.
+- **Passwords** are bcrypt-hashed. Login runs the same work for unknown emails so
+  response time does not reveal which addresses are registered.
+- **Client portal passwords are stored reversibly**, encrypted with Fernet,
+  because the product's job is to hand them back to the CA. Reveal is restricted
+  to owner/maintainer and every reveal is audited. This is a real, deliberate
+  risk — read the SECURITY.md section before storing anything sensitive.
+- **The client portal is unauthenticated**, addressed by an unguessable UUID.
+  Anyone holding the link sees that client's documents, invoices and deadlines.
+
+---
+
+## Status and limitations
+
+Honest assessment, so you can judge whether this fits your use:
+
+- **Production-shaped, not battle-tested.** The tests pass and the security model
+  is coherent, but this has not run a real firm's year-end.
+- **Money is stored as `float`, not `Decimal`.** Binary rounding accumulates in
+  invoice totals. Fixing it needs a data migration; it is the most significant
+  known correctness issue.
+- **No Alembic.** Schema changes are additive: new columns go in the `migrations`
+  dict in `app/main.py`, which runs on startup. Workable at this size, but it is
+  not a migration system and will not survive a rename or a type change.
+- **Government portal sync is not implemented.** `app/services/gsp/` defines the
+  adapter interface and ships a manual and a sandbox stub. Nothing talks to
+  gst.gov.in — and automating those logins is not sanctioned by the authorities.
+- **WhatsApp defaults to a mock provider.** Real sending needs a Meta Cloud API
+  number per firm; see [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).
+- **Frontend test coverage is thin**, as noted above.
+- **The scheduler is in-process.** It must run in exactly one process
+  (`RUN_SCHEDULER`), which caps horizontal scaling until it moves to a worker.
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers
+the development workflow, the conventions that matter (multi-tenancy, the
+migration rule, the `@ledgr/ui` build step), and where help is most useful.
+
+---
+
+## License
+
+MIT — see [LICENSE](LICENSE).
+
+Ledgr is not affiliated with, endorsed by, or connected to the Institute of
+Chartered Accountants of India, the GST Network, the Ministry of Corporate
+Affairs, or the Income Tax Department. It is a practice-management tool, not
+tax advice.

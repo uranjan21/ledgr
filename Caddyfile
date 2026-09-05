@@ -20,12 +20,15 @@
 	@assets path /assets/*
 	header @assets Cache-Control "public, max-age=31536000, immutable"
 
-	# Security headers (mirror the Vercel config)
+	# Security headers (mirror vercel.json). The Content-Security-Policy is not
+	# set here: it is generated from VITE_API_URL at build time and shipped as a
+	# <meta> tag, so it names whatever API origin this build actually targets.
 	header {
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "DENY"
-		X-XSS-Protection "1; mode=block"
 		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Strict-Transport-Security "max-age=63072000; includeSubDomains"
 		-Server
 	}
 }
