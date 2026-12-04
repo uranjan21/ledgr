@@ -8,7 +8,7 @@
   --foreground: #0f1d1a;
   --card: #ffffff;
   --card-foreground: #0f1d1a;
-  --primary: #114b3f;
+  --primary: #5c7048;
   --primary-foreground: #fdfbf4;
   --secondary: #e7e2d4;
   --secondary-foreground: #0f1d1a;
@@ -20,10 +20,10 @@
   --border: #d8d3c6;
   --ring: #c8a449;
   --radius: 0.75rem;
-  --shadow-elevated: 0 24px 60px -28px rgba(12, 55, 46, 0.55);
+  --shadow-elevated: 0 24px 60px -28px rgba(72, 88, 57, 0.55);
 
   /* ── Ledgr semantic aliases — used in inline styles across the app ── */
-  --ledgr-primary: #114b3f;
+  --ledgr-primary: #5c7048;
   --ledgr-accent: #e0c781;
   --ledgr-destructive: #b5532a;
   --ledgr-success: #2d7a4f;
@@ -32,10 +32,10 @@
   --ledgr-muted: #e7e2d4;
   --ledgr-muted-foreground: #5a6a63;
   --ledgr-border: #d8d3c6;
-  --ledgr-sidebar-bg: #0c1f1a;
+  --ledgr-sidebar-bg: #232d1b;
 
   /* chart palette (recharts) */
-  --chart-1: #114b3f;
+  --chart-1: #5c7048;
   --chart-2: #3d7a5f;
   --chart-3: #c8a449;
   --chart-4: #b5532a;
@@ -143,7 +143,7 @@ textarea {
   height: auto;
   clip: auto;
   white-space: normal;
-  background: #114b3f;
+  background: #5c7048;
   color: #fdfbf4;
   font-size: 0.875rem;
   font-weight: 600;

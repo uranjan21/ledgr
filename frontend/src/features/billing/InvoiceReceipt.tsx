@@ -12,8 +12,8 @@ import { palette } from '@/theme/tokens';
  * few are pulled from `palette` anyway so a rebrand doesn't leave the invoice
  * on the old colours; the remaining greys are generic document chrome.
  */
-const BRAND_DARK = palette.teal[800];  // #0c372e — exact match for what was inlined
-const BRAND      = palette.teal[700];  // #114b3f — exact match (brand primary)
+const BRAND_DARK = palette.teal[800];  // #485839
+const BRAND      = palette.teal[700];  // #5c7048 (brand primary)
 // NOTE: this was a one-off #e0c781 that exists nowhere in the palette.
 // gold[200] (#ecd58a) is the nearest scale value — a barely-perceptible shift
 // on the light-gold-on-dark-teal accents. Revert to the literal if that exact

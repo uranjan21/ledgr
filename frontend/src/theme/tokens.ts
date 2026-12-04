@@ -9,18 +9,18 @@ import type { PaletteShape, RadiiScale } from '@ledgr/ui';
 /* ── Palette ─────────────────────────────────────────────────────────── */
 
 export const palette = {
-  // Ledgr brand
+  // Ledgr brand — bay leaf (key kept as "teal" so existing references don't churn)
   teal: {
-    50: "#e8f0ed",
-    100: "#c7d9d0",
-    200: "#a0bdaf",
-    300: "#79a18e",
-    400: "#5b8b76",
-    500: "#3d7a5f",
-    600: "#266a4f",
-    700: "#114b3f", // brand primary
-    800: "#0c372e",
-    900: "#082720",
+    50: "#f1f4ed",
+    100: "#dfe6d6",
+    200: "#c5d2b7",
+    300: "#a8ba94",
+    400: "#8da279",
+    500: "#78905f",
+    600: "#6a8052",
+    700: "#5c7048", // brand primary
+    800: "#485839",
+    900: "#333f29",
   },
   gold: {
     50: "#fbf5e6",
