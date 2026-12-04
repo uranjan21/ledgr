@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
@@ -137,9 +138,29 @@ async def generate_invoice_from_recurring(
 
     client = await session.get(Client, rb.client_id)
 
-    # Build invoice number
+    # Invoice number: stable, readable prefix per client per month, with a
+    # sequence suffix so a second invoice in the same month does not collide
+    # with uq_invoices_firm_number. Without the suffix, billing a client twice
+    # in one month raised IntegrityError and surfaced as a 500.
     now = datetime.now(timezone.utc)
-    inv_number = f"INV-{now.year}-{now.month:02d}-{str(rb.client_id)[:4].upper()}"
+    base = f"INV-{now.year}-{now.month:02d}-{str(rb.client_id)[:4].upper()}"
+    taken = set(
+        (
+            await session.execute(
+                select(Invoice.number).where(
+                    Invoice.firm_id == firm_id,
+                    Invoice.number.like(f"{base}%"),
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    inv_number = base
+    seq = 1
+    while inv_number in taken:
+        seq += 1
+        inv_number = f"{base}-{seq}"
 
     gst_rate = 0.18
     amount = rb.amount
@@ -176,7 +197,17 @@ async def generate_invoice_from_recurring(
     rb.next_billing_date = rb.next_billing_date + delta
     session.add(rb)
 
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        # Two concurrent generations picked the same sequence number. The
+        # read-then-insert above narrows the window but cannot close it, so
+        # report a retryable conflict instead of a 500.
+        await session.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Another invoice was created for this client at the same moment. Please retry.",
+        )
     await session.refresh(invoice)
     return {
         "invoice_id": str(invoice.id),

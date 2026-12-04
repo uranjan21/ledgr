@@ -229,10 +229,23 @@ async def extract_doc(
     from app.ai.document_extraction import extract_document
     try:
         result = await extract_document(document_id, file_content, session)
+    except RuntimeError as exc:
+        # No API key configured — same contract as every other AI route.
+        raise HTTPException(status_code=503, detail=f"AI not configured: {exc}") from exc
     except Exception as exc:
+        # The file could not be parsed before the model was ever called. That is
+        # a problem with the uploaded document, not an upstream failure, so
+        # report it as a client error and do not echo the parser's exception
+        # class back to the caller.
+        logger.warning(
+            "Document extraction failed for %s (%s)", document_id, doc.filename, exc_info=True
+        )
         raise HTTPException(
-            status_code=502,
-            detail=f"AI extraction failed: {type(exc).__name__}: {str(exc)[:240]}",
+            status_code=422,
+            detail=(
+                "This document could not be read for extraction. It may be corrupt, "
+                "password-protected, or a scan with no extractable text."
+            ),
         ) from exc
 
     interaction = AIInteraction(
