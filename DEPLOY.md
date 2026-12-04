@@ -208,6 +208,7 @@ is `(pool_size + max_overflow) × workers`, and it has to stay under PostgreSQL'
 | --- | --- |
 | Every API call returns the app's HTML | `VITE_API_URL` was unset at build time, so calls hit the SPA rewrite |
 | Network errors in the console, nothing in server logs | CORS or CSP mismatch — see [step 3](#3-confirm-the-two-sides-agree) |
+| Render build fails on `pydantic-core` / `greenlet` | Render defaulted to a Python version without wheels. `render.yaml` pins `PYTHON_VERSION=3.11.9`; `runtime.txt` is ignored by Render |
 | Backend exits immediately at boot | The production config guard. The log names the problem: weak `JWT_SECRET`, or `*` in `BACKEND_CORS_ORIGINS` |
 | 500s after an idle period | Pre-ping should prevent this; check `DATABASE_URL` uses the pooler endpoint your provider expects |
 | Uploaded documents return a text placeholder | The file is gone — ephemeral disk with no Supabase mirror |

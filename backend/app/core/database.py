@@ -56,8 +56,57 @@ async def init_db() -> None:
         gst_filing, recurring_billing, communication_log, reminder_template, cycle_document_link,
         office, task_template, automation_rule, reminder_config, whatsapp, notice,
     )
+    if not _IS_SQLITE:
+        _use_timestamptz()
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
+        if not _IS_SQLITE:
+            await _convert_naive_timestamps(conn)
+
+
+def _use_timestamptz() -> None:
+    """Make every DateTime column TIMESTAMPTZ on PostgreSQL.
+
+    The models default timestamps to `datetime.now(timezone.utc)` (timezone-aware),
+    but SQLModel maps `datetime` to TIMESTAMP WITHOUT TIME ZONE. SQLite accepts
+    the mismatch; asyncpg rejects it ("can't subtract offset-naive and
+    offset-aware datetimes"), which fails almost every insert on PostgreSQL.
+    """
+    from sqlalchemy import DateTime
+
+    for table in SQLModel.metadata.tables.values():
+        for column in table.columns:
+            if isinstance(column.type, DateTime):
+                column.type = DateTime(timezone=True)
+
+
+async def _convert_naive_timestamps(conn) -> None:
+    """One-time, idempotent upgrade of tables created before TIMESTAMPTZ was used.
+
+    `create_all` never alters existing tables, so a database first created with
+    naive columns keeps them. Existing values were written as UTC.
+    """
+    from sqlalchemy import text
+
+    names = list(SQLModel.metadata.tables.keys())
+    rows = await conn.execute(
+        text(
+            "SELECT table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() "
+            "AND data_type = 'timestamp without time zone' "
+            "AND table_name = ANY(:names)"
+        ),
+        {"names": names},
+    )
+    for table_name, column_name in rows.fetchall():
+        # Identifiers come from the catalog filtered to our own table names.
+        await conn.execute(
+            text(
+                f'ALTER TABLE "{table_name}" ALTER COLUMN "{column_name}" '
+                f"TYPE TIMESTAMP WITH TIME ZONE USING \"{column_name}\" AT TIME ZONE 'UTC'"
+            )
+        )
+        logger.info("Converted %s.%s to TIMESTAMPTZ", table_name, column_name)
 
 
 async def check_db(session: AsyncSession) -> bool:
