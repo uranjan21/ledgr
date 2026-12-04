@@ -853,11 +853,11 @@ export function LoginPage() {
             <BrandEyebrow>Practice Management</BrandEyebrow>
             <BrandTitle>Your entire CA<br />practice, unified.</BrandTitle>
             <BrandLead>
-              Clients, compliance deadlines, documents, tasks and billing — all in one intelligent workspace supercharged by AI.
+              Clients, compliance deadlines, documents, tasks and billing — every part of the practice in one place.
             </BrandLead>
             <FeatureList>
               {[
-                { Icon: Sparkles,    text: 'AI agents that extract, classify and summarize documents' },
+                { Icon: Sparkles,    text: 'Clients send documents over WhatsApp, straight into your review queue' },
                 { Icon: ShieldCheck, text: 'Role-based access for owner, maintainer and staff' },
                 { Icon: Building2,   text: 'Multi-client compliance calendar for GST, TDS, ITR & ROC' },
               ].map(({ Icon, text }) => (

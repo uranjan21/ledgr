@@ -9,6 +9,7 @@ from app.core import storage
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.core.ai_limiter import ai_limit
+from app.core.features import AI_COMING_SOON, require_ai
 from app.models.ai_interaction import AIInteraction
 from app.models.user import User
 from app.core.config import settings
@@ -93,6 +94,7 @@ async def get_daily_brief(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    require_ai()
     await ai_limit.check("brief", user.id, firm_id, session)
 
     from app.ai.daily_brief import generate_daily_brief
@@ -138,7 +140,14 @@ async def chat(
                 "source": "needs_ai",
             }
 
-    # 3) Escalate to the AI copilot (auto mode, or user opted in).
+    # 3) Nothing deterministic matched and AI is off. Answer 200, not 503:
+    #    the FAQ and live-data replies above are real features, so failing the
+    #    whole panel over one question it cannot answer yet would misrepresent
+    #    what the assistant does. force_ai lands here too, by design.
+    if not settings.AI_ENABLED:
+        return {"response": AI_COMING_SOON, "tokens": 0, "source": "coming_soon"}
+
+    # 4) Escalate to the AI copilot (auto mode, or user opted in).
     await ai_limit.check("chat", user.id, firm_id, session)
     from app.ai.copilot import firm_copilot
     response_text, tokens = await firm_copilot(
@@ -161,6 +170,7 @@ async def get_backlog_plan(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    require_ai()
     await ai_limit.check("backlog", user.id, firm_id, session)
 
     from app.ai.backlog_planner import plan_backlog
@@ -186,6 +196,7 @@ async def draft_reminder(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    require_ai()
     ai_limit.validate_reminder(body)
     await ai_limit.check("reminder", user.id, firm_id, session)
 
@@ -212,6 +223,7 @@ async def extract_doc(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    require_ai()
     await ai_limit.check("extraction", user.id, firm_id, session)
 
     from app.models.document import Document
@@ -273,6 +285,7 @@ async def document_qa(
     firm_id: UUID = Depends(get_firm_id),
     user: User = Depends(get_current_user),
 ):
+    require_ai()
     ai_limit.validate_qa(body)
     await ai_limit.check("qa", user.id, firm_id, session)
 

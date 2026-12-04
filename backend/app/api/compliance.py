@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.ai_limiter import ai_limit
+from app.core.features import require_ai
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.models.ai_interaction import AIInteraction
@@ -289,6 +290,7 @@ async def parse_notice_text(
     if not body.raw_text or not body.raw_text.strip():
         raise HTTPException(status_code=400, detail="No notice text provided")
 
+    require_ai()
     await ai_limit.check("chat", user.id, firm_id, session)
 
     from app.ai.notice_parser import parse_notice

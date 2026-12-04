@@ -24,6 +24,7 @@ import {
   LayoutTemplate, RefreshCw, Clock, ChevronRight, Receipt as ReceiptIcon,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { useFeatures } from '@/lib/features';
 import { RECURRENCE_OPTIONS } from '@/lib/selectIcons';
 import type { Task, Client } from '@/types';
 import { useAuth } from '@/lib/auth';
@@ -1004,6 +1005,7 @@ export function TasksPage() {
   const [filterProject, setFilterProject] = useState<string>('all');
   const queryClient = useQueryClient();
   const { role, userId } = useAuth();
+  const { ai } = useFeatures();
   const [myTasksOnly, setMyTasksOnly] = useState(role === 'staff');
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }), useSensor(KeyboardSensor));
@@ -1152,9 +1154,13 @@ export function TasksPage() {
         <Stack gap={4}>
           <Stack direction="row" justify="between" align="center">
             <strong style={{ color: 'var(--ledgr-destructive)' }}>Overdue Tasks</strong>
-            <Button variant="outline" size="sm" loading={planLoading} startIcon={<Sparkles />} onClick={() => fetchPlan()}>
-              AI Catch-up Plan
-            </Button>
+            {/* The planner is an AI feature, off for this release. The backlog
+                list itself is not — it stays, just without the plan button. */}
+            {ai && (
+              <Button variant="outline" size="sm" loading={planLoading} startIcon={<Sparkles />} onClick={() => fetchPlan()}>
+                AI Catch-up Plan
+              </Button>
+            )}
           </Stack>
           {backlogPlan && (
             <AIPlanCard>

@@ -8,6 +8,7 @@ from sqlmodel import select
 
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
+from app.core.features import require_ai
 from app.models.client import Client
 from app.models.client_message import ClientMessage
 from app.models.timeline import TimelineEntry
@@ -137,6 +138,7 @@ async def ai_draft_message(
     user: User = Depends(get_current_user),
 ):
     """Ask AI to draft a message; saves as draft for CA review."""
+    require_ai()
     client = await session.get(Client, body.client_id)
     if not client or client.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Client not found")

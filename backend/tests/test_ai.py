@@ -35,6 +35,14 @@ from app.models.compliance import ComplianceEvent
 from app.models.document import Document
 
 
+@pytest.fixture(autouse=True)
+def _ai_on_for_this_module(ai_on):
+    """Every test in this module exercises an AI route's own contract, so the
+    feature has to be on to get past the coming-soon guard. The guard itself is
+    covered in tests/test_features.py."""
+
+
+
 # ── /ai/usage — deterministic, zero AI ───────────────────────────────────────
 
 async def test_ai_usage_shape(auth_client):

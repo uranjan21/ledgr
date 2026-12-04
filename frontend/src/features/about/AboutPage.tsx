@@ -818,12 +818,12 @@ export function AboutPage() {
                 <HeroEyebrow>Built for Indian CA Practices</HeroEyebrow>
                 <HeroTitle>One platform to run your entire CA practice — intelligently.</HeroTitle>
                 <HeroSub>
-                  Ledgr replaces scattered spreadsheets, reminder apps, and manual follow-ups with a
-                  single, AI-powered workspace. Every client, every deadline, every filing — tracked,
-                  automated, and always one click away.
+                  Ledgr replaces scattered spreadsheets, reminder apps and manual follow-ups with a
+                  single workspace. Every client, every deadline, every filing — tracked and always
+                  one click away.
                 </HeroSub>
                 <HeroPillRow>
-                  <HeroPill><Brain /> AI-Powered</HeroPill>
+                  <HeroPill><MessageSquare /> WhatsApp Intake</HeroPill>
                   <HeroPill><Shield /> GST + ITR + ROC</HeroPill>
                   <HeroPill><Clock /> Zero Missed Deadlines</HeroPill>
                   <HeroPill><IndianRupee /> Billing Built In</HeroPill>

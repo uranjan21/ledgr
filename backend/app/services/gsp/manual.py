@@ -23,5 +23,12 @@ class ManualGSPAdapter:
     ) -> GSPSyncResult:
         return GSPSyncResult(
             status="not_configured",
-            error="No GSP/tax-API integration configured yet — file manually and update status yourself.",
+            # Worded for the CA reading it in Filing Hub, not for us: from their
+            # side this is a feature we have not shipped, not a failed call.
+            # The status string stays "not_configured" — Filing Hub and
+            # tests/test_ssot_sync.py both key off it.
+            error=(
+                "Automatic portal sync is coming soon. File on the government "
+                "portal, then mark the return filed here."
+            ),
         )

@@ -20,6 +20,7 @@ import { api } from '@/api/client';
 import { QueryError } from '@/components/QueryError';
 import type { DashboardResponse, Task, ComplianceEvent } from '@/types';
 import { useAuth } from '@/lib/auth';
+import { useFeatures } from '@/lib/features';
 import { firstNameOf } from '@/lib/name';
 import { fmtMoney, fmtDate, fmtDay, daysUntil, daysOverdue } from '@/lib/format';
 
@@ -628,6 +629,7 @@ const RiskName = styled.p`
 
 function OwnerDashboard() {
   const { name } = useAuth();
+  const { ai } = useFeatures();
 
   const { data, isLoading, isError, error, refetch } = useQuery<DashboardResponse>({
     queryKey: ['dashboard'],
@@ -636,6 +638,9 @@ function OwnerDashboard() {
   const { data: brief, isLoading: briefLoading } = useQuery({
     queryKey: ['daily-brief'],
     queryFn: () => api.get<{ headline: string; focus_items: string[]; risks: string[] }>('/ai/daily-brief'),
+    // AI is off for this release. Without this gate the dashboard fetches a 503
+    // on every load and the global query handler toasts it each time.
+    enabled: ai,
     retry: false,
   });
 
@@ -949,6 +954,7 @@ function OwnerDashboard() {
 
 function MaintainerDashboard() {
   const { name } = useAuth();
+  const { ai } = useFeatures();
   const { data: tasks = [] } = useQuery<Task[]>({
     queryKey: ['tasks', 'my'],
     queryFn: () => api.get('/tasks?my_tasks=true'),
@@ -960,6 +966,9 @@ function MaintainerDashboard() {
   const { data: brief } = useQuery({
     queryKey: ['daily-brief'],
     queryFn: () => api.get<{ headline: string; focus_items: string[]; risks: string[] }>('/ai/daily-brief'),
+    // AI is off for this release. Without this gate the dashboard fetches a 503
+    // on every load and the global query handler toasts it each time.
+    enabled: ai,
     retry: false,
   });
 

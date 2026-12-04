@@ -47,8 +47,20 @@ class Settings(BaseSettings):
     # calls POST /auth/refresh periodically to slide the window.
     JWT_EXPIRE_MINUTES: int = 480
 
+    # ── AI features (app/ai) ──────────────────────────────────────────────────
+    # Off for this release. The code is complete and tested for its failure
+    # paths, but it has never run against a real key, so the output quality is
+    # unknown and there is prompt-injection work outstanding on the document
+    # routes. Keeping it behind a flag rather than deleting it means turning it
+    # on later is a config change. See DEVELOPMENT_LOG.md → AI features.
+    #
+    # Turning this on needs BOTH this flag and ANTHROPIC_API_KEY: with the flag
+    # on and no key the AI routes answer 503 "not configured", which is an
+    # operator error, not a product state.
+    AI_ENABLED: bool = False
     ANTHROPIC_API_KEY: str = ""
-    # Valid model IDs as of SDK 0.52.x — verified against anthropic.types.Model
+    # Review these before enabling AI — they are a generation behind and the
+    # small one carries a date suffix. See DEVELOPMENT_LOG.md.
     ANTHROPIC_SMALL_MODEL: str = "claude-haiku-4-5-20251001"       # fast, cheap — classification/QA
     ANTHROPIC_REASONING_MODEL: str = "claude-sonnet-4-6"           # capable — extraction/analysis
 
@@ -91,8 +103,17 @@ class Settings(BaseSettings):
     META_EMBEDDED_CONFIG_ID: str = ""      # Embedded Signup "configuration" id
 
     # ── Government-portal sync (app/services/gsp) ─────────────────────────────
-    # If both are set, get_adapter() selects SandboxAdapter (sandbox.co.in);
-    # otherwise falls back to ManualGSPAdapter (no live portal calls).
+    # Off for this release: live status checks against the GST and income-tax
+    # portals need a contract with a licensed GSP, which we do not have. Filing
+    # Hub's manual flow ("Open GST Portal" + "Mark as Filed") is the shipped
+    # path. See DEVELOPMENT_LOG.md → Government portal sync.
+    #
+    # With this off, get_adapter() always returns ManualGSPAdapter, even if the
+    # sandbox credentials below happen to be set — so a stray key in an
+    # environment file cannot silently start calling a real portal.
+    GOVT_SYNC_ENABLED: bool = False
+    # Only consulted when GOVT_SYNC_ENABLED is true: both set selects
+    # SandboxAdapter (sandbox.co.in), otherwise ManualGSPAdapter.
     SANDBOX_API_KEY: str = ""
     SANDBOX_API_SECRET: str = ""
 
@@ -205,17 +226,29 @@ def _validate_production_secrets() -> None:
 _validate_production_secrets()
 
 
-def _warn_missing_ai_key() -> None:
-    """Warn (not fail) if ANTHROPIC_API_KEY is absent — AI features will be degraded."""
-    if not settings.ANTHROPIC_API_KEY:
+def _log_ai_state() -> None:
+    """Say at startup why AI is off, so the logs don't mislead an operator.
+
+    Two different reasons look identical from the outside, and only one is a
+    misconfiguration: the feature being switched off for this release (expected,
+    logged at info) versus the switch being on with no key behind it (a deploy
+    someone has half-finished, logged as a warning).
+    """
+    if not settings.AI_ENABLED:
+        logger.info(
+            "AI features are switched off (AI_ENABLED=false) — the shipped state "
+            "for this release. The API reports them as coming soon and the "
+            "interface hides them. See DEVELOPMENT_LOG.md."
+        )
+    elif not settings.ANTHROPIC_API_KEY:
         logger.warning(
-            "ANTHROPIC_API_KEY is not set. All AI features (document extraction, copilot, "
-            "daily brief, reminders) will return stub/fallback responses. "
-            "Set ANTHROPIC_API_KEY in your .env file to enable AI."
+            "AI_ENABLED=true but ANTHROPIC_API_KEY is not set: every AI route will "
+            "answer 503 'not configured'. Set the key, or set AI_ENABLED=false to "
+            "present AI as coming soon instead of broken."
         )
 
 
-_warn_missing_ai_key()
+_log_ai_state()
 
 
 def generate_jwt_secret() -> str:

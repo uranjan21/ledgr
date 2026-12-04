@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { format as formatDate, parseISO, differenceInCalendarDays } from 'date-fns';
 import { api } from '@/api/client';
+import { useFeatures } from '@/lib/features';
 import { openWhatsApp, daysOverdue } from '@/lib/format';
 import { TemplatePicker } from '@/components/TemplatePicker';
 import { CollapsibleMobileCard, CardField, CardActions, hideBelowSm } from '@/components/MobileCard';
@@ -276,7 +277,9 @@ const PORTAL_STATE_CONFIG: Record<PortalState, { label: string; tone: ReasonTone
   filed:          { label: 'Filed on portal', tone: 'success',     Icon: CheckCircle2 },
   pending:        { label: 'Portal: pending', tone: 'info',        Icon: Clock },
   error:          { label: 'Sync failed',     tone: 'destructive', Icon: AlertCircle },
-  not_configured: { label: 'Not connected',   tone: 'warning',     Icon: AlertTriangle },
+  // Portal sync is a feature we haven't shipped, not a connection that failed —
+  // so this reads neutral, not as a warning the CA is expected to act on.
+  not_configured: { label: 'Sync coming soon', tone: 'neutral',    Icon: Clock },
   never:          { label: 'Never synced',    tone: 'neutral',     Icon: RefreshCw },
 };
 
@@ -920,7 +923,14 @@ function PortalSyncCell({
   onSync?: () => void;
   syncing?: boolean;
 }) {
-  const cfg = PORTAL_STATE_CONFIG[state];
+  const { govt_portal_sync: syncLive } = useFeatures();
+  // With sync switched off, "Never synced" and "Not connected" both imply it
+  // could sync and something is pending. Neither is true: the feature isn't
+  // shipped. Say that instead. A row that did sync before the switch went off
+  // keeps its real state, so no history is hidden.
+  const cfg = !syncLive && (state === 'never' || state === 'not_configured')
+    ? { label: 'Sync coming soon', tone: 'neutral' as const, Icon: Clock }
+    : PORTAL_STATE_CONFIG[state];
   const failed = state === 'error' || state === 'not_configured';
   const Icon = cfg.Icon;
   const chip = <WhyChip $tone={cfg.tone}><Icon />{cfg.label}</WhyChip>;

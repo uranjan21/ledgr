@@ -16,7 +16,7 @@ import {
 import { api } from '@/api/client';
 import { useAuth } from '@/lib/auth';
 
-type MsgSource = 'faq' | 'data' | 'ai' | 'needs_ai';
+type MsgSource = 'faq' | 'data' | 'ai' | 'needs_ai' | 'coming_soon';
 
 interface Message {
   id: string;
@@ -54,6 +54,10 @@ const SOURCE_META: Record<MsgSource, { label: string; tone: 'data' | 'faq' | 'ai
   faq:      { label: 'Quick answer',   tone: 'faq' },
   ai:       { label: 'AI',             tone: 'ai' },
   needs_ai: { label: 'Needs AI',       tone: 'ai' },
+  // Returned when the assistant has no deterministic answer and AI is off.
+  // The FAQ and live-data replies above are real features, so this is one
+  // unanswerable question, not a broken panel.
+  coming_soon: { label: 'Coming soon',  tone: 'faq' },
 };
 
 const STORAGE_KEY = 'assistant-conversation';
