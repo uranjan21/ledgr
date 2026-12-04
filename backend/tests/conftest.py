@@ -38,6 +38,7 @@ from app.models import (  # noqa: F401
     gst_filing, recurring_billing, communication_log, reminder_template, cycle_document_link,
     office, task_template, automation_rule, reminder_config, whatsapp,
 )
+from app.core.config import settings
 from app.models.firm import Firm
 from app.models.user import User
 
@@ -56,6 +57,23 @@ def _reset_claude_client_singleton():
     claude_client._client = None
     yield
     claude_client._client = None
+
+
+@pytest.fixture
+def ai_on(monkeypatch):
+    """Switch the AI feature flag on for one test.
+
+    AI ships off (`AI_ENABLED=false`), so every AI route answers 503
+    "coming soon" before it validates anything. The tests that cover a route's
+    own contract — its 400s, its 404s, its tenant scoping, its behaviour with
+    no API key — need the feature on to reach that code at all. Those paths
+    still matter: they are what the route does the day the flag flips.
+
+    Tests that cover the flag itself live in tests/test_features.py and must
+    NOT use this fixture.
+    """
+    monkeypatch.setattr(settings, "AI_ENABLED", True)
+    return settings
 
 
 @pytest.fixture(autouse=True)

@@ -32,11 +32,11 @@ documents, and an invoice at the end. Ledgr models that directly.
 
 | Module | What it does |
 | --- | --- |
-| **Dashboard** | Role-specific daily view. Owners see firm-wide load and an AI brief; staff see only their assigned work. |
+| **Dashboard** | Role-specific daily view. Owners and maintainers see firm-wide load; staff see only their assigned work, with firm financials withheld. |
 | **Clients** | Client registry with PAN/GSTIN/CIN, a compliance profile (which returns apply), grouping, and a per-client activity timeline. |
 | **Compliance** | Auto-generated statutory deadline calendar for GST, TDS, ITR and ROC, plus a government-notice tracker. |
 | **Filing Hub** | The workflow engine: each filing cycle moves *documents pending → received → verified → filed*, with reminders and auto-invoicing on completion. |
-| **Documents** | Per-client workspace pairing a required-document checklist with uploaded files. AI classifies and extracts fields; received files tick the checklist. |
+| **Documents** | Per-client workspace pairing a required-document checklist with uploaded files; received files tick the checklist. Reading documents automatically is an AI feature and is currently off — see [Coming soon](#coming-soon). |
 | **WhatsApp** | Clients send documents over WhatsApp; they land in a review queue (accept / reject with auto-reply). Each firm connects its own Cloud API number. |
 | **Tasks** | Kanban and table views, drag-and-drop, multi-assignee, projects and tags. |
 | **Billing** | Invoices with GST, recurring billing, UPI payment links, digital receipts, and a per-client collections tracker. |
@@ -44,21 +44,32 @@ documents, and an invoice at the end. Ledgr models that directly.
 | **Credential vault** | Per-client government-portal logins, encrypted at rest. Reveal is restricted to owner/maintainer and audited. |
 | **Admin** | Team management, roles, employee profiles, and the firm-wide audit log. |
 
-### The AI parts
+### The assistant
 
-Five Claude-backed features, each with a deterministic fallback — the app is fully
-usable with no API key, and AI routes return a clean `503` rather than failing a page.
+Ledgr ships an assistant that uses no AI at all. It answers from a built-in
+statutory FAQ (GST and GSTR-9 late fees, s.234E, s.271C, advance tax, s.44AB
+audit limits, due dates, ITR, ROC) and from queries over the firm's own data —
+*which clients have GST due in the next 7 days*, *what is pending for Sharma
+Traders*, *which invoices are unpaid*. Deterministic, instant, zero cost.
 
-| Feature | Purpose | Model |
+The Claude-backed copilot behind it, for questions neither covers, is off — as
+are the other AI features. See [Coming soon](#coming-soon).
+
+### Coming soon
+
+Two features are built but deliberately switched off, and one is not planned.
+They are presented in the app as "coming soon", listed in one place under
+**Guide → Coming soon**. The reasoning and the remaining work for each is in
+[DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
+
+| Feature | State | Why |
 | --- | --- | --- |
-| Daily brief | Morning summary of deadlines, overdue items and risks | Haiku |
-| Document extraction | Classify a document, extract structured fields, raise tasks for notices | Haiku → Sonnet |
-| Copilot | Read-only tool-calling agent answering questions about the firm's own data | Sonnet |
-| Backlog planner | Ranks overdue work by penalty exposure (₹/day) and estimated effort | Sonnet |
-| Message drafter | Drafts client reminders for review before sending — never auto-sends | Sonnet |
+| **AI features** — daily brief, copilot, backlog planner, document extraction, message drafter, notice parsing | Built, off (`AI_ENABLED=false`) | Never run against a real API key, so no answer has ever been judged. A confidently wrong figure read off a GST notice is worse than no figure. |
+| **Government portal sync** | Interface built, off (`GOVT_SYNC_ENABLED=false`) | Needs a contract with a licensed GSP. Filing Hub's manual route — open the portal, file, mark it filed — is the shipped path. |
+| **Email and SMS to clients** | Not implemented, not planned | Folded into WhatsApp, where Indian clients actually reply. Messages you compose are still saved and logged against the client. |
 
-Usage is capped per user, per day and per firm (`AI_LIMIT_*`, `AI_FIRM_TOKEN_BUDGET_DAILY`)
-so a runaway loop cannot run up an unbounded bill.
+With AI on, usage is capped per user, per day and per firm (`AI_LIMIT_*`,
+`AI_FIRM_TOKEN_BUDGET_DAILY`) so a runaway loop cannot run up an unbounded bill.
 
 ### Compliance deadline engine
 
@@ -102,7 +113,7 @@ Not yet included. If you deploy an instance, `docs/screenshots/` is the intended
 | Backend | FastAPI, SQLModel (SQLAlchemy 2 async), Pydantic v2 |
 | Database | PostgreSQL in production (asyncpg) · SQLite locally and in tests |
 | Auth | JWT (PyJWT, HS256) with passlib/bcrypt |
-| AI | Anthropic Claude — Haiku for cheap classification, Sonnet for reasoning |
+| AI | Anthropic Claude — Haiku for classification, Sonnet for reasoning. Currently switched off; see [Coming soon](#coming-soon). |
 | Blob storage | Supabase Storage, with a local-disk fallback |
 | Background jobs | APScheduler, in-process |
 
@@ -112,8 +123,9 @@ Roughly 28 data models, 27 routers, 166 REST endpoints, 22 frontend feature area
 
 ## Running it locally
 
-**Prerequisites:** Python 3.11+, Node.js 20+. An Anthropic API key is optional —
-without it the AI features degrade gracefully and everything else works.
+**Prerequisites:** Python 3.11+, Node.js 20+. No Anthropic API key is needed: the
+AI features are switched off in this release and everything else works without
+them.
 
 ### Quick start
 
@@ -167,7 +179,9 @@ Copy `.env.example` to `backend/.env`. Every setting is documented there and in
 | --- | --- |
 | `JWT_SECRET` | Required. The app refuses to start in production with a default or short value. |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./cadesk.db` locally. A `postgres://` URL is rewritten to asyncpg automatically. |
-| `ANTHROPIC_API_KEY` | Optional. Without it, AI endpoints return 503 and the rest of the app is unaffected. |
+| `AI_ENABLED` | `false` by default. AI features are presented as coming soon; see [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md) before turning it on. |
+| `ANTHROPIC_API_KEY` | Only read when `AI_ENABLED=true`. With the flag on and no key, AI routes answer 503 "not configured". |
+| `GOVT_SYNC_ENABLED` | `false` by default. Portal sync needs a GSP contract; Filing Hub's manual route is the shipped path. |
 | `SEED_TOKEN` | Required to call `POST /api/seed`, in every environment. |
 | `WHATSAPP_PROVIDER` | `mock` by default — no external calls, fully testable. `meta` for the real Cloud API. |
 | `SUPABASE_*` | Optional locally, **required on any host with an ephemeral filesystem** — see [Deployment](#deployment). |
@@ -307,9 +321,21 @@ Honest assessment, so you can judge whether this fits your use:
 - **No Alembic.** Schema changes are additive: new columns go in the `migrations`
   dict in `app/main.py`, which runs on startup. Workable at this size, but it is
   not a migration system and will not survive a rename or a type change.
-- **Government portal sync is not implemented.** `app/services/gsp/` defines the
-  adapter interface and ships a manual and a sandbox stub. Nothing talks to
-  gst.gov.in — and automating those logins is not sanctioned by the authorities.
+- **Government portal sync is switched off** (`GOVT_SYNC_ENABLED=false`).
+  `app/services/gsp/` defines the adapter interface and ships a manual default
+  and a sandbox stub. Nothing talks to gst.gov.in: that needs a licensed GSP, and
+  scripting the portal logins directly is not sanctioned by the authorities.
+- **The AI features are switched off** (`AI_ENABLED=false`) and have never run
+  against a real key, so their output quality is unmeasured. There is also
+  prompt-injection work outstanding on the document routes before real client
+  documents should pass through them — see [DEVELOPMENT_LOG.md](DEVELOPMENT_LOG.md).
+- **Email and SMS are not implemented.** Composing and logging a client message
+  works; delivery over those two channels does not exist and is not planned.
+  WhatsApp is the delivery channel.
+- **The test suite runs only on SQLite**, while production is PostgreSQL. That
+  gap has already cost one production bug (timezone-aware timestamps into naive
+  columns, which asyncpg rejects — fixed in `app/core/database.py`). Run the
+  suite against Postgres rather than waiting for the next one.
 - **WhatsApp defaults to a mock provider.** Real sending needs a Meta Cloud API
   number per firm; see [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).
 - **Frontend test coverage is thin**, as noted above.

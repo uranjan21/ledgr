@@ -110,7 +110,7 @@ async def test_update_other_firm_message_404(auth_client, other_firm_message):
     assert res.status_code == 404
 
 
-async def test_ai_draft_message_creates_draft_for_review(auth_client, msg_client):
+async def test_ai_draft_message_creates_draft_for_review(auth_client, msg_client, ai_on):
     fake_draft = {"subject": "Your GST filing is done", "body": "Hi, we've filed your GSTR-3B for April."}
     with patch("app.ai.message_drafter.draft_client_message", new=AsyncMock(return_value=fake_draft)):
         res = await auth_client.post("/api/messages/draft", json={
@@ -125,7 +125,7 @@ async def test_ai_draft_message_creates_draft_for_review(auth_client, msg_client
     assert body["sent_at"] is None
 
 
-async def test_ai_draft_message_unknown_client_404(auth_client):
+async def test_ai_draft_message_unknown_client_404(auth_client, ai_on):
     fake_draft = {"subject": "x", "body": "y"}
     with patch("app.ai.message_drafter.draft_client_message", new=AsyncMock(return_value=fake_draft)):
         res = await auth_client.post("/api/messages/draft", json={

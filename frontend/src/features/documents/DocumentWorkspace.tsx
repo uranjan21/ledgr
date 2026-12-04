@@ -26,6 +26,7 @@ import {
   Trash2, Sparkles, Loader2, FileCheck, ListChecks, FolderOpen, Link2,
 } from 'lucide-react';
 import { api } from '@/api/client';
+import { useFeatures } from '@/lib/features';
 import type { DocumentChecklistItem, Client, Document as Doc } from '@/types';
 import {
   MDShell, MDLeft, MDLeftTop, MDLeftTitle, MDSearchWrap, MDList, MDRow, MDAvatar,
@@ -253,8 +254,8 @@ function FileRow({ doc, analyzing, onOpen, right }: { doc: Doc; analyzing: boole
 }
 
 /* ── File detail dialog (preview + AI summary + extracted fields) ─────── */
-function FileDetailDialog({ doc, onClose, onExtract, onSaveFields, onDelete, extracting, pendingItems, onLink }: {
-  doc: Doc; onClose: () => void; onExtract: () => void;
+function FileDetailDialog({ doc, onClose, onExtract, onSaveFields, onDelete, extracting, pendingItems, onLink, aiEnabled }: {
+  doc: Doc; onClose: () => void; onExtract: () => void; aiEnabled: boolean;
   onSaveFields: (fields: Record<string, unknown>) => void; onDelete: () => void; extracting: boolean;
   pendingItems: { id: string; label: string }[]; onLink: (itemId: string) => void;
 }) {
@@ -276,14 +277,22 @@ function FileDetailDialog({ doc, onClose, onExtract, onSaveFields, onDelete, ext
           <span style={{ fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>{sizeStr(doc.size)} · {new Date(doc.created_at).toLocaleString('en-IN')}</span>
           <div style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
             <Button as="a" size="sm" variant="outline" href={`${API_BASE}/documents/${doc.id}/file`} target="_blank" rel="noopener noreferrer" startIcon={<Eye />}>Open file</Button>
-            <Button size="sm" variant="outline" loading={extracting} startIcon={<Sparkles />} onClick={onExtract}>{doc.ai_analyzed_at ? 'Re-analyze' : 'Analyze'}</Button>
+            {/* Extraction is an AI feature, off for this release — the rest of
+                the dialog (open the file, edit fields, map to the checklist)
+                works without it. */}
+            {aiEnabled && (
+              <Button size="sm" variant="outline" loading={extracting} startIcon={<Sparkles />} onClick={onExtract}>{doc.ai_analyzed_at ? 'Re-analyze' : 'Analyze'}</Button>
+            )}
           </div>
         </Stack>
 
         <div>
           <SectionLabel>AI summary</SectionLabel>
           <p style={{ margin: '6px 0 0', fontSize: 13, lineHeight: 1.55, color: doc.ai_summary ? 'var(--ledgr-foreground)' : 'var(--ledgr-muted-foreground)' }}>
-            {doc.ai_summary || 'Not analyzed yet — click Analyze to extract a summary and key fields.'}
+            {doc.ai_summary
+              || (aiEnabled
+                ? 'Not analyzed yet — click Analyze to extract a summary and key fields.'
+                : 'Automatic summaries are coming soon.')}
           </p>
         </div>
 
@@ -300,7 +309,11 @@ function FileDetailDialog({ doc, onClose, onExtract, onSaveFields, onDelete, ext
             </Stack>
           ) : (
             <p style={{ margin: '6px 0 0', fontSize: 13, color: 'var(--ledgr-muted-foreground)' }}>
-              No fields extracted yet. Click <strong>{doc.ai_analyzed_at ? 'Re-analyze' : 'Analyze'}</strong> to pull structured data (amounts, dates, GSTIN…) from this file.
+              {aiEnabled ? (
+                <>No fields extracted yet. Click <strong>{doc.ai_analyzed_at ? 'Re-analyze' : 'Analyze'}</strong> to pull structured data (amounts, dates, GSTIN…) from this file.</>
+              ) : (
+                <>Automatic extraction is coming soon. Until then, work from the file itself — everything else on this document still applies.</>
+              )}
             </p>
           )}
         </div>
@@ -331,6 +344,7 @@ type View = 'checklist' | 'files' | 'tomap';
 /* ── Main ─────────────────────────────────────────────────────────────── */
 export function DocumentWorkspace() {
   const qc = useQueryClient();
+  const { ai } = useFeatures();
   const [params] = useSearchParams();
   const [search, setSearch] = useState('');
   const [selectedClientId, setSelectedClientId] = useState<string | null>(params.get('client'));
@@ -364,9 +378,13 @@ export function DocumentWorkspace() {
     },
     onSuccess: async (newDoc) => {
       qc.invalidateQueries({ queryKey: ['documents'] });
-      setAnalyzingId(newDoc.id);
-      try { await api.post(`/ai/extract-document/${newDoc.id}`); qc.invalidateQueries({ queryKey: ['documents'] }); }
-      catch { /* non-blocking */ } finally { setAnalyzingId(null); }
+      // Auto-extract on upload, but only when AI is on: otherwise every upload
+      // fires a request we already know answers 503.
+      if (ai) {
+        setAnalyzingId(newDoc.id);
+        try { await api.post(`/ai/extract-document/${newDoc.id}`); qc.invalidateQueries({ queryKey: ['documents'] }); }
+        catch { /* non-blocking */ } finally { setAnalyzingId(null); }
+      }
       toast.success('Document uploaded');
     },
     onError: (e: unknown) => toast.error('Upload failed', { description: e instanceof Error ? e.message : undefined }),
@@ -589,6 +607,7 @@ export function DocumentWorkspace() {
         <FileDetailDialog
           doc={openDoc}
           extracting={analyzingId === openDoc.id}
+          aiEnabled={ai}
           pendingItems={pendingItems}
           onLink={(itemId) => linkChecklist.mutate({ itemId, docId: openDoc.id })}
           onClose={() => setOpenDoc(null)}

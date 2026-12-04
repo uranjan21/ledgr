@@ -256,6 +256,19 @@ async def health(session: AsyncSession = Depends(get_session)):
     )
 
 
+@app.get("/api/features")
+async def features():
+    """Which optional features are live in this deployment.
+
+    The interface reads this to decide what to render, so a feature can never be
+    switched off in the API while a button for it is still on screen — the whole
+    point of having one switch rather than two. Unauthenticated, like the health
+    check: it exposes no tenant data, only what this build of Ledgr can do.
+    """
+    from app.core.features import feature_flags
+    return feature_flags()
+
+
 @app.post("/api/seed")
 async def seed(
     reset: bool = False,

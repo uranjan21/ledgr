@@ -18,6 +18,14 @@ from app.models.client import Client
 from app.models.document import Document
 
 
+@pytest.fixture(autouse=True)
+def _ai_on_for_this_module(ai_on):
+    """Every test in this module exercises an AI route's own contract, so the
+    feature has to be on to get past the coming-soon guard. The guard itself is
+    covered in tests/test_features.py."""
+
+
+
 @pytest_asyncio.fixture
 async def ai_doc(session_factory, seed):
     cid = uuid.uuid4()

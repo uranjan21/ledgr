@@ -7,7 +7,7 @@ import {
   ChevronRight, ExternalLink, BookOpen, Search,
   GripVertical, Lock, Bell, Table, BarChart3,
   UserCheck, IndianRupee,
-  CheckCircle2, AlertTriangle, Banknote, Repeat, Send, GitBranch,
+  CheckCircle2, AlertTriangle, Banknote, Repeat, Send, GitBranch, Clock,
 } from 'lucide-react';
 import { Stack } from '@ledgr/ui';
 import { AreaSettingsPage, type SettingsGroup } from '@/components/AreaSettingsPage';
@@ -61,6 +61,7 @@ const SECTIONS: Section[] = [
   { id: 'admin',      icon: Shield,          title: 'Admin Panel' },
   { id: 'settings',   icon: Settings,        title: 'Settings' },
   { id: 'roles',      icon: UserCheck,       title: 'Roles & Permissions' },
+  { id: 'roadmap',    icon: Clock,           title: 'Coming soon' },
 ];
 
 // ── Nav extras (search box in the rail header, support link in the footer) ────
@@ -1264,14 +1265,18 @@ function AssistantSection() {
         <CardTitle style={{ marginBottom: 8 }}>Try asking these questions</CardTitle>
         <Stack gap={2}>
           {[
+            // Every one of these is answered without AI — either from the
+            // built-in statutory FAQ or by a query over your own data. Keep
+            // this list to things the deterministic router actually handles:
+            // see app/ai/chatbot_router.py.
             'Which clients have GST due in the next 7 days?',
             'Summarize everything pending for Sharma Traders',
             'What is the late fee for GSTR-3B under GST Act?',
             'What is Section 234E of Income Tax Act?',
-            "Draft a reminder for clients who haven't sent documents",
-            "What's my backlog risk this week?",
+            'What is the tax audit turnover limit under 44AB?',
+            'Which documents are waiting for review?',
             'Which clients have outstanding invoices?',
-            'What are the TDS deduction limits under Section 194C?',
+            'What is my revenue this month?',
           ].map((q) => (
             <SuggestionPill key={q}>
               <ChevronRight /> {q}
@@ -1287,11 +1292,12 @@ function AssistantSection() {
 
       <div>
         <CardTitle style={{ marginBottom: 8 }}>Upload a document from chat</CardTitle>
-        <BodyText>Click the paperclip icon in the chat footer to upload a file. The AI will suggest which client it belongs to. Then go to Documents to assign and analyze it properly.</BodyText>
+        <BodyText>Click the paperclip icon in the chat footer to upload a file, then go to Documents to assign it to a client. Suggesting the client automatically needs the AI copilot, which is coming soon.</BodyText>
       </div>
 
-      <Tip type="info" text="The AI copilot is read-only — it never creates, deletes, or modifies data from the chat window. All writes require you to confirm in the main UI." />
-      <Tip type="warning" text="Always verify statutory rates, dates, and legal advice against official CBDT / GST / MCA portals before filing or advising clients. AI responses are advisory." />
+      <Tip type="info" text="The assistant answers from the built-in statutory FAQ and from your own data. The AI copilot behind it — for questions neither of those covers — is coming soon; until then the assistant says so rather than guessing." />
+      <Tip type="info" text="The assistant is read-only. It never creates, deletes or changes anything from the chat window; every write happens in the main UI where you confirm it." />
+      <Tip type="warning" text="Always verify statutory rates, dates and legal advice against official CBDT / GST / MCA portals before filing or advising clients. The FAQ answers are a starting point, not authority." />
     </SectionSpace>
   );
 }
@@ -1467,12 +1473,73 @@ function RolesSection() {
   );
 }
 
+/* ── Coming soon ──────────────────────────────────────────────────────────────
+ * The honest list of what Ledgr does not do yet. It lives in the Guide rather
+ * than as banners across the app so that the pages themselves stay quiet, and
+ * so there is one place to look. Keep it in step with DEVELOPMENT_LOG.md,
+ * which carries the same list plus the engineering detail.
+ */
+const COMING_SOON: { title: string; what: string; why: string }[] = [
+  {
+    title: 'AI features',
+    what: 'The daily brief, the AI copilot in the assistant, the catch-up planner, '
+        + 'automatic document reading and AI-drafted client messages.',
+    why: 'Built, but switched off until the output has been checked against real '
+       + 'documents. A wrong number read off a GST notice is worse than no number, '
+       + 'so this ships when we trust it.',
+  },
+  {
+    title: 'Automatic government-portal sync',
+    what: 'Reading filing status and acknowledgement numbers straight from the GST '
+        + 'and income-tax portals.',
+    why: 'Needs a contract with a licensed GSP. Until then Filing Hub keeps the '
+       + 'manual route: open the portal, file, then mark it filed here.',
+  },
+  {
+    title: 'Email and SMS to clients',
+    what: 'Sending reminders and messages over email or SMS.',
+    why: 'Folded into WhatsApp deliberately — that is where Indian clients actually '
+       + 'reply. Messages you compose are saved and logged against the client either way.',
+  },
+];
+
+function ComingSoonSection() {
+  return (
+    <SectionSpace>
+      <SectionHeading icon={Clock} title="Coming soon" />
+      <BodyText>
+        Everything else in this guide works today. These three are deliberately not
+        switched on yet — this page says which, and why, so nothing in Ledgr promises
+        something it cannot do.
+      </BodyText>
+
+      <Stack gap={3}>
+        {COMING_SOON.map((f) => (
+          <FeatureCard key={f.title}>
+            <CardTitle>{f.title}</CardTitle>
+            <BodyText style={{ marginTop: 6 }}>{f.what}</BodyText>
+            <BodyText style={{ marginTop: 6, color: 'var(--ledgr-muted-foreground)' }}>
+              {f.why}
+            </BodyText>
+          </FeatureCard>
+        ))}
+      </Stack>
+
+      <Tip
+        type="info"
+        text="Nothing here blocks day-to-day work: deadlines, filing, documents, tasks, billing, the client portal and WhatsApp all run without them."
+      />
+    </SectionSpace>
+  );
+}
+
 // ── Main page ─────────────────────────────────────────────────────────────────
 const GROUP_DEFS: { label: string; ids: string[] }[] = [
   { label: 'Getting Started', ids: ['overview', 'status'] },
   { label: 'Core Workflow', ids: ['dashboard', 'clients', 'compliance', 'tasks'] },
   { label: 'Areas', ids: ['documents', 'billing', 'filing', 'whatsapp', 'messages'] },
   { label: 'Account', ids: ['assistant', 'admin', 'settings', 'roles'] },
+  { label: 'Roadmap', ids: ['roadmap'] },
 ];
 
 export function GuidePage() {
@@ -1495,6 +1562,7 @@ export function GuidePage() {
     admin:      <AdminSection />,
     settings:   <SettingsSection />,
     roles:      <RolesSection />,
+    roadmap:    <ComingSoonSection />,
   };
 
   const sectionById = new Map(SECTIONS.map(s => [s.id, s]));
