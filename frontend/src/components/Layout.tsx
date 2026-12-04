@@ -1145,7 +1145,7 @@ export function Layout() {
       </DesktopAside>
 
       <Sheet open={mobileOpen} onOpenChange={setMobileOpen} side="left" size="256px" hideCloseButton>
-        <div style={{ background: 'var(--ledgr-sidebar-bg, #0c372e)', margin: '-20px -24px', padding: '0', height: 'calc(100vh)' }}>
+        <div style={{ background: 'var(--ledgr-sidebar-bg, #232d1b)', margin: '-20px -24px', padding: '0', height: 'calc(100vh)' }}>
           <SidebarContent collapsed={false} />
         </div>
       </Sheet>
