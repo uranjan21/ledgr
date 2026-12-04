@@ -76,6 +76,12 @@ services:
         sync: false
 
       # ── Runtime ─────────────────────────────────────────────────────────────
+      # Render ignores backend/runtime.txt and defaults to the newest Python
+      # (3.14 at the time of writing), where pydantic-core has no wheel and the
+      # build fails. Pin it here; keep in step with CI (3.11).
+      - key: PYTHON_VERSION
+        value: 3.11.9
+
       - key: ENVIRONMENT
         value: production
       # The in-process APScheduler must run in EXACTLY ONE process. Safe with the
