@@ -16,6 +16,16 @@ function isAuthError(error: unknown): boolean {
   return !!error && typeof error === 'object' && (error as { status?: number }).status === 401;
 }
 
+/** AI features are budget-capped (429) and optional (503 when no API key is
+ *  configured). Neither is a failure — they are states the product is designed
+ *  to reach — so they get a calm note rather than a red "Couldn't load data"
+ *  error, which on the dashboard made a rate-limited daily brief look like the
+ *  app was broken. */
+function expectedUnavailable(error: unknown): number | null {
+  const status = (error as { status?: number } | null)?.status;
+  return status === 429 || status === 503 ? status : null;
+}
+
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
@@ -31,6 +41,16 @@ export const queryClient = new QueryClient({
       // Don't re-toast a query that already has data on screen — a failed
       // background refetch shouldn't nag when the user can still see content.
       if (query.state.data !== undefined) return;
+
+      const expected = expectedUnavailable(error);
+      if (expected === 429) {
+        toast.info('AI budget reached', { description: errorMessage(error) });
+        return;
+      }
+      if (expected === 503) {
+        toast.info('AI is not configured', { description: errorMessage(error) });
+        return;
+      }
       toast.error("Couldn't load data", { description: errorMessage(error) });
     },
   }),

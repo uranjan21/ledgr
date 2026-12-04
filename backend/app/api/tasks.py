@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id
+from app.core.deps import assigned_to_user, get_current_user, get_firm_id, is_staff
 from app.models.client import Client
 from app.models.project import Project
 from app.models.task import Task
@@ -73,8 +73,11 @@ async def list_tasks(
         q = q.where(Task.priority == priority)
     if assignee_id:
         q = q.where(Task.assignee_id == assignee_id)
-    if my_tasks:
-        q = q.where(Task.assignee_id == user.id)
+    if my_tasks or is_staff(user):
+        # Staff are documented as restricted to their assigned tasks. Enforced
+        # here rather than left to the caller, so the restriction holds for a
+        # direct API call and not only for the pages that opt in via my_tasks.
+        q = q.where(assigned_to_user(Task, user))
     if backlog:
         from datetime import date
         q = q.where(Task.due_date < date.today(), Task.status != "done")

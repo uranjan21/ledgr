@@ -257,13 +257,23 @@ async def health(session: AsyncSession = Depends(get_session)):
 
 
 @app.post("/api/seed")
-async def seed(x_seed_token: str | None = Header(default=None, alias="X-Seed-Token")):
+async def seed(
+    reset: bool = False,
+    x_seed_token: str | None = Header(default=None, alias="X-Seed-Token"),
+):
     """
-    Reset & populate demo data.
+    Populate demo data, or reset it with `?reset=true`.
+
+    Without `reset`, seeding an already-seeded database is a no-op that reports
+    `already_seeded` — it will NOT refresh stale demo data. That matters before
+    a demo, where the WhatsApp review queue and filing statuses need to be back
+    at their starting state, so `reset=true` deletes the demo firm's rows and
+    rebuilds them.
 
     Security:
     - Disabled entirely in production unless SEED_TOKEN is configured.
     - In any environment, requires the X-Seed-Token header to match SEED_TOKEN.
+    - `reset` only ever deletes the seeded demo firm, never another tenant.
     """
     if settings.is_production and not settings.SEED_TOKEN:
         raise HTTPException(
@@ -275,8 +285,11 @@ async def seed(x_seed_token: str | None = Header(default=None, alias="X-Seed-Tok
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Forbidden.")
 
     from app.core.database import async_session
-    from app.seed.demo_data import seed_demo_data
+    from app.seed.demo_data import reset_demo_data, seed_demo_data
     async with async_session() as session:
+        removed = await reset_demo_data(session) if reset else None
         result = await seed_demo_data(session)
+    if removed is not None:
+        result = {**result, "reset": removed}
     logger.info("seed completed", extra={"result": result})
     return result

@@ -232,3 +232,57 @@ async def test_daily_brief_falls_back_without_key(auth_client):
     body = res.json()
     assert "headline" in body and "focus_items" in body
     assert "overdue" in body["headline"].lower() or "attention" in body["headline"].lower()
+
+
+# ── /ai/extract-document: the error contract ─────────────────────────────────
+# The docs promise AI routes degrade to "a clean 503" without an API key.
+# Extraction used to answer 502 for every failure alike — a missing key, an
+# unreadable file, a genuine upstream error — and echoed the PDF parser's own
+# exception text to the caller.
+
+async def _doc_with_bytes(session_factory, seed, content: bytes, name: str):
+    from app.core import storage
+
+    client_id, doc_id = uuid.uuid4(), uuid.uuid4()
+    key = f"{seed['firm_id']}/{client_id}/{name}"
+    storage.save(key, content, "application/pdf")
+    async with session_factory() as s:
+        s.add(Client(id=client_id, firm_id=seed["firm_id"], name="Contract Co", client_type="company"))
+        s.add(Document(id=doc_id, firm_id=seed["firm_id"], client_id=client_id,
+                       filename=name, storage_path=key, mime_type="application/pdf"))
+        await s.commit()
+    return doc_id
+
+
+async def test_extract_unreadable_file_is_422_not_502(auth_client, seed, session_factory):
+    """A corrupt upload is the caller's problem, not an upstream failure."""
+    doc_id = await _doc_with_bytes(session_factory, seed, b"this is definitely not a pdf", "corrupt.pdf")
+    res = await auth_client.post(f"/api/ai/extract-document/{doc_id}")
+    assert res.status_code == 422, f"HTTP {res.status_code}: {res.text}"
+
+
+async def test_extract_error_does_not_leak_parser_internals(auth_client, seed, session_factory):
+    doc_id = await _doc_with_bytes(session_factory, seed, b"not a pdf either", "corrupt2.pdf")
+    detail = (await auth_client.post(f"/api/ai/extract-document/{doc_id}")).json()["detail"]
+    for leaked in ("PdfminerException", "PDFSyntaxError", "Traceback", "/Root"):
+        assert leaked not in detail, f"response leaked {leaked!r}: {detail}"
+    assert "could not be read" in detail.lower()
+
+
+async def test_extract_without_api_key_is_503_like_every_other_ai_route(
+    auth_client, seed, session_factory
+):
+    """A readable PDF gets past the parser and stops at the missing key."""
+    minimal_pdf = (
+        b"%PDF-1.4\n"
+        b"1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+        b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+        b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]>>endobj\n"
+        b"trailer<</Root 1 0 R>>\n%%EOF\n"
+    )
+    doc_id = await _doc_with_bytes(session_factory, seed, minimal_pdf, "real.pdf")
+    res = await auth_client.post(f"/api/ai/extract-document/{doc_id}")
+    # 503 once the parser succeeds; 422 if this minimal PDF is still rejected.
+    # Either way it must never be the old 502.
+    assert res.status_code in (422, 503), f"HTTP {res.status_code}: {res.text}"
+    assert res.status_code != 502

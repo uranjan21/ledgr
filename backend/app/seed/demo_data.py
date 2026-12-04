@@ -29,6 +29,7 @@ from app.models.task import Task
 from app.models.task_template import TaskTemplate
 from app.models.timeline import TimelineEntry
 from app.models.user import User
+from app.models.compliance import ComplianceEvent
 from app.services.deadline_engine import generate_deadlines_for_client
 
 DEMO_EMAIL = "demo@ledgr.in"
@@ -294,6 +295,8 @@ async def seed_demo_data(session: AsyncSession) -> dict:
     # Generate compliance deadlines
     for c in client_objs:
         await generate_deadlines_for_client(c.id, firm.id, session)
+
+    await _settle_historic_deadlines(firm.id, session)
 
     # ── Projects ──────────────────────────────────────────────────────────────
     project_gst = Project(
@@ -1165,3 +1168,99 @@ async def seed_demo_data(session: AsyncSession) -> dict:
         "checklist_items_created": len(checklist_items),
         "audit_entries_created": len(audit_entries),
     }
+
+
+# How many past-due deadlines a demo firm should still be carrying. The engine
+# generates a full financial year per client, so without this every historic
+# obligation reads as overdue: a 13-client firm opened on "280 overdue" and
+# "1% filed overall", which describes a practice in collapse rather than one
+# worth buying. A real firm files nearly everything on time and carries a short,
+# recent chase-list.
+_DEMO_OVERDUE_TARGET = 9
+
+
+async def _settle_historic_deadlines(firm_id, session: AsyncSession) -> dict:
+    """Mark past-due demo deadlines as filed, leaving a credible overdue tail.
+
+    Deterministic: the same seed run always leaves the same deadlines overdue,
+    so a rehearsed demo matches the live one. The ones left open are the most
+    recent, spread across different clients, because a stale 211-day-overdue
+    TDS payment reads as abandonment rather than as work in hand.
+    """
+    past = (
+        await session.execute(
+            select(ComplianceEvent)
+            .where(
+                ComplianceEvent.firm_id == firm_id,
+                ComplianceEvent.due_date < date.today(),
+                ComplianceEvent.status.not_in(["filed", "na"]),
+            )
+            .order_by(ComplianceEvent.due_date.desc())
+        )
+    ).scalars().all()
+
+    # Walk newest-first and keep at most one open item per client until the
+    # target is met, so the chase-list looks spread rather than one client's mess.
+    keep_open: list[ComplianceEvent] = []
+    seen_clients: set = set()
+    for ev in past:
+        if len(keep_open) >= _DEMO_OVERDUE_TARGET:
+            break
+        if ev.client_id in seen_clients:
+            continue
+        seen_clients.add(ev.client_id)
+        keep_open.append(ev)
+
+    open_ids = {ev.id for ev in keep_open}
+    filed = 0
+    for ev in past:
+        if ev.id in open_ids:
+            ev.status = "overdue"
+            continue
+        # Filed a little before or after the statutory date, never in the future.
+        offset = (ev.due_date.toordinal() % 5) - 3          # -3..+1 days
+        filed_on = min(ev.due_date + timedelta(days=offset), date.today())
+        ev.status = "filed"
+        ev.filed_on = filed_on
+        session.add(ev)
+        filed += 1
+
+    await session.commit()
+    return {"deadlines_filed": filed, "deadlines_left_overdue": len(keep_open)}
+
+
+async def reset_demo_data(session: AsyncSession) -> dict:
+    """Delete the seeded demo firm so the next seed rebuilds it from scratch.
+
+    Scoped deliberately: only rows belonging to the firm that owns DEMO_EMAIL
+    are removed, so running this against a database that also holds real
+    tenants cannot touch them. Tables are emptied in reverse foreign-key order
+    (SQLAlchemy's own dependency sort) so the deletes are valid on PostgreSQL,
+    which enforces the constraints SQLite does not.
+    """
+    from sqlmodel import SQLModel, delete
+
+    owner = (
+        await session.execute(select(User).where(User.email == DEMO_EMAIL))
+    ).scalar_one_or_none()
+    if owner is None:
+        return {"status": "nothing_to_reset"}
+
+    firm_id = owner.firm_id
+    removed: dict[str, int] = {}
+
+    for table in reversed(SQLModel.metadata.sorted_tables):
+        if "firm_id" in table.c:
+            result = await session.execute(
+                delete(table).where(table.c.firm_id == firm_id)
+            )
+            if result.rowcount:
+                removed[table.name] = result.rowcount
+
+    # The firm row itself has no firm_id column.
+    result = await session.execute(delete(Firm.__table__).where(Firm.__table__.c.id == firm_id))
+    if result.rowcount:
+        removed["firms"] = result.rowcount
+
+    await session.commit()
+    return {"status": "reset", "rows_deleted": removed}

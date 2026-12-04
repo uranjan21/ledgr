@@ -171,3 +171,42 @@ async def test_recurring_billing_from_other_firm_not_reachable(auth_client, othe
 
     lst = (await auth_client.get("/api/recurring-billing")).json()
     assert str(other_firm_rb) not in [rb["id"] for rb in lst]
+
+
+# ── Regression: billing the same client twice in one month ───────────────────
+
+async def _make_schedule(auth_client, cid, name="Monthly retainer"):
+    res = await auth_client.post("/api/recurring-billing", json={
+        "client_id": str(cid), "service_name": name, "amount": 1000,
+        "frequency": "monthly", "next_billing_date": str(date.today()),
+        "is_active": True,
+    })
+    assert res.status_code in (200, 201), res.text
+    return res.json()["id"]
+
+
+async def test_second_invoice_in_the_same_month_does_not_500(auth_client, rb_client):
+    """The invoice number used to be fixed per client per month.
+
+    It was built as INV-{year}-{month}-{client[:4]}, so a second generation in
+    the same month collided with uq_invoices_firm_number, raised an unhandled
+    IntegrityError and returned HTTP 500 — on the normal path for any
+    correction or re-issue of a monthly retainer.
+    """
+    rb_id = await _make_schedule(auth_client, rb_client)
+
+    numbers = []
+    for _ in range(4):
+        res = await auth_client.post(f"/api/recurring-billing/{rb_id}/generate-invoice")
+        assert res.status_code in (200, 201), f"HTTP {res.status_code}: {res.text}"
+        numbers.append(res.json()["invoice_number"])
+
+    assert len(set(numbers)) == 4, f"invoice numbers must be unique, got {numbers}"
+    assert numbers[0] in numbers[1], "later numbers should extend the first, not replace it"
+
+
+async def test_generated_invoice_numbers_are_sequential(auth_client, rb_client):
+    rb_id = await _make_schedule(auth_client, rb_client, "Sequence check")
+    first = (await auth_client.post(f"/api/recurring-billing/{rb_id}/generate-invoice")).json()["invoice_number"]
+    second = (await auth_client.post(f"/api/recurring-billing/{rb_id}/generate-invoice")).json()["invoice_number"]
+    assert second == f"{first}-2"
