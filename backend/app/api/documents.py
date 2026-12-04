@@ -4,7 +4,7 @@ import os
 import re
 import uuid as uuid_lib
 from datetime import datetime, timezone
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Any
 from uuid import UUID
 
@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core import storage
 from app.core.config import settings
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id, require_maintainer_plus
@@ -26,9 +27,6 @@ from app.schemas.document import DocumentRead
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/documents", tags=["documents"])
-
-LOCAL_STORAGE_DIR = Path("storage")
-LOCAL_STORAGE_DIR.mkdir(exist_ok=True)
 
 # Strict MIME allowlist (full string, not prefix) — only types CAs legitimately upload.
 ALLOWED_MIME_TYPES = frozenset({
@@ -144,24 +142,8 @@ async def upload_document(
     # Prefix with a UUID so two clients uploading "scan.pdf" don't collide,
     # and so a maliciously crafted filename cannot overwrite an existing one.
     stored_filename = f"{uuid_lib.uuid4().hex}_{filename}"
-    rel_path = f"{firm_id}/{client_id}/{stored_filename}"
-    local_path = LOCAL_STORAGE_DIR / rel_path
-    local_path.parent.mkdir(parents=True, exist_ok=True)
-    local_path.write_bytes(content)
-
-    storage_path = str(rel_path)
-
-    # Try Supabase Storage if configured
-    try:
-        from app.core.config import settings
-        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
-            from supabase import create_client
-            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-            sb.storage.from_("documents").upload(rel_path, content, {"content-type": mime_type, "upsert": "true"})
-    except Exception:
-        # Cloud copy is best-effort (local disk write already succeeded), but a
-        # silent failure means downloads later fall back to disk only — log it.
-        logger.warning("Supabase upload failed for %s — relying on local copy", rel_path, exc_info=True)
+    storage_path = f"{firm_id}/{client_id}/{stored_filename}"
+    storage.save(storage_path, content, mime_type)
 
     doc = Document(
         firm_id=firm_id, client_id=client_id, filename=filename,
@@ -205,31 +187,13 @@ async def serve_document(
     if not doc or doc.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    # Try local storage first
-    local_path = LOCAL_STORAGE_DIR / doc.storage_path
-    if local_path.exists():
-        content = local_path.read_bytes()
+    content = storage.load(doc.storage_path)
+    if content is not None:
         return Response(
             content=content,
             media_type=doc.mime_type or "application/octet-stream",
             headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
         )
-
-    # Try Supabase
-    try:
-        from app.core.config import settings
-        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
-            from supabase import create_client
-            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-            content = sb.storage.from_("documents").download(doc.storage_path)
-            return Response(
-                content=content,
-                media_type=doc.mime_type or "application/octet-stream",
-                headers={"Content-Disposition": f'inline; filename="{doc.filename}"'},
-            )
-    except Exception:
-        # Fall through to the metadata-placeholder response below.
-        logger.warning("Supabase download failed for %s — serving placeholder", doc.storage_path, exc_info=True)
 
     # File not on disk and not in Supabase — return a metadata placeholder so
     # demo / seeded documents are still downloadable as a text summary.
@@ -287,21 +251,7 @@ async def delete_document(
     if not doc or doc.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    # Remove from local storage
-    local_path = LOCAL_STORAGE_DIR / doc.storage_path
-    if local_path.exists():
-        local_path.unlink()
-
-    # Remove from Supabase
-    try:
-        from app.core.config import settings
-        if settings.SUPABASE_URL and settings.SUPABASE_SERVICE_ROLE_KEY:
-            from supabase import create_client
-            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-            sb.storage.from_("documents").remove([doc.storage_path])
-    except Exception:
-        # Orphaned cloud object — DB row still gets deleted; log for cleanup.
-        logger.warning("Supabase remove failed for %s — possible orphaned object", doc.storage_path, exc_info=True)
+    storage.delete(doc.storage_path)
 
     await session.delete(doc)
     await session.commit()

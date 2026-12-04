@@ -1,11 +1,11 @@
 import logging
 from uuid import UUID
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import storage
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
 from app.core.ai_limiter import ai_limit
@@ -219,19 +219,7 @@ async def extract_doc(
     if not doc or doc.firm_id != firm_id:
         raise HTTPException(status_code=404, detail="Document not found")
 
-    file_content = b""
-    # Support both "local/<path>" (portal uploads) and plain "<path>" (direct uploads)
-    raw_path = doc.storage_path.removeprefix("local/") if doc.storage_path.startswith("local/") else doc.storage_path
-    local_path = Path("storage") / raw_path
-    if local_path.exists():
-        file_content = local_path.read_bytes()
-    else:
-        try:
-            from supabase import create_client
-            sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-            file_content = sb.storage.from_("documents").download(doc.storage_path)
-        except Exception:
-            logger.warning("Storage download failed for document %s (path=%s)", document_id, doc.storage_path, exc_info=True)
+    file_content = storage.load(doc.storage_path) or b""
 
     # Guard: never run extraction on empty content — surface a clean error instead
     # of silently producing a garbage/empty AI result.

@@ -160,7 +160,27 @@ function ChecklistSection({ serviceType, items, onCycle, onRemind, busyId, allDo
 
   return (
     <MDGroup>
-      <MDGroupHeader $hue={meta.hue} type="button" onClick={() => setOpen(o => !o)} style={{ borderBottom: open ? undefined : 'none' }}>
+      {/* Rendered as a div, not a button: this header contains its own action
+          buttons ("Remind", "File now"), and a <button> inside a <button> is
+          invalid HTML — browsers resolve the nesting inconsistently and the
+          inner control can become unreachable by keyboard. role/tabIndex/
+          aria-expanded plus the key handler keep the disclosure operable. */}
+      <MDGroupHeader
+        as="div"
+        role="button"
+        tabIndex={0}
+        aria-expanded={open}
+        $hue={meta.hue}
+        onClick={() => setOpen(o => !o)}
+        onKeyDown={e => {
+          if (e.target !== e.currentTarget) return;   // let the inner buttons handle their own keys
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setOpen(o => !o);
+          }
+        }}
+        style={{ borderBottom: open ? undefined : 'none' }}
+      >
         <div className="g-icon"><meta.Icon /></div>
         <span className="g-label">{meta.label}</span>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginLeft: 'auto' }}>

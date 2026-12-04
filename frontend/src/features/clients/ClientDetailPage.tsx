@@ -861,8 +861,14 @@ const CredentialRow = styled.div`
 
 function CredentialsTab({ clientId }: { clientId: string }) {
   const queryClient = useQueryClient();
+  const { role } = useAuth();
   const [showAdd, setShowAdd] = useState(false);
   const [revealed, setRevealed] = useState<Record<string, string | null>>({});
+
+  // Reveal decrypts a live government-portal password, so the API gates it to
+  // maintainer+ and audits every call. Hide the control for staff rather than
+  // letting them click into a 403.
+  const canReveal = role === 'owner' || role === 'maintainer';
 
   const { data: credentials = [], isLoading } = useQuery<ClientCredential[]>({
     queryKey: ['client-credentials', clientId],
@@ -917,7 +923,7 @@ function CredentialsTab({ clientId }: { clientId: string }) {
                 {cred.notes && <RowSub>{cred.notes}</RowSub>}
               </div>
               <Stack direction="row" gap={1} align="center" style={{ flexShrink: 0 }}>
-                {cred.has_password && (
+                {cred.has_password && canReveal && (
                   <>
                     <Tooltip content={revealed[cred.id] !== undefined ? 'Hide password' : 'Reveal password'}>
                       <Button

@@ -1,51 +1,50 @@
-# AI tools
-.agents/
-.cursor/
-skills-lock.json
-graphify-out/
-
-# Environment variables
+# ── Secrets ───────────────────────────────────────────────────────────────────
 .env
 .env.local
 .env.*.local
 backend/.env
+*.pem
+*.key
 
-# OS
-.DS_Store
-Thumbs.db
+# ── Database & uploaded files — NEVER commit ─────────────────────────────────
+*.db
+*.db-journal
+*.db.bak*
+*.sqlite
+*.sqlite3
+backend/storage/
 
-# Editor
-.idea/
-*.suo
-*.sw?
-
-# Python
+# ── Python ────────────────────────────────────────────────────────────────────
 __pycache__/
 *.py[cod]
 *.pyo
 .venv/
 venv/
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
 
-# Database — NEVER commit SQLite files or uploaded documents
-*.db
-*.sqlite
-backend/storage/
-backend/ledgr.db
-
-# Node
+# ── Node ──────────────────────────────────────────────────────────────────────
 node_modules/
-frontend/dist/
-frontend/.vercel/
-frontend/node_modules/
-
-# Build artifacts
 dist/
 *.tsbuildinfo
-
-# Logs
-*.log
-
-# Test
-.pytest_cache/
 coverage/
+.vercel/
+
+# ── Editors & local tooling ───────────────────────────────────────────────────
+.idea/
+.vscode/
+.claude/
+.agents/
+.cursor/
+graphify-out/
+skills-lock.json
+*.suo
+*.sw?
+
+# ── OS ────────────────────────────────────────────────────────────────────────
+.DS_Store
+Thumbs.db
+
+# ── Logs ──────────────────────────────────────────────────────────────────────
+*.log

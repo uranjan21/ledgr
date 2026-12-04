@@ -11,13 +11,13 @@ import logging
 import re
 import uuid as uuid_lib
 from datetime import datetime, timezone
-from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core import storage
 from app.core.config import settings
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id
@@ -35,8 +35,6 @@ from app.services.whatsapp.meta import parse_webhook
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/whatsapp", tags=["whatsapp"])
-
-STORAGE_ROOT = Path("storage")
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -88,12 +86,25 @@ async def _firm_id_for_phone_number_id(session: AsyncSession, pnid: str) -> uuid
     return None
 
 
-def _store_media(firm_id: uuid_lib.UUID, client_id: uuid_lib.UUID, content: bytes, filename: str) -> str:
-    rel_dir = Path(str(firm_id)) / str(client_id)
-    (STORAGE_ROOT / rel_dir).mkdir(parents=True, exist_ok=True)
-    stored = f"{uuid_lib.uuid4().hex}_{filename}"
-    (STORAGE_ROOT / rel_dir / stored).write_bytes(content)
-    return f"local/{rel_dir.as_posix()}/{stored}"
+def _store_media(
+    firm_id: uuid_lib.UUID,
+    client_id: uuid_lib.UUID,
+    content: bytes,
+    filename: str,
+    mime_type: str | None = None,
+) -> str:
+    """Persist inbound WhatsApp media and return its storage key.
+
+    `filename` comes straight off the Meta webhook payload, so it is attacker-
+    controlled: it is sanitized here (the same helper the staff and portal
+    upload paths use) before it can reach a filesystem path.
+    """
+    from app.api.documents import sanitize_filename
+
+    stored = f"{uuid_lib.uuid4().hex}_{sanitize_filename(filename)}"
+    storage_path = f"{firm_id}/{client_id}/{stored}"
+    storage.save(storage_path, content, mime_type)
+    return storage_path
 
 
 async def _ingest_inbound(session: AsyncSession, firm_id: uuid_lib.UUID, client: Client, inbound: InboundMessage, provider) -> Document | None:
@@ -102,7 +113,7 @@ async def _ingest_inbound(session: AsyncSession, firm_id: uuid_lib.UUID, client:
     if inbound.media:
         content, mime = await provider.download_media(inbound.media.media_id)
         filename = inbound.media.filename or f"whatsapp_{datetime.now(timezone.utc):%Y%m%d_%H%M%S}"
-        storage_path = _store_media(firm_id, client.id, content, filename)
+        storage_path = _store_media(firm_id, client.id, content, filename, mime)
         document = Document(
             firm_id=firm_id, client_id=client.id, filename=filename,
             storage_path=storage_path, mime_type=mime, size=len(content),

@@ -1,31 +1,14 @@
-# Production requirements — PostgreSQL only (no SQLite)
-# Use this on Render/Railway: pip install -r requirements-prod.txt
+# ── Production extras (Docker / VPS) ─────────────────────────────────────────
+# Everything in requirements.txt, plus packages that need system libraries and
+# so cannot be installed on a managed host's stock Python runtime:
 #
-# Keep in sync with requirements.txt: every module imported at startup must be
-# here too. Verify with:
-#   pip install -r requirements-prod.txt && python -c "from app.main import app"
-fastapi==0.115.12
-uvicorn[standard]==0.34.3
-sqlmodel==0.0.24
-asyncpg==0.30.0
-sqlalchemy[asyncio]==2.0.41
-pydantic==2.11.4
-pydantic-settings==2.9.1
-email-validator==2.2.0   # pydantic EmailStr — imported at startup by app/schemas/auth.py
-PyJWT==2.10.1            # app/core/security.py does `import jwt` (NOT python-jose)
-passlib==1.7.4           # app/core/security.py CryptContext
-bcrypt==3.2.2            # pinned to match passlib 1.7.4 (bcrypt 4.x breaks its version probe)
-python-multipart==0.0.20
-anthropic==0.52.0
-python-dateutil==2.9.0.post0   # relativedelta — recurring_billing.py, document_checklist.py
-cryptography==44.0.0     # Fernet, app/core/crypto.py (was pulled in transitively by python-jose)
-pdfplumber==0.11.6
-python-docx==1.1.2
-openpyxl==3.1.5
-apscheduler==3.11.0
-httpx==0.28.1
-supabase==2.15.2
-Pillow==11.2.1
-weasyprint==65.0
-jinja2==3.1.6
-gunicorn==23.0.0
+#   pip install -r requirements-prod.txt
+#
+# The backend Dockerfile installs the matching apt packages (pango, cairo,
+# gdk-pixbuf). On Render, use plain requirements.txt instead — invoice PDF
+# generation falls back to the built-in `_simple_invoice_pdf` renderer, which
+# needs no system libraries.
+-r requirements.txt
+
+weasyprint==65.0                # HTML→PDF invoice rendering; needs libpango + libcairo
+gunicorn==23.0.0                # process manager fronting uvicorn workers

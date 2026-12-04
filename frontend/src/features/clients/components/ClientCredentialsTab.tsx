@@ -209,7 +209,7 @@ export function ClientCredentialsTab({ clientId }: ClientCredentialsTabProps) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (editingCred) {
-      const payload: any = { label: formData.label };
+      const payload: Partial<typeof formData> = { label: formData.label };
       if (formData.username !== undefined) payload.username = formData.username;
       if (formData.password) payload.password = formData.password; // Only send if changed
       if (formData.notes !== undefined) payload.notes = formData.notes;

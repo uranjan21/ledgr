@@ -37,7 +37,11 @@ function loadFacebookSdk(appId: string): Promise<void> {
     if (w.FB) return resolve();
     if (document.getElementById('facebook-jssdk')) {
       const t = setInterval(() => { if (w.FB) { clearInterval(t); resolve(); } }, 100);
-      setTimeout(() => { clearInterval(t); w.FB ? resolve() : reject(new Error('FB SDK timeout')); }, 8000);
+      setTimeout(() => {
+        clearInterval(t);
+        if (w.FB) resolve();
+        else reject(new Error('FB SDK timeout'));
+      }, 8000);
       return;
     }
     w.fbAsyncInit = () => {

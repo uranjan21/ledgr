@@ -1,10 +1,16 @@
+# Keep the backend image small and never ship secrets or local state.
+.venv
+venv
 __pycache__
-*.pyc
-*.pyo
+**/__pycache__
+*.py[cod]
+.pytest_cache
+.ruff_cache
+tests
 .env
 .env.*
-ledgr.db
-storage/
 *.db
-.pytest_cache
-tests/
+*.db-journal
+*.sqlite
+*.sqlite3
+storage

@@ -41,9 +41,9 @@ class Settings(BaseSettings):
 
     JWT_SECRET: str = "change-me"
     JWT_ALGORITHM: str = "HS256"
-    # 8h, not 24h. The token lives in localStorage (XSS-readable — accepted
-    # tradeoff, see AUDIT.md M9), so a shorter window limits how long a stolen
-    # token is useful. Active sessions don't get logged out at 8h: the frontend
+    # 8h, not 24h. The token lives in localStorage (XSS-readable — an accepted
+    # tradeoff documented in SECURITY.md), so a shorter window limits how long a
+    # stolen token is useful. Active sessions don't get logged out at 8h: the frontend
     # calls POST /auth/refresh periodically to slide the window.
     JWT_EXPIRE_MINUTES: int = 480
 
@@ -54,6 +54,16 @@ class Settings(BaseSettings):
 
     BACKEND_CORS_ORIGINS: str = "http://localhost:5173,http://localhost:5174,http://localhost:5175,http://localhost:3000"
     ENVIRONMENT: str = "development"
+
+    # ── Database connection pool ───────────────────────────────────────────────
+    # Applied to PostgreSQL only (SQLite rejects them). Free-tier Postgres caps
+    # total connections low, so keep the per-process footprint small: the
+    # effective ceiling is (pool_size + max_overflow) x web workers.
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 5
+    # Echo every statement (with parameters) to the log. Development only, and
+    # off by default — it is far too noisy to leave on and logs query values.
+    SQL_ECHO: bool = False
 
     # ── Auth rate limiting ─────────────────────────────────────────────────────
     AUTH_RATE_LIMIT_PER_MIN: int = 10

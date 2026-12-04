@@ -1,5 +1,4 @@
 from datetime import datetime, timezone
-from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -8,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core import storage
 from app.core.database import get_session
 from app.core.deps import get_current_user, get_firm_id, require_maintainer_plus, require_owner
 from app.models.audit_log import AuditLog
@@ -54,29 +54,15 @@ class DeleteClientRequest(BaseModel):
 
 
 async def _delete_storage_objects(documents: list[Document]) -> None:
+    """Best-effort blob cleanup for a deleted client.
+
+    Database deletion stays authoritative — a storage failure here is logged by
+    `storage.delete` and never blocks the delete, since an orphaned blob is
+    recoverable from the audit trail but a half-deleted client is not.
+    """
     for doc in documents:
-        if doc.storage_path and doc.storage_path.startswith("local/"):
-            local_path = Path("storage") / doc.storage_path.removeprefix("local/")
-            if local_path.exists():
-                local_path.unlink()
-
-    storage_paths = [doc.storage_path for doc in documents if doc.storage_path and not doc.storage_path.startswith("local/")]
-    if not storage_paths:
-        return
-
-    from app.core.config import settings
-
-    if not settings.SUPABASE_URL or not settings.SUPABASE_SERVICE_ROLE_KEY:
-        return
-
-    try:
-        from supabase import create_client
-
-        sb = create_client(settings.SUPABASE_URL, settings.SUPABASE_SERVICE_ROLE_KEY)
-        sb.storage.from_("documents").remove(storage_paths)
-    except Exception:
-        # Database deletion remains authoritative. Storage cleanup can be retried manually from the audit trail.
-        return
+        if doc.storage_path:
+            storage.delete(doc.storage_path)
 
 
 def _firm_response(firm: Firm) -> dict:
