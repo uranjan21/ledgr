@@ -2,6 +2,7 @@
  * DashboardPage — fully migrated to @ledgr/ui.
  * Three role-aware dashboards. No Tailwind, no shadcn.
  */
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import styled, { css } from 'styled-components';
@@ -29,15 +30,6 @@ import { fmtMoney, fmtDate, fmtDay, daysUntil, daysOverdue } from '@/lib/format'
 function greetingNow(): string {
   const h = new Date().getHours();
   return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-}
-
-function groupByDate(events: ComplianceEvent[]): Record<string, ComplianceEvent[]> {
-  const groups: Record<string, ComplianceEvent[]> = {};
-  for (const e of events) {
-    if (!groups[e.due_date]) groups[e.due_date] = [];
-    groups[e.due_date].push(e);
-  }
-  return groups;
 }
 
 /* ── Layout shell ───────────────────────────────────────────────────── */
@@ -138,6 +130,60 @@ const StatChip = styled.div<{ $tone: 'destructive' | 'warning' | 'info' | 'succe
 
   & svg { width: 14px; height: 14px; }
 `;
+
+/* ── Fixed-height infinite-scroll list ──────────────────────────────── */
+/* Every list card shows LIST_PAGE rows in a fixed-height viewport (so card
+   height never depends on data volume); further rows are revealed LIST_PAGE
+   at a time as the user scrolls to the bottom. */
+
+const LIST_PAGE = 7;
+const LIST_ROW_H = 56;
+
+const ListViewport = styled.div`
+  height: ${LIST_PAGE * LIST_ROW_H}px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+`;
+
+const ListEmpty = styled(ListViewport)`
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+`;
+
+function ScrollList<T>({ items, renderItem, empty, footer }: {
+  items: T[];
+  renderItem: (item: T, index: number) => ReactNode;
+  empty: ReactNode;
+  footer?: ReactNode;
+}) {
+  const [count, setCount] = useState(LIST_PAGE);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const hasMore = count < items.length;
+
+  useEffect(() => {
+    const root = rootRef.current;
+    const el = sentinelRef.current;
+    if (!hasMore || !root || !el) return;
+    const io = new IntersectionObserver(
+      entries => { if (entries[0].isIntersecting) setCount(c => c + LIST_PAGE); },
+      { root },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, count]);
+
+  if (items.length === 0) return <ListEmpty>{empty}</ListEmpty>;
+  return (
+    <ListViewport ref={rootRef}>
+      {items.slice(0, count).map(renderItem)}
+      {hasMore && <div ref={sentinelRef} style={{ height: 1 }} />}
+      {footer}
+    </ListViewport>
+  );
+}
 
 /* ── Priority action queue ──────────────────────────────────────────── */
 
@@ -615,7 +661,7 @@ function OwnerDashboard() {
     ...deadlines_today.map(d => ({ ...d, _overdue: false })),
   ];
 
-  const weekGroups    = groupByDate(upcoming_deadlines);
+  const upcomingSorted = [...upcoming_deadlines].sort((a, b) => a.due_date.localeCompare(b.due_date));
   const filingEntries = Object.entries(filings_by_type).sort((a, b) => b[1].total - a[1].total);
 
   const greeting  = greetingNow();
@@ -730,58 +776,49 @@ function OwnerDashboard() {
           title={<Stack direction="row" align="center" gap={2}>Action Required{priorityItems.length > 0 && <Badge tone="destructive" size="sm">{priorityItems.length}</Badge>}</Stack>}
           action={<ViewAll to="/compliance">All <ChevronRight /></ViewAll>}
         >
-          {priorityItems.length === 0 ? (
-            <EmptyState icon={<CheckCircle />} title="All clear!" description="No overdue or due-today filings." />
-          ) : (
-            <Stack gap={0}>
-              {priorityItems.slice(0, 5).map(item => {
-                const days = item._overdue ? daysOverdue(item.due_date) : 0;
-                return (
-                  <ActionRow key={item.id} to="/compliance" $urgent={item._overdue}>
-                    <ActionMeta>
-                      <ActionTitle>{item.title}</ActionTitle>
-                      <ActionClient>{item.client_name} · {fmtDate(item.due_date)}</ActionClient>
-                    </ActionMeta>
-                    {item._overdue
-                      ? <DaysTag $overdue>{days}d overdue</DaysTag>
-                      : <DaysTag $overdue={false}>Today</DaysTag>}
-                  </ActionRow>
-                );
-              })}
-              {priorityItems.length > 5 && (
-                <div style={{ padding: '8px 16px' }}>
-                  <ViewAll to="/compliance">+{priorityItems.length - 5} more <ChevronRight /></ViewAll>
-                </div>
-              )}
-            </Stack>
-          )}
+          <ScrollList
+            items={priorityItems}
+            empty={<EmptyState icon={<CheckCircle />} title="All clear!" description="No overdue or due-today filings." />}
+            renderItem={item => {
+              const days = item._overdue ? daysOverdue(item.due_date) : 0;
+              return (
+                <ActionRow key={item.id} to="/compliance" $urgent={item._overdue}>
+                  <ActionMeta>
+                    <ActionTitle>{item.title}</ActionTitle>
+                    <ActionClient>{item.client_name} · {fmtDate(item.due_date)}</ActionClient>
+                  </ActionMeta>
+                  {item._overdue
+                    ? <DaysTag $overdue>{days}d overdue</DaysTag>
+                    : <DaysTag $overdue={false}>Today</DaysTag>}
+                </ActionRow>
+              );
+            }}
+          />
         </Card>
 
         <Card
           icon={<Calendar style={{ width: 16, height: 16 }} />}
           title={<Stack direction="row" align="center" gap={2}>Coming Up — 7 Days<Badge tone="info" size="sm">{upcoming_deadlines.length}</Badge></Stack>}
         >
-          {upcoming_deadlines.length === 0 ? (
-            <EmptyState icon={<Calendar />} title="Clear week ahead" description="No filings due in the next 7 days." />
-          ) : (
-            <Stack gap={0}>
-              {Object.entries(weekGroups).map(([date, items]) => (
-                <DayGroup key={date}>
-                  <DayLabel>{fmtDay(date)} · {daysUntil(date)}d</DayLabel>
-                  {items.map(item => (
-                    <WeekRow key={item.id}>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <WeekClient>{item.client_name}</WeekClient>
-                        <WeekSub>{item.title}</WeekSub>
-                      </div>
-                      <StatusBadge status={item.status} size="sm" />
-                    </WeekRow>
-                  ))}
-                </DayGroup>
-              ))}
-              <ViewAll to="/compliance">Full calendar <ChevronRight /></ViewAll>
-            </Stack>
-          )}
+          <ScrollList
+            items={upcomingSorted}
+            empty={<EmptyState icon={<Calendar />} title="Clear week ahead" description="No filings due in the next 7 days." />}
+            renderItem={(item, i) => (
+              <DayGroup key={item.id}>
+                {(i === 0 || upcomingSorted[i - 1].due_date !== item.due_date) && (
+                  <DayLabel>{fmtDay(item.due_date)} · {daysUntil(item.due_date)}d</DayLabel>
+                )}
+                <WeekRow>
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <WeekClient>{item.client_name}</WeekClient>
+                    <WeekSub>{item.title}</WeekSub>
+                  </div>
+                  <StatusBadge status={item.status} size="sm" />
+                </WeekRow>
+              </DayGroup>
+            )}
+            footer={<ViewAll to="/compliance">Full calendar <ChevronRight /></ViewAll>}
+          />
         </Card>
 
         <Card
@@ -789,28 +826,28 @@ function OwnerDashboard() {
           title="Filing Progress"
           action={<ViewAll to="/filing">Hub <ChevronRight /></ViewAll>}
         >
-          {filingEntries.length === 0 ? (
-            <EmptyState icon={<BarChart3 />} title="No compliance events" description="Generate deadlines from the Compliance page." />
-          ) : (
-            <Stack gap={0}>
-              {filingEntries.map(([type, s]) => {
-                const pct = s.total > 0 ? Math.round((s.filed / s.total) * 100) : 0;
-                return (
-                  <ProgressRow key={type}>
-                    <ProgressLabel>{type}</ProgressLabel>
-                    <ProgressTrack><ProgressFill $pct={pct} $done={s.pending === 0} /></ProgressTrack>
-                    <ProgressCount>{s.filed}/{s.total}</ProgressCount>
-                    {s.pending === 0
-                      ? <Badge tone="success" size="sm">✓</Badge>
-                      : <Badge tone={s.pending >= 3 ? 'destructive' : 'warning'} size="sm">{s.pending}</Badge>}
-                  </ProgressRow>
-                );
-              })}
+          <ScrollList
+            items={filingEntries}
+            empty={<EmptyState icon={<BarChart3 />} title="No compliance events" description="Generate deadlines from the Compliance page." />}
+            renderItem={([type, s]) => {
+              const pct = s.total > 0 ? Math.round((s.filed / s.total) * 100) : 0;
+              return (
+                <ProgressRow key={type}>
+                  <ProgressLabel>{type}</ProgressLabel>
+                  <ProgressTrack><ProgressFill $pct={pct} $done={s.pending === 0} /></ProgressTrack>
+                  <ProgressCount>{s.filed}/{s.total}</ProgressCount>
+                  {s.pending === 0
+                    ? <Badge tone="success" size="sm">✓</Badge>
+                    : <Badge tone={s.pending >= 3 ? 'destructive' : 'warning'} size="sm">{s.pending}</Badge>}
+                </ProgressRow>
+              );
+            }}
+            footer={
               <div style={{ paddingTop: 10, marginTop: 10, borderTop: '1px solid var(--ledgr-border)', fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
                 GST this month: {stats.filings_done_this_month}/{stats.filings_total_this_month || '—'}
               </div>
-            </Stack>
-          )}
+            }
+          />
         </Card>
       </ThreeCol>
 
@@ -821,33 +858,31 @@ function OwnerDashboard() {
           title={<Stack direction="row" align="center" gap={2}>At-Risk Clients{at_risk_clients.length > 0 && <Badge tone="warning" size="sm">{at_risk_clients.length}</Badge>}</Stack>}
           action={<ViewAll to="/clients">All <ChevronRight /></ViewAll>}
         >
-          {at_risk_clients.length === 0 ? (
-            <EmptyState icon={<CheckCircle />} title="No at-risk clients" description="All clients have filings under control." />
-          ) : (
-            <Stack gap={0}>
-              {at_risk_clients.slice(0, 6).map(c => (
-                <RiskRow key={c.client_id} to={`/clients/${c.client_id}`}>
-                  <RiskName>{c.client_name}</RiskName>
-                  <Badge tone={c.pending_count >= 3 ? 'destructive' : 'warning'} size="sm">
-                    {c.pending_count} pending
-                  </Badge>
-                </RiskRow>
-              ))}
-              {oldest_pending_task && (
-                <div style={{ paddingTop: 10, marginTop: 10, borderTop: '1px solid var(--ledgr-border)' }}>
-                  <p style={{ margin: '0 0 2px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ledgr-muted-foreground)' }}>
-                    Oldest open task
+          <ScrollList
+            items={at_risk_clients}
+            empty={<EmptyState icon={<CheckCircle />} title="No at-risk clients" description="All clients have filings under control." />}
+            renderItem={c => (
+              <RiskRow key={c.client_id} to={`/clients/${c.client_id}`}>
+                <RiskName>{c.client_name}</RiskName>
+                <Badge tone={c.pending_count >= 3 ? 'destructive' : 'warning'} size="sm">
+                  {c.pending_count} pending
+                </Badge>
+              </RiskRow>
+            )}
+            footer={oldest_pending_task && (
+              <div style={{ paddingTop: 10, marginTop: 10, borderTop: '1px solid var(--ledgr-border)' }}>
+                <p style={{ margin: '0 0 2px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--ledgr-muted-foreground)' }}>
+                  Oldest open task
+                </p>
+                <p style={{ margin: 0, fontSize: 13, fontWeight: 500 }}>{oldest_pending_task.title}</p>
+                {oldest_pending_task.client_name && (
+                  <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
+                    {oldest_pending_task.client_name} · Due {oldest_pending_task.due_date ? fmtDate(oldest_pending_task.due_date) : '—'}
                   </p>
-                  <p style={{ margin: 0, fontSize: 13, fontWeight: 500 }}>{oldest_pending_task.title}</p>
-                  {oldest_pending_task.client_name && (
-                    <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--ledgr-muted-foreground)' }}>
-                      {oldest_pending_task.client_name} · Due {oldest_pending_task.due_date ? fmtDate(oldest_pending_task.due_date) : '—'}
-                    </p>
-                  )}
-                </div>
-              )}
-            </Stack>
-          )}
+                )}
+              </div>
+            )}
+          />
         </Card>
 
         <Card
@@ -958,46 +993,41 @@ function MaintainerDashboard() {
       )}
 
       <Card icon={<CheckSquare style={{ width: 16, height: 16 }} />} title={`My Tasks (${pendingTasks.length})`}>
-        {pendingTasks.length === 0 ? (
-          <EmptyState icon={<CheckCircle />} title="All caught up!" description="You have no open tasks." />
-        ) : (
-          <Stack gap={0}>
-            {pendingTasks.slice(0, 10).map(t => (
-              <ListItem key={t.id}>
-                <ListMeta>
-                  <ListTitle>{t.title}</ListTitle>
-                  {t.client_name && <ListSub>{t.client_name}</ListSub>}
-                </ListMeta>
-                <Stack direction="row" align="center" gap={2}>
-                  <PriorityPill priority={t.priority} />
-                  {t.due_date && <ListSub>{t.due_date}</ListSub>}
-                </Stack>
-              </ListItem>
-            ))}
-          </Stack>
-        )}
+        <ScrollList
+          items={pendingTasks}
+          empty={<EmptyState icon={<CheckCircle />} title="All caught up!" description="You have no open tasks." />}
+          renderItem={t => (
+            <ListItem key={t.id}>
+              <ListMeta>
+                <ListTitle>{t.title}</ListTitle>
+                {t.client_name && <ListSub>{t.client_name}</ListSub>}
+              </ListMeta>
+              <Stack direction="row" align="center" gap={2}>
+                <PriorityPill priority={t.priority} />
+                {t.due_date && <ListSub>{t.due_date}</ListSub>}
+              </Stack>
+            </ListItem>
+          )}
+        />
       </Card>
 
       <Card
         icon={<AlertTriangle style={{ width: 16, height: 16, color: 'var(--ledgr-destructive)' }} />}
         title={<span style={{ color: 'var(--ledgr-destructive)' }}>Firm Overdue Filings ({deadlines.length})</span>}
       >
-        {deadlines.length === 0 ? (
-          <EmptyState icon={<CheckCircle />} title="No overdue filings" description="Your firm is on track." />
-        ) : (
-          <Stack gap={0}>
-            {deadlines.slice(0, 6).map(d => (
-              <ListItem key={d.id}>
-                <ListMeta>
-                  <ListTitle>{d.title}</ListTitle>
-                  <ListSub>{d.client_name} — {d.due_date}</ListSub>
-                </ListMeta>
-                <StatusBadge status="overdue" size="sm" />
-              </ListItem>
-            ))}
-            {deadlines.length > 6 && <ViewAll to="/compliance">View all {deadlines.length} <ChevronRight /></ViewAll>}
-          </Stack>
-        )}
+        <ScrollList
+          items={deadlines}
+          empty={<EmptyState icon={<CheckCircle />} title="No overdue filings" description="Your firm is on track." />}
+          renderItem={d => (
+            <ListItem key={d.id}>
+              <ListMeta>
+                <ListTitle>{d.title}</ListTitle>
+                <ListSub>{d.client_name} — {d.due_date}</ListSub>
+              </ListMeta>
+              <StatusBadge status="overdue" size="sm" />
+            </ListItem>
+          )}
+        />
       </Card>
     </Shell>
   );
@@ -1049,33 +1079,33 @@ function StaffDashboard() {
       </TwoCol>
 
       <Card icon={<CheckSquare style={{ width: 16, height: 16 }} />} title="My Tasks">
-        {todayTasks.length === 0 ? (
-          <EmptyState icon={<CheckCircle />} title="All tasks complete!" description="Take a moment to review completed work or plan ahead." />
-        ) : (
-          <Stack gap={0}>
-            {todayTasks.map(t => {
-              const isOverdue = overdueTasks.some(o => o.id === t.id);
-              return (
-                <ListItem key={t.id}>
-                  <Stack direction="row" align="center" gap={3} style={{ flex: 1, minWidth: 0 }}>
-                    <PriorityPill priority={t.priority} />
-                    <ListMeta style={{ flex: 1, color: isOverdue ? 'var(--ledgr-destructive)' : undefined }}>
-                      <ListTitle>{t.title}</ListTitle>
-                      {t.client_name && <ListSub>{t.client_name}</ListSub>}
-                    </ListMeta>
-                  </Stack>
-                  {t.due_date && <ListSub style={{ flexShrink: 0 }}>{t.due_date}</ListSub>}
-                </ListItem>
-              );
-            })}
-          </Stack>
-        )}
+        <ScrollList
+          items={todayTasks}
+          empty={<EmptyState icon={<CheckCircle />} title="All tasks complete!" description="Take a moment to review completed work or plan ahead." />}
+          renderItem={t => {
+            const isOverdue = overdueTasks.some(o => o.id === t.id);
+            return (
+              <ListItem key={t.id}>
+                <Stack direction="row" align="center" gap={3} style={{ flex: 1, minWidth: 0 }}>
+                  <PriorityPill priority={t.priority} />
+                  <ListMeta style={{ flex: 1, color: isOverdue ? 'var(--ledgr-destructive)' : undefined }}>
+                    <ListTitle>{t.title}</ListTitle>
+                    {t.client_name && <ListSub>{t.client_name}</ListSub>}
+                  </ListMeta>
+                </Stack>
+                {t.due_date && <ListSub style={{ flexShrink: 0 }}>{t.due_date}</ListSub>}
+              </ListItem>
+            );
+          }}
+        />
       </Card>
 
       {upcoming.length > 0 && (
         <Card icon={<Calendar style={{ width: 16, height: 16 }} />} title={`Filing Deadlines Due Today (${upcoming.length})`}>
-          <Stack gap={0}>
-            {upcoming.slice(0, 5).map(d => (
+          <ScrollList
+            items={upcoming}
+            empty={null}
+            renderItem={d => (
               <ListItem key={d.id}>
                 <ListMeta>
                   <ListTitle>{d.title}</ListTitle>
@@ -1083,8 +1113,8 @@ function StaffDashboard() {
                 </ListMeta>
                 <StatusBadge status="due" size="sm" />
               </ListItem>
-            ))}
-          </Stack>
+            )}
+          />
         </Card>
       )}
     </Shell>
