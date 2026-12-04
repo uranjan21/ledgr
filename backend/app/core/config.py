@@ -113,14 +113,19 @@ class Settings(BaseSettings):
 
     # ── AI usage limits ────────────────────────────────────────────────────────
     # Per-user per-day call limits (0 = disabled).
-    AI_LIMIT_CHAT_DAILY: int = 15
-    AI_LIMIT_CHAT_HOURLY: int = 5
-    AI_LIMIT_BRIEF_DAILY: int = 3
-    AI_LIMIT_BACKLOG_DAILY: int = 3
-    AI_LIMIT_REMINDER_DAILY: int = 10
-    AI_LIMIT_EXTRACTION_DAILY: int = 5
-    AI_LIMIT_QA_DAILY: int = 20
-    AI_LIMIT_MULTIDOC_DAILY: int = 3
+    # These are per-user-per-day call counts, not the cost ceiling — the real
+    # backstop is AI_FIRM_TOKEN_BUDGET_DAILY below, which caps spend across the
+    # whole firm whatever these allow. Keeping the call counts this low bought
+    # nothing and broke ordinary use: the daily brief loads with the dashboard,
+    # so at 3/day a user hit the cap by mid-morning and the page showed an error.
+    AI_LIMIT_CHAT_DAILY: int = 30
+    AI_LIMIT_CHAT_HOURLY: int = 10
+    AI_LIMIT_BRIEF_DAILY: int = 25
+    AI_LIMIT_BACKLOG_DAILY: int = 10
+    AI_LIMIT_REMINDER_DAILY: int = 20
+    AI_LIMIT_EXTRACTION_DAILY: int = 25
+    AI_LIMIT_QA_DAILY: int = 30
+    AI_LIMIT_MULTIDOC_DAILY: int = 10
 
     # Per-firm per-day token budget (sum of all users).  50k ≈ $0.25 haiku / $2.50 sonnet.
     AI_FIRM_TOKEN_BUDGET_DAILY: int = 50_000

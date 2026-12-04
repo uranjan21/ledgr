@@ -55,3 +55,25 @@ async def require_maintainer_plus(user: User = Depends(get_current_user)) -> Use
     if ROLE_WEIGHTS.get(user.role, 0) < ROLE_WEIGHTS["maintainer"]:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Maintainer or Owner role required")
     return user
+
+
+def assigned_to_user(task_model, user: User):
+    """SQL predicate for "this task is mine".
+
+    Tasks carry a primary `assignee_id` plus a JSON `assignee_ids` list, so
+    matching on the primary column alone would hide work from a secondary
+    assignee. The JSON column is cast to text and matched on the user's UUID,
+    which is portable across SQLite (TEXT) and PostgreSQL (JSONB::text) and
+    cannot collide — a UUID is not a substring of another UUID.
+    """
+    from sqlalchemy import String, cast, or_
+
+    return or_(
+        task_model.assignee_id == user.id,
+        cast(task_model.assignee_ids, String).contains(str(user.id)),
+    )
+
+
+def is_staff(user: User) -> bool:
+    """Staff are the one role the docs restrict to their own assigned work."""
+    return ROLE_WEIGHTS.get(user.role, 0) < ROLE_WEIGHTS["maintainer"]

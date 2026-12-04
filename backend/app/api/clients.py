@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
 from app.core.database import get_session
-from app.core.deps import get_current_user, get_firm_id, require_owner
+from app.core.deps import get_current_user, get_firm_id, is_staff, require_owner
 from app.models.client import Client
 from app.models.compliance import ComplianceProfile
 from app.models.document_checklist import DocumentChecklist
@@ -34,6 +34,19 @@ def _reject_billing_fields_if_not_owner(user: User, has_billing_fields: bool) ->
         )
 
 
+def _redact_billing_for_staff(payload: dict, user: User) -> dict:
+    """Strip a client's retainer fee from reads by staff.
+
+    Writing these fields is already owner-only (see above), but every role
+    could read them, so a staff account could pull the firm's whole fee book
+    from the client list. Owners and maintainers manage clients and keep the
+    visibility; staff lose only the fee, not the client.
+    """
+    if is_staff(user):
+        payload = {**payload, "billing_amount": None, "billing_frequency": None}
+    return payload
+
+
 @router.get("", response_model=list[ClientRead])
 async def list_clients(
     status_filter: str | None = None,
@@ -42,6 +55,7 @@ async def list_clients(
     onboarding_status: str | None = None,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
 ):
     q = select(Client).where(Client.firm_id == firm_id, Client.is_archived == False, Client.deleted_at == None)
     if status_filter:
@@ -70,7 +84,7 @@ async def list_clients(
 
     return [
         ClientRead(
-            **c.model_dump(),
+            **_redact_billing_for_staff(c.model_dump(), user),
             compliance_profile=(
                 ComplianceProfileRead(**cp_by_client[c.id].model_dump())
                 if c.id in cp_by_client else None
@@ -153,7 +167,7 @@ async def create_client(
     await session.refresh(client)
 
     return ClientRead(
-        **client.model_dump(),
+        **_redact_billing_for_staff(client.model_dump(), user),
         compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,
     )
 
@@ -163,6 +177,7 @@ async def get_client(
     client_id: UUID,
     session: AsyncSession = Depends(get_session),
     firm_id: UUID = Depends(get_firm_id),
+    user: User = Depends(get_current_user),
 ):
     client = await session.get(Client, client_id)
     if not client or client.firm_id != firm_id or client.deleted_at is not None:
@@ -172,7 +187,7 @@ async def get_client(
     cp = cp_result.scalar_one_or_none()
 
     return ClientRead(
-        **client.model_dump(),
+        **_redact_billing_for_staff(client.model_dump(), user),
         compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,
     )
 
@@ -202,7 +217,7 @@ async def update_client(
     cp = cp_result.scalar_one_or_none()
 
     return ClientRead(
-        **client.model_dump(),
+        **_redact_billing_for_staff(client.model_dump(), user),
         compliance_profile=ComplianceProfileRead(**cp.model_dump()) if cp else None,
     )
 
