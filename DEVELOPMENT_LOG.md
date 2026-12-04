@@ -38,7 +38,7 @@ Last reviewed: 2026-12-04.
 
 Exercised end to end against a live stack, not just unit-tested: 145 API checks
 across owner/maintainer/staff tokens plus an unauthenticated client and a second
-firm for isolation, and 21 UI pages walked in a browser. 373 backend tests pass.
+firm for isolation, and 21 UI pages walked in a browser. 401 backend tests pass.
 
 | Module | Notes |
 | --- | --- |
@@ -203,12 +203,20 @@ Ordered by how much they should worry you.
 1. **Money is stored as `float`, not `Decimal`.** Binary rounding accumulates in
    invoice totals. This is the most significant correctness issue in the
    codebase and fixing it needs a data migration.
-2. **Never run on PostgreSQL.** Every test and every manual check so far has used
-   SQLite. Production is asyncpg/Postgres. Two places are most likely to differ:
-   the role-scoping predicate in `app/core/deps.py`, which casts a JSON column to
-   text (JSONB on Postgres, TEXT on SQLite), and the `ALTER TABLE` statements in
-   the `migrations` dict in `app/main.py` — SQLite accepts DDL Postgres rejects.
-   **Run the suite against Postgres once before taking real data.**
+2. **The test suite still runs only on SQLite.** Production is asyncpg/Postgres,
+   and the gap is not theoretical — it has already produced one production bug.
+   `POST /api/auth/register` returned 500 on the Render deployment because the
+   models write timezone-aware timestamps into the `TIMESTAMP WITHOUT TIME ZONE`
+   columns SQLModel creates: SQLite tolerates the mismatch, asyncpg rejects it.
+   Fixed in `app/core/database.py` (`_use_timestamptz`, `_convert_naive_timestamps`),
+   verified against PostgreSQL 16.
+
+   Two places are still untested on Postgres and are the next most likely to
+   differ: the role-scoping predicate in `app/core/deps.py`, which casts a JSON
+   column to text (JSONB on Postgres, TEXT on SQLite), and the `ALTER TABLE`
+   statements in the `migrations` dict in `app/main.py` — SQLite accepts DDL
+   Postgres rejects. **Run the suite against Postgres rather than waiting for the
+   next one of these to surface on a deployment.**
 3. **No Alembic.** Schema changes are additive, applied from that `migrations`
    dict at startup. Workable at this size; it will not survive a rename or a type
    change.
@@ -226,7 +234,7 @@ Ordered by how much they should worry you.
    never rendered in any check we have run.
 7. **Frontend test coverage is thin.** 31 tests across 6 files, all utilities
    (format, name, auth, api client, QueryError, NotFoundPage). Essentially no
-   component or page coverage, against 373 on the backend.
+   component or page coverage, against 401 on the backend.
 8. **Client portal passwords are reversibly encrypted** (Fernet), because the
    product's job is to hand them back to the CA. Reveal is owner/maintainer only
    and audited. Deliberate, documented in `SECURITY.md` — not a bug to "fix"
@@ -261,6 +269,15 @@ Outstanding, and none of it is a code change:
 ## Decision log
 
 Newest first. Record *why*, not just what — the why is what gets lost.
+
+### 2026-12-04 — First PostgreSQL-only bug found in production
+
+`POST /api/auth/register` 500ed on Render while every SQLite test passed:
+timezone-aware timestamps into naive columns, which asyncpg rejects and SQLite
+does not. Fixed by creating DateTime columns as `TIMESTAMPTZ` on PostgreSQL and
+converting already-created naive columns at startup. Recorded here because it is
+the concrete answer to "does the SQLite-only test suite actually matter" — it
+does, and known issue 2 is the standing version of this.
 
 ### 2026-12-04 — Switch AI features and portal sync off, present them as coming soon
 

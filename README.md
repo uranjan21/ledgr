@@ -332,8 +332,10 @@ Honest assessment, so you can judge whether this fits your use:
 - **Email and SMS are not implemented.** Composing and logging a client message
   works; delivery over those two channels does not exist and is not planned.
   WhatsApp is the delivery channel.
-- **Nothing has run on PostgreSQL yet.** Every test and manual check so far used
-  SQLite. Run the suite against Postgres before taking real data.
+- **The test suite runs only on SQLite**, while production is PostgreSQL. That
+  gap has already cost one production bug (timezone-aware timestamps into naive
+  columns, which asyncpg rejects — fixed in `app/core/database.py`). Run the
+  suite against Postgres rather than waiting for the next one.
 - **WhatsApp defaults to a mock provider.** Real sending needs a Meta Cloud API
   number per firm; see [WHATSAPP_SETUP.md](WHATSAPP_SETUP.md).
 - **Frontend test coverage is thin**, as noted above.
